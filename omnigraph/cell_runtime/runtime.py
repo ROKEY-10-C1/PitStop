@@ -154,7 +154,9 @@ class Runtime:
                 robot, state_node = self.robots[name]
                 self.queue(state_node, robot.request(value))
 
-        self.amr.step(dt, work, release, events)
+        # 발행 노드 준비(처음 두 스텝) 동안은 AMR을 진행하지 않는다: B에서 바로 시작하면(CN7_START=B) 첫 스텝의
+        # docked·work_station이 준비 전 발행 노드로 가서 사라졌다(시퀀서가 B 도착을 못 받음, 2026-11-29)
+        self.amr.step(0. if self.prime_left else dt, work, release, events)
         if 0. < dt <= .1:
             if self.plant is not None:
                 self.plant.step(dt)

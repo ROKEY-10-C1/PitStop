@@ -50,7 +50,9 @@ OVERLAY = "cell_overlay.usda"
 WRAPPER = "cell_scene.usda"
 CONFIG = "cell_runtime.json"
 GRAPH = "/World/CellGraph"
-DOMAIN_ID = 102
+# 같은 LAN(FastDDS 허용 10.10.0.x)에 다른 PC의 셀이 domain 102로 떠 있으면 /clock·상태 토픽이 섞인다(2026-11-29).
+# 혼자 시험할 때는 CN7_ROS_DOMAIN으로 다른 domain을 쓴다(시퀀서도 같은 값: tools/cell_sequencer.sh).
+DOMAIN_ID = int(os.environ.get("CN7_ROS_DOMAIN", "102"))
 END_TIME_S = 1e6
 # None이면 실제 /wheel_cell/amr_release만 기다림. 환경 변수 CN7_AUTO_RELEASE(초 또는 none)로 바꿀 수 있다.
 # 자동 허가여도 시뮬레이터 내부 인터록(체결 완료·후륜 유지)은 그대로 확인한다.
@@ -116,6 +118,8 @@ def load_route_config():
         "tol": {"pos": .005, "yaw": math.radians(.2)},
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
         "rail": RAIL,
+        # 시험용 시작 위치: CN7_START=B(레일 셀)·A(고정 셀)이면 차를 실은 AMR이 그 정차점에서 시작한다
+        "start_at": os.environ.get("CN7_START", "buffer").strip().upper() or None,
         "auto_release_s": AUTO_RELEASE_S,
     }
     route["start"] = (route["gate_x"], route["bay_y"], route["yaw"]["in"])
@@ -279,7 +283,8 @@ def rail_config():
     """캐리지 위치는 P0 기준 x 이동량. P+ = 전륜 장착, P0 = 후륜 장착 ‖ 전륜 체결, P- = 후륜 체결."""
     return {"carriages": CARRIAGES, "p0_x": CARRIAGE_P0_X,
             "positions": {"P0": 0., "P+": ROUTE_WHEELBASE, "P-": -ROUTE_WHEELBASE},
-            "speed": .5, "accel_s": 1.0}
+            # 최고 속도(m/s). 2.72 m에 약 5 s(1.0) — 타이어를 든 이동도 최대 가속 약 0.6 m/s²
+            "speed": float(os.environ.get("CN7_RAIL_SPEED", "1.0")), "accel_s": 1.0}
 
 
 def author_rail(stage):
@@ -309,8 +314,7 @@ def author_rail(stage):
         xf.AddTranslateOp().Set(Gf.Vec3d(CARRIAGE_P0_X, y, 0.))
         rigid = UsdPhysics.RigidBodyAPI.Apply(xf.GetPrim())
         rigid.CreateKinematicEnabledAttr(True)
-        # 캐리지 판(보이기): 장착 로봇(0) ~ 체결 로봇(+2.60)을 덮는다
-        box(stage, car + "/Plate", (1.30, 0., .035), (3.8, .95, .05), (.85, .55, .10))
+        # 캐리지는 보이지 않는 키네마틱 몸체만 둔다(보이기용 판은 뺐다, 2026-11-29). 로봇 베이스가 레일 위를 움직인다.
         robot = f"/World/{label}FastenRobot"
         joint = UsdPhysics.FixedJoint.Get(stage, robot + "/Joints/root_joint")
         pos0 = joint.GetLocalPos0Attr().Get()
@@ -339,7 +343,9 @@ def author_fasten(stage):
     for path in FACTORY_FASTEN:
         prim = stage.GetPrimAtPath(path)
         if prim:
-            UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+            # 공장 쪽은 보이기용 사본이다. 매거진은 타입 없는 prim이라 visibility가 듣지 않아 레일 위에 그대로
+            # 보였다(2026-11-29) → 비활성화한다.
+            prim.SetActive(False)
 
 
 def tick_ports(physics):

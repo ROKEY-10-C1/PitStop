@@ -39,7 +39,7 @@ def make_plan(r):
                 step("C 정차", stops["C"], "work", report="docked_c"),
                 step("C 작업 대기", stops["C"], "work", wait="C"),
                 step("언도크", stops["C"], "carry", report="undocked")]
-    return [
+    full = [
         step("입고 칸 진입", slot, "entry"),
         step("차 집기", slot, "stand", report="picked"),
         step("이송 높이", slot, "carry"),
@@ -59,3 +59,8 @@ def make_plan(r):
         step("서쪽 통로 회전", (r["gate_x"], -r["bay_y"], r["yaw"]["in"]), "entry"),
         step("시작 자리", aisle, "entry"),
     ]
+    if r.get("start_at") in ("A", "B"):
+        # 차를 실은 AMR이 그 정차점에 서 있는 상태로 시작(시험용, 입고 칸~게이트 생략). Amr.reset이 자세·차를 맞춘다.
+        first = "%s 정차" % r["start_at"]
+        return full[next(i for i, s in enumerate(full) if s["name"] == first):]
+    return full

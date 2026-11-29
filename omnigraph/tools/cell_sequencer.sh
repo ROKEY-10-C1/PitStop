@@ -3,5 +3,5 @@
 set -eo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-102}"
+export ROS_DOMAIN_ID="${CN7_ROS_DOMAIN:-${ROS_DOMAIN_ID:-102}}"   # 빌드 때 CN7_ROS_DOMAIN과 같아야 한다
 exec python3 "$HERE/cell_sequencer.py" "$@"

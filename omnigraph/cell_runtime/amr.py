@@ -86,6 +86,14 @@ class Amr:
         self.io.set("StationPub", "inputs:data", "")
         self.io.set("StatePub", "inputs:data", "")
         self.dirty.clear()
+        start_at = self.route.get("start_at")
+        if start_at in ("A", "B") and CARS[0] in self.cars:
+            # 시험용: 입고 칸 1의 차를 실은 채 정차점에서 시작 (작업 높이, AMR과 같은 방향)
+            x = self.route["stops"][start_at]
+            self.pose = [x, 0., 0.]
+            self.lift = self.route["lift"]["work"]
+            self.carried = (CARS[0], 0., 0., 0.)
+            self.carry()
         for path, value in self.cars.items():
             self.place(path, value)
         with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):

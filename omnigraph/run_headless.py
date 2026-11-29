@@ -29,6 +29,7 @@ ap.add_argument("--gui", action="store_true", help="창을 띄운다 (Play는 �
 ap.add_argument("--play", action="store_true", help="--gui에서도 바로 Play")
 ap.add_argument("--build", action="store_true", help="장면·그래프를 다시 빌드한다")
 ap.add_argument("--t-max", type=float, default=400., help="물리 시간 상한(s), 헤드리스")
+ap.add_argument("--until-placed", action="store_true", help="출고 칸에 차를 내려놓으면 끝(빈 AMR 복귀 생략)")
 args = ap.parse_args()
 
 from isaacsim import SimulationApp  # noqa: E402
@@ -101,6 +102,10 @@ try:
         rt = runtime()
         if rt is not None and rt.amr.index >= len(rt.amr.plan):
             reason = "route_done"
+            break
+        if args.until_placed and rt is not None and any(
+                s.get("report") == "placed" for s in rt.amr.plan[:rt.amr.index]):
+            reason = "route_done"                   # 출고 칸에 내려놓음 (복귀 생략)
             break
         if rt is not None and rt.plant is not None and rt.plant.fault:
             reason = "fault"

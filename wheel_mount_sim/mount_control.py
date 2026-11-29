@@ -1342,6 +1342,12 @@ class MountSide:
                                        bp=list(map(float, self.bias["p"])))
             self.env.teach_dirty = True
             self.event("taught", point=key)
+            if LASER:
+                # 새로 티칭한 위치(레일 셀 P+ 전륜 등)도 레이저 정렬을 한다. 시각 2회만으로는 0.4 mm가 남아
+                # 파일럿 끝 9 mm에서 걸렸다(2026-11-29 레일 셀 FL). 티칭된 위치는 위에서 이미 레이저 정렬을 한다.
+                self.RG_t, self.oG_t = RG_t, oG_t
+                yield from self.laser_align()
+                RG_t, oG_t = self.RG_t, self.oG_t
         self.RG_t, self.oG_t = RG_t, oG_t
         Rh, oh = self.pose(st.hub_path)
         Rw, ow = self.pose(st.wheel)

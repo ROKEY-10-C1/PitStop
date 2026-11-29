@@ -65,9 +65,13 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 ```
 
 - `CN7_AUTO_RELEASE`: A/B/C 자동 허가 시간(s, 기본 2.0), `none`이면 `/wheel_cell/amr_release`만 기다린다. 빌드 때 정해진다.
+- `CN7_START=B`: 차를 실은 AMR이 B에 도킹한 상태로 시작(입고 칸~게이트 생략, 시험용). 기본은 입고 칸 1에서 출발.
+- `CN7_ROS_DOMAIN`(기본 102): 그래프 ROS2 domain. 같은 LAN(10.10.0.x)에 다른 PC의 셀이 102로 떠 있으면 `/clock`·상태가 섞이므로 혼자 시험할 때 다른 값을 쓴다. 시퀀서(`cell_sequencer.sh`)도 같은 값을 따른다.
+- `CN7_RAIL_SPEED`(기본 1.0 m/s): 캐리지 최고 속도. 2.72 m에 약 6 s.
 - `CN7_SEED`(기본 1): 설비 시드. `CN7_FAKE_ROBOTS=1`: 설비 없이 모두 가짜 로봇(`CN7_FAKE_ROBOT_S` 단계 시간). 빌드 때 정해진다.
 - `run.sh`가 `MOUNT_FIXED=1`, `CELL_CONFIG=wheel_mount_sim/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘).
-- 헤드리스는 AMR 경로 끝(성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다.
+- 헤드리스는 AMR 경로 끝(성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다. `--until-placed`면 출고 칸에 내려놓을 때 끝낸다(빈 AMR 복귀 생략).
+- 시퀀서 `--loop`(GUI용): 끝나거나 실패해도 종료하지 않고, Stop → Play(`/clock`이 뒤로 감)마다 처음부터 다시 진행한다.
 - **한 번에 시뮬레이터 하나만** 띄운다. 같은 domain에 둘이 뜨면 시퀀서가 다른 쪽의 latched 상태를 받는다.
 - Isaac PC(10.10.0.1)에서 쓸 때는 저장소를 그대로 복제해 같은 명령을 쓴다. `amr_part/tools/isaac_run.py`로 실행 중인 Isaac에 빌더만 보내는 방식은 브리지 lib 문제로 체결 장면에서 죽는다.
 
@@ -82,11 +86,13 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
   P- (-2.720 m)       -3.05         -0.45       후륜 체결
 ```
 
-- 시퀀서 순서(좌우 동시): P0 전륜 타이어 집기 → `P+:move` → 전륜 장착(transfer … judge) → `P0:move` → 후륜 장착 ‖ `FL:tighten`·`FL:reload` → `P-:move` → `RL:tighten` → `P0:move` → B 허가.
-- 캐리지: 키네마틱 강체. 로봇 `root_joint`를 캐리지에 붙이고(관절 묶음 밖 고정 관절, PhysX 제약), 장착 로봇은 관절 묶음 뿌리를 `world` 링크로 옮겨 DOF 순서(joint1~6)를 지킨다. 매거진도 같은 이동 목표로 움직인다. 이동은 quintic, 2.72 m에 약 10 s.
+- 시퀀서 순서(좌우 동시): P0 전륜 타이어 집기 → `P+:move` → 전륜 장착(transfer … judge) → `P0:move` → 후륜 장착 ‖ `FL:tighten`·`FL:reload` → `P-:move` → `RL:tighten` → B 허가 + `P0:move`(동시).
+- 캐리지: 보이지 않는 키네마틱 강체. 로봇 `root_joint`를 캐리지에 붙이고(관절 묶음 밖 고정 관절, PhysX 제약), 장착 로봇은 관절 묶음 뿌리를 `world` 링크로 옮겨 DOF 순서(joint1~6)를 지킨다. 이동은 quintic, 2.72 m에 약 6 s.
+- 너트 매거진은 레일 바깥(y ±3.25)에 고정, 재장전은 P0. 공장 장면의 보이기용 체결 로봇·매거진 사본은 비활성화한다. A·C 바닥 클램프는 끄고 도크 바닥판은 B 한 대 분량(4.95 m)으로 줄인다.
+- 새로 티칭하는 위치(P+ 전륜 등)도 레이저 정렬을 한다(시각 2회만이면 0.4 mm가 남아 파일럿 끝에서 걸렸다).
 - 집기 직후(벨트 위 50 mm)에 캐리지를 움직이면 먼저 250 mm 위로 들어 올린다(그대로 옆으로 가면 픽업 구역 가이드에 걸려 타이어가 빠졌다). 이동이 끝나면 장착 로봇 IK 기준(`set_base`)과 그 사이클의 World 점(`shift_world`)을 옮긴다.
 - 캐리지 이동 인터록: 그 쪽 두 로봇이 쉬고, 장착 로봇 마지막 단계가 집기·홈·판정, 체결 로봇이 대기·재장전 완료·PARK 복귀일 때만.
-- B 출발 인터록: 4바퀴 mounted, 4바퀴 체결 완료(PARK 포함), 양쪽 캐리지 P0.
+- B 출발 인터록: 4바퀴 mounted, 4바퀴 체결 완료(PARK 포함), 장착 로봇 대기. 캐리지 P0 복귀는 출차와 동시에 한다.
 - 설비 준비 때 장착 로봇 베이스(1 mm)와 link6 실측-FK(5 mm)를 검사해 어긋나면 설비 오류로 멈춘다.
 - 이전 고정 셀(`CN7_RAIL=0`)은 A 도킹 교대, A→B·B→C `car_move` + `car_align`, 재장전은 C.
 

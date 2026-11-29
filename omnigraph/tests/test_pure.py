@@ -81,3 +81,9 @@ def test_lane_following():
             x, y, _ = s["target"]
             assert abs(x - prev[0]) < 1e-9 or abs(y - prev[1]) < 1e-9, (s["name"], prev, (x, y))
             prev = (x, y)
+
+
+def test_start_at_dock():
+    plan = make_plan({**ROUTE, "rail": True, "start_at": "B"})
+    assert plan[0]["name"] == "B 정차" and plan[0]["report"] == "docked"
+    assert [s["report"] for s in plan if "report" in s] == ["docked", "undocked", "placed"]

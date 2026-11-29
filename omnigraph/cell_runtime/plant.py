@@ -375,8 +375,8 @@ class CellPlant:
             if not all(f.state == "DONE" and f.operation == "fasten" and f.task.corner.startswith("R")
                        and f.return_to_park for f in self.fasten.values()):
                 return False, "fasten"
-            if any(self.rail_pos(side) != "P0" for side in self.rail):
-                return False, "rail_not_home"
+            # 캐리지는 P0로 돌아오지 않아도 된다: 두 로봇이 PARK·홈이면 팔이 차 통과 영역(|y| < 1.06 m) 밖이고,
+            # 캐리지 줄(y ±2.5)은 전방 출차 경로와 겹치지 않는다. P0 복귀는 출차와 동시에 한다(사이클 단축).
             return True, ""
         if station == "A":
             if not all(self.result(w) == "mounted" for w in ("FL", "FR")):

@@ -4,7 +4,7 @@
 
 레일 셀(기본, --rail): 차는 B에 한 번 도킹. 좌우 각각(동시에), 캐리지 하나에 장착·체결 로봇이 실려 있다:
     P0 FL 타이어 집기 → 캐리지 P+ → FL 장착 → 캐리지 P0 → RL 장착 ‖ FL 체결 → FL 재장전 → 캐리지 P- → RL 체결
-    → 캐리지 P0                                                            → 좌우 모두 끝나면 B 허가
+    → 캐리지 P0 (출차와 동시에)                                             → 좌우 모두 P0 복귀를 시작하면 B 허가
 고정 셀(--fixed): AMR이 A→B→C로 옮긴다
     A  장착 좌·우: FL, FR 장착 단계                                       → A 허가
     B  체결 좌·우: FL, FR tighten  ‖  장착 좌·우: RL, RR 장착 단계          → B 허가
@@ -163,6 +163,9 @@ class Sequencer(Node):
     def tick_rail(self):
         if self.phase == "wait_A" and self.at("B"):
             self.phase = "B"
+        if self.phase == "out_rail":
+            self.tick_out_rail()
+            return
         if self.phase != "B":
             return
         for side, stages in self.stages.items():
@@ -178,9 +181,17 @@ class Sequencer(Node):
                     self.say("%s 단계 %d/%d" % (side, i + 2, len(stages)))
                 else:
                     self.stage_i[side] = len(stages)
-        if all(i >= len(self.stages[s]) for s, i in self.stage_i.items()):
+        # 마지막 단계(캐리지 P0 복귀)는 출차와 동시에: 그 단계에 들어가면 B 허가를 보낸다
+        if all(i >= len(self.stages[s]) - 1 for s, i in self.stage_i.items()):
             self.release("B")
-            self.phase = "out"
+            self.phase = "out_rail"
+        return
+
+    def tick_out_rail(self):
+        """B 허가 뒤에도 캐리지 P0 복귀 명령은 끝까지 보낸다."""
+        for side, stages in self.stages.items():
+            if self.stage_i[side] < len(stages) and all(self.idle(n) for n in stages[self.stage_i[side]]):
+                self.stage_i[side] = len(stages)
 
     def tick(self):
         t = self.now()
