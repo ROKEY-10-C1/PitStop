@@ -2,19 +2,22 @@
 
 import argparse
 from collections import OrderedDict
+from functools import lru_cache
 from time import monotonic
+import zlib
 
 import cv2
 import message_filters
 import numpy as np
 import rclpy
+from PIL import Image as PillowImage, ImageDraw, ImageFont
 from geometry_msgs.msg import PoseArray
 from rclpy.clock import JumpThreshold
 from rclpy.duration import Duration
 from rclpy.parameter import Parameter
 from rclpy.time import Time
 from scipy.spatial.transform import Rotation
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 from tf2_ros import Buffer, TransformException, TransformListener
 
 import config as cfg
@@ -23,7 +26,13 @@ from pose_estimator import PoseResult, estimate, project
 
 GREEN, RED, YELLOW, BLUE = (100, 226, 58), (90, 92, 249), (52, 216, 255), (247, 171, 76)
 WHITE, MUTED = (232, 235, 240), (155, 163, 176)
-WINDOW = "CN7 | Stud Pose Estimation Monitor"
+WINDOW = "CN7 | 스터드 자세 추정 모니터"
+KOREAN_FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+MODE_NAMES = {
+    cfg.ObservationMode.FASTEN: "체결 검사",
+    cfg.ObservationMode.HUB: "허브 관측",
+    cfg.ObservationMode.WHEEL: "휠 관측",
+}
 
 
 def nanoseconds(stamp):
@@ -40,8 +49,24 @@ def decode(image, dtype, channels):
                       strides=(image.step, itemsize * channels, itemsize))
 
 
-def label(panel, value, point, color=WHITE, size=.48):
-    cv2.putText(panel, value, point, cv2.FONT_HERSHEY_SIMPLEX, size, color, 1, cv2.LINE_AA)
+def decode_depth(image, shape):
+    if isinstance(image, Image):
+        if image.encoding != "32FC1":
+            raise ValueError("Expected 32FC1 Depth")
+        return decode(image, "f4", 1)[..., 0]
+    if image.format != cfg.DEPTH_FORMAT:
+        raise ValueError("Unsupported compressed Depth format")
+    size = shape[0] * shape[1] * 4
+    decoder = zlib.decompressobj()
+    data = decoder.decompress(image.data, size + 1)
+    if len(data) != size or not decoder.eof or decoder.unused_data:
+        raise ValueError("Compressed Depth does not match the RGB grid")
+    return np.frombuffer(data, "<f4").reshape(shape)
+
+
+@lru_cache(maxsize=2)
+def dashboard_font(size):
+    return ImageFont.truetype(KOREAN_FONT, size, index=1)
 
 
 def pixel(point):
@@ -68,7 +93,8 @@ def annotate(rgb, depth, optical, k, truth_camera):
         if optical.valid:
             center = pixel(feature.ellipse[0])
             cv2.circle(left, center, 2, GREEN, -1)
-            label(left, f"P{index+1}", (center[0]+5, center[1]-6), GREEN)
+            cv2.putText(left, f"P{index+1}", (center[0]+5, center[1]-6),
+                        cv2.FONT_HERSHEY_SIMPLEX, .48, GREEN, 1, cv2.LINE_AA)
         u, v = feature.roi.T
         left[v, u] = BLUE
         right[v, u] = BLUE
@@ -94,59 +120,66 @@ def annotate(rgb, depth, optical, k, truth_camera):
 def dashboard(record, mode, stale, stats, display_size):
     width, height = display_size
     margin, gap, header, footer = 16, 12, 72, 244
-    canvas = np.full((header + height + footer, 2*width + 2*margin + gap, 3), (24, 22, 20), np.uint8)
-    status = "STALE" if stale else "VALID" if record["world"].valid else "INVALID"
-    label(canvas, "CN7   /   Stud Pose Estimation Monitor", (margin, 28), WHITE, .67)
-    label(canvas, f"{mode.value}    FL    {status}", (margin, 52), GREEN if status == "VALID" else YELLOW)
-    label(canvas, "RGB / STUD FEATURES", (margin, header - 5), MUTED)
-    label(canvas, "DEPTH / CAP ROI", (margin + width + gap, header - 5), MUTED)
+    # Store OpenCV's BGR channel bytes in the Pillow canvas throughout.
+    canvas = PillowImage.new("RGB", (2*width + 2*margin + gap, header + height + footer), (24, 22, 20))
+    draw = ImageDraw.Draw(canvas)
+
+    def label(value, point, color=WHITE, size=15):
+        draw.text(point, value, font=dashboard_font(size), fill=color, anchor="ls")
+
+    valid = not stale and record is not None and record["world"].valid
+    status = "수신 대기" if record is None else "최신 영상 없음" if stale else "유효" if valid else "무효"
+    label("CN7  |  스터드 자세 추정 모니터", (margin, 28), WHITE, 21)
+    label(f"{MODE_NAMES[mode]}    앞왼쪽 (FL)    {status}", (margin, 52), GREEN if valid else YELLOW)
+    label("RGB / 스터드 검출", (margin, header - 5), MUTED)
+    label("깊이 / 끝면 측정 영역", (margin + width + gap, header - 5), MUTED)
     if record is None:
-        label(canvas, "Waiting for synchronized camera frames", (margin + 12, header + 35), MUTED)
-        return canvas
+        label("시각이 일치하는 RGB·깊이 영상을 기다리는 중", (margin + 12, header + 35), MUTED)
+        return np.asarray(canvas)
 
     for image, x in zip(record["images"], (margin, margin + width + gap)):
-        canvas[header:header+height, x:x+width] = cv2.resize(image, (width, height))
+        canvas.paste(PillowImage.fromarray(cv2.resize(image, (width, height))), (x, header))
     y = header + height + 23
     world, comparison = record["world"], record["comparison"]
-    state_text = "Stopped or no fresh RGB-D frames" if stale else record["reason"]
-    label(canvas, f"World pose  |  {state_text or 'Capture-time TF OK'}", (margin, y))
+    state_text = "마지막 RGB·깊이 영상 표시 중" if stale else record["reason"]
+    label(f"월드 자세  |  {state_text or '촬영 시각 좌표 변환 정상'}", (margin, y))
     pos = world.position_xyz if world.valid and not stale else None
     truth = comparison.get("center") if not stale else None
     q_est = world.orientation_quaternion if pos is not None else None
     q_gt = comparison.get("quaternion") if truth is not None else None
     fmt = lambda values, places=4: " / ".join(f"{v:+.{places}f}" for v in values) if values is not None else "-"
-    # OpenCV's Hershey font supports ASCII only.
-    label(canvas, f"Estimated XYZ (m)  {fmt(pos)}     q XYZW  {fmt(q_est)}", (margin, y+22), GREEN)
-    label(canvas, f"Truth XYZ (m)      {fmt(truth)}     q XYZW  {fmt(q_gt)}", (margin, y+42), RED)
+    label(f"추정 XYZ (m)  {fmt(pos)}     쿼터니언 XYZW  {fmt(q_est)}", (margin, y+22), GREEN)
+    label(f"기준 XYZ (m)      {fmt(truth)}     쿼터니언 XYZW  {fmt(q_gt)}", (margin, y+42), RED)
     if pos is not None and truth is not None:
         delta = comparison["delta"] * 1000
-        label(canvas, f"XYZ error (mm)  {fmt(delta, 3)}   norm {np.linalg.norm(delta):.3f}   "
-              f"axis {comparison['tilt']:.3f} deg   phase error {comparison['phase_error']:.3f} deg",
+        label(f"XYZ 오차 (mm)  {fmt(delta, 3)}   전체 {np.linalg.norm(delta):.3f}   "
+              f"축 오차 {comparison['tilt']:.3f}°   위상 오차 {comparison['phase_error']:.3f}°",
               (margin, y+64))
-        for row, name in enumerate(("measured", "fitted")):
+        names = {"measured": "직접 측정", "fitted": "모델 정합"}
+        for row, name in enumerate(names):
             values = comparison[name] * 1000
-            label(canvas, f"{name:8} P1-P5 (mm)  {fmt(values, 3)}   mean {values.mean():.3f}   max {values.max():.3f}",
+            label(f"{names[name]} P1–P5 (mm)  {fmt(values, 3)}   평균 {values.mean():.3f}   최대 {values.max():.3f}",
                   (margin, y+104+row*20))
     if pos is not None:
         phase_gt = f"{comparison['phase']:.2f}" if truth is not None else "-"
-        label(canvas, f"Phase EST/GT {world.pattern_rotation:.2f}/{phase_gt} deg   "
+        label(f"위상 추정/기준 {world.pattern_rotation:.2f}/{phase_gt}°   "
               f"PCD {world.pcd_diameter*1000:.2f}/{cfg.PCD*1000:.1f} mm   "
-              f"RMSE plane/pattern {world.plane_rmse*1000:.3f}/{world.pattern_rmse*1000:.3f} mm",
+              f"평면/패턴 RMSE {world.plane_rmse*1000:.3f}/{world.pattern_rmse*1000:.3f} mm",
               (margin, y+84), MUTED)
     optical = record["optical"]
-    label(canvas, f"{record['source_size']}   t={world.timestamp/1e9:.6f} s   RGB-D dt=0 ms   "
-          f"studs/candidates {optical.detected_feature_count}/5   vision {optical.processing_time*1000:.1f} ms",
+    label(f"{record['source_size']}   촬영 {world.timestamp/1e9:.6f} s   RGB·깊이 시차 0 ms   "
+          f"스터드 후보 {optical.detected_feature_count}/5   처리 시간 {optical.processing_time*1000:.1f} ms",
           (margin, y+154), MUTED)
-    label(canvas, f"RX RGB/depth {stats['rgb']:.1f}/{stats['depth']:.1f} Hz   "
-          f"sync {stats['sync']:.0f}%   vision {stats['vision']:.1f} FPS   dropped {stats['dropped']}",
+    label(f"RGB/깊이 수신 {stats['rgb']:.1f}/{stats['depth']:.1f} Hz   "
+          f"동기화 {stats['sync']:.0f}%   처리 {stats['vision']:.1f} FPS   폐기 {stats['dropped']}",
           (margin, y+175), MUTED)
-    label(canvas, f"TF failures {stats['tf_fail']}   last TF availability delay {stats['tf_ms']:.1f} ms",
+    label(f"TF 실패 {stats['tf_fail']}   좌표 변환 확인 지연 {stats['tf_ms']:.1f} ms",
           (margin, y+195), MUTED)
-    return canvas
+    return np.asarray(canvas)
 
 
 class Monitor:
-    def __init__(self, node, mode):
+    def __init__(self, node, mode, raw_depth=False):
         self.mode = mode
         self.tf = Buffer()
         self.listener = TransformListener(self.tf, node, spin_thread=False)
@@ -159,7 +192,12 @@ class Monitor:
         self.previous = self.count.copy()
         self.stats = dict(rgb=0., depth=0., vision=0., sync=0., dropped=0, tf_fail=0, tf_ms=0.)
         qos = cfg.image_qos()
-        self.subs = [message_filters.Subscriber(node, Image, topic, qos_profile=qos) for topic in (cfg.RGB, cfg.DEPTH)]
+        depth_type, depth_topic = ((Image, cfg.DEPTH) if raw_depth
+                                   else (CompressedImage, cfg.COMPRESSED_DEPTH))
+        self.subs = [
+            message_filters.Subscriber(node, Image, cfg.RGB, qos_profile=qos),
+            message_filters.Subscriber(node, depth_type, depth_topic, qos_profile=qos),
+        ]
         for name, sub in zip(("rgb", "depth"), self.subs):
             sub.registerCallback(self.count_image, name)
         self.sync = message_filters.TimeSynchronizer(self.subs, queue_size=3)
@@ -174,7 +212,9 @@ class Monitor:
         self.count[name] += 1
 
     def on_clock_reset(self, _jump):
-        self.latest = self.record = None
+        self.latest = None
+        if self.record is not None:
+            self.record["arrival"] = float("-inf")
         self.last_pair = -1
         self.info.clear()
         self.truth.clear()
@@ -201,7 +241,7 @@ class Monitor:
 
     def update(self, now):
         if self.latest is None:
-            return
+            return False
         stamp, rgb_msg, depth_msg, arrived = self.latest
         age = now - arrived
         calibration = self.info.get(stamp)
@@ -216,7 +256,7 @@ class Monitor:
                 pass
         # Never wait in a callback. Retry this pending frame until the next GUI iteration.
         if age < .18 and (transform is None or calibration is None or ground_truth is None):
-            return
+            return False
         self.latest = None
         self.count["vision"] += 1
         if transform is not None:
@@ -227,33 +267,32 @@ class Monitor:
         comparison, truth_camera = {}, None
 
         try:
-            if rgb_msg.encoding != "rgb8" or depth_msg.encoding != "32FC1":
-                raise ValueError("Expected rgb8 / 32FC1")
+            if rgb_msg.encoding != "rgb8":
+                raise ValueError("Expected rgb8")
             rgb = decode(rgb_msg, "u1", 3)
-            depth = decode(depth_msg, "f4", 1)[..., 0]
-        except ValueError:
+            depth = decode_depth(depth_msg, rgb.shape[:2])
+        except (ValueError, zlib.error):
             self.count["dropped"] += 1
-            self.record = None
-            return
+            return True
 
         k = np.eye(3)
         calibrated = False
         if not frame_ok or rgb.shape[:2] != depth.shape:
-            reason = "RGB-D grid or optical frame mismatch"
+            reason = "RGB·깊이 해상도 또는 광학 프레임 불일치"
         elif (calibration is None or calibration.header.frame_id != cfg.OPTICAL
               or (calibration.height, calibration.width) != depth.shape):
-            reason = "Missing or mismatched CameraInfo"
+            reason = "카메라 정보 누락 또는 불일치"
         else:
             k = np.asarray(calibration.k).reshape(3, 3)
             if not np.all(np.isfinite(k)) or min(k[0, 0], k[1, 1]) <= 0:
-                reason = "Invalid camera intrinsics"
+                reason = "카메라 내참수 오류"
             else:
                 calibrated = True
                 optical = estimate(self.mode, rgb, depth, k, stamp)
                 reason = optical.failure_reason
         if transform is None:
             self.count["tf_fail"] += 1
-            reason = reason or "Missing capture-time TF"
+            reason = reason or "촬영 시각의 좌표 변환 누락"
         elif calibrated:
             t, q = transform.transform.translation, transform.transform.rotation
             translation = np.array([t.x, t.y, t.z])
@@ -267,10 +306,11 @@ class Monitor:
                 comparison = evaluate(world, points, outward)
                 truth_camera = (points - translation) @ rotation
             else:
-                reason = reason or "Ground truth unavailable"
+                reason = reason or "촬영 시각의 기준 자세 없음"
         self.record = dict(world=world, optical=optical, comparison=comparison, reason=reason,
                            source_size=f"{rgb_msg.width}x{rgb_msg.height}",
                            arrival=arrived, images=annotate(rgb, depth, optical, k, truth_camera))
+        return True
 
     def rates(self, now):
         elapsed = now - self.window_start
@@ -288,6 +328,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=[mode.value for mode in cfg.ObservationMode], default=cfg.ObservationMode.FASTEN.value)
     parser.add_argument("--vision-hz", type=float, default=cfg.DEFAULT_HZ)
+    parser.add_argument("--raw-depth", action="store_true", help="Subscribe to standard uncompressed 32FC1 Depth.")
     args = parser.parse_args()
     if not 0 < args.vision_hz <= 15:
         parser.error("Vision rate must be within (0, 15] Hz.")
@@ -295,7 +336,7 @@ def main():
     rclpy.init()
     node = rclpy.create_node("cn7_vision_monitor", parameter_overrides=[Parameter("use_sim_time", value=True)])
     try:
-        monitor = Monitor(node, mode)
+        monitor = Monitor(node, mode, raw_depth=args.raw_depth)
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(WINDOW, 1080, 705)
         next_display = 0.
@@ -303,14 +344,10 @@ def main():
         while rclpy.ok():
             rclpy.spin_once(node, timeout_sec=0.)
             now = monotonic()
-            if now >= next_vision:
-                monitor.update(now)
-                if monitor.latest is None:
-                    next_vision = now + 1. / args.vision_hz
+            if now >= next_vision and monitor.update(now):
+                next_vision = now + 1. / args.vision_hz
             if now >= next_display:
                 stale = monitor.record is None or now - monitor.record["arrival"] > max(1., 3. / args.vision_hz)
-                if stale:
-                    monitor.record = None
                 cv2.imshow(WINDOW, dashboard(monitor.record, mode, stale, monitor.rates(now), (518, 389)))
                 next_display = now + 1. / args.vision_hz
             if cv2.waitKey(5) & 0xff in (27, ord("q")) or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
