@@ -66,11 +66,8 @@ SIM_TIME = "isaacsim.core.nodes.IsaacReadSimulationTime"
 # 로봇 칸: 이름 → (cmd 토픽, state 토픽). 계약은 wheel_mount_sim/ros2_config.py, 체결은 같은 형식(제안).
 ROBOTS = {f"{kind}_{side}": (f"{kind}_robot/{side}/cmd", f"{kind}_robot/{side}/state")
           for kind in ("mount", "fasten") for side in ("left", "right")}
-# 레일 셀(기본): 차는 B에 한 번 도킹하고, 좌우 캐리지 하나에 장착·체결 로봇 2대(+매거진)가 실려 레일로 움직인다.
-# CN7_RAIL=0이면 이전 고정 로봇 + AMR A→B→C 이동 방식.
-RAIL = os.environ.get("CN7_RAIL", "1") != "0"
-if RAIL:
-    ROBOTS.update({f"rail_{side}": (f"rail/{side}/cmd", f"rail/{side}/state") for side in ("left", "right")})
+# 레일 셀: 차는 B에 한 번 도킹하고, 좌우 캐리지 하나에 장착·체결 로봇 2대가 실려 레일로 움직인다.
+ROBOTS.update({f"rail_{side}": (f"rail/{side}/cmd", f"rail/{side}/state") for side in ("left", "right")})
 RAIL_Y = 2.50                                   # process.ROBOT_BASE_Y (로봇 베이스 줄)
 RAIL_X = (-4.2, 6.4)                            # 레일 길이(보이기)
 CARRIAGE_P0_X = -0.33                           # 캐리지 원점 = P0의 장착 로봇 베이스(process.MOUNT_BASE_X)
@@ -117,7 +114,6 @@ def load_route_config():
                   "lift": AMR_LIFT_SPEED, "accel": AMR_ACCELERATION},
         "tol": {"pos": .005, "yaw": math.radians(.2)},
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
-        "rail": RAIL,
         # 시험용 시작 위치: CN7_START=B(레일 셀)·A(고정 셀)이면 차를 실은 AMR이 그 정차점에서 시작한다
         "start_at": os.environ.get("CN7_START", "buffer").strip().upper() or None,
         "auto_release_s": AUTO_RELEASE_S,
@@ -151,7 +147,7 @@ def write_config(tx_nodes):
         "tx_nodes": list(tx_nodes),
         "plant": {"seed": PLANT_SEED, "buffer_car": CARS[0],
                   "out_dir": os.environ.get("CN7_OUT_DIR") or os.path.join(REPO, "omnigraph", "output"),
-                  "rail": rail_config() if RAIL else None}
+                  "rail": rail_config()}
         if REAL_ROBOTS else None,
     }
     path = os.path.join(SCENE_DIR, CONFIG)
@@ -248,8 +244,7 @@ def author(stage):
         box(stage, AMR + f"/Hanger/Crossmember_{i}", (x, 0, .83), (.31, .88, .072), (.85, .55, .1))
 
     author_fasten(stage)
-    if RAIL:
-        author_rail(stage)
+    author_rail(stage)
 
     end = UsdGeom.XformCache(Usd.TimeCode(stage.GetEndTimeCode()))
     fitted = 0

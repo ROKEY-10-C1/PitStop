@@ -2,13 +2,9 @@
 
 시뮬레이터 쪽 코드는 모른다. 토픽 계약만 쓴다(omnigraph/README.md). 1대 1사이클.
 
-레일 셀(기본, --rail): 차는 B에 한 번 도킹. 좌우 각각(동시에), 캐리지 하나에 장착·체결 로봇이 실려 있다:
+레일 셀: 차는 B에 한 번 도킹. 좌우 각각(동시에), 캐리지 하나에 장착·체결 로봇이 실려 있다:
     P0 FL 타이어 집기 → 캐리지 P+ → FL 장착 → 캐리지 P0 → RL 장착 ‖ FL 체결 → FL 재장전 → 캐리지 P- → RL 체결
     → 캐리지 P0 (출차와 동시에)                                             → 좌우 모두 P0 복귀를 시작하면 B 허가
-고정 셀(--fixed): AMR이 A→B→C로 옮긴다
-    A  장착 좌·우: FL, FR 장착 단계                                       → A 허가
-    B  체결 좌·우: FL, FR tighten  ‖  장착 좌·우: RL, RR 장착 단계          → B 허가
-    C  FL, FR reload (이동 뒤 재장전, AGENTS.md) → RL, RR tighten          → C 허가
     /amr/state placed → 끝 (종료 코드 0). 어느 단계든 fail이면 종료 코드 1.
 허가(/wheel_cell/amr_release)는 /amr/work_station의 amr·order·cycle·station에 4개 플래그를 붙여 보낸다.
 시뮬레이터도 내부 인터록(체결 완료·후륜 유지)을 따로 확인하므로, 허가가 일러도 조건이 될 때까지 기다린다.
@@ -51,14 +47,13 @@ def rail_stages(side):
 
 
 class Sequencer(Node):
-    def __init__(self, timeout, rail=True, loop=False):
+    def __init__(self, timeout, loop=False):
         super().__init__("cell_sequencer", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.timeout = timeout
-        self.rail = rail
         self.loop = loop                       # GUI용: 끝나거나 실패해도 종료하지 않고 다음 Play를 기다림
         self.last_t = 0.
         self.pubs, self.queues, self.waiting = {}, {}, {}
-        for name in ROBOTS + (RAILS if rail else []):
+        for name in ROBOTS + RAILS:
             kind, side = name.split("_")
             base = f"/rail/{side}" if kind == "rail" else f"/{kind}_robot/{side}"
             self.pubs[name] = self.create_publisher(String, base + "/cmd", 10)
@@ -78,13 +73,13 @@ class Sequencer(Node):
     def reset_cycle(self):
         """한 사이클 처음 상태. 시뮬레이션이 Stop → Play로 다시 시작하면(/clock이 뒤로 감) 여기서부터 다시 한다."""
         self.station = None                    # 최신 work_station JSON
-        self.phase = "wait_A"
+        self.phase = "wait_B"
         self.done = set()                      # 끝난 cmd 문자열
         self.sent = set()                      # 보낸 cmd 문자열
         for name in self.queues:
             self.queues[name].clear()
             self.waiting[name] = None
-        self.stages = {side: rail_stages(side) for side in ("left", "right")} if self.rail else {}
+        self.stages = {side: rail_stages(side) for side in ("left", "right")}
         self.stage_i = {side: -1 for side in self.stages}
 
     # ---- 기록 ----
@@ -162,7 +157,7 @@ class Sequencer(Node):
         return self.station is not None and self.station.get("station") == station
 
     def tick_rail(self):
-        if self.phase == "wait_A" and self.at("B"):
+        if self.phase == "wait_B" and self.at("B"):
             self.phase = "B"
         if self.phase == "out_rail":
             self.tick_out_rail()
@@ -203,33 +198,7 @@ class Sequencer(Node):
         if self.result is not None or self.phase == "halted":
             return
         self.pump()
-        if self.rail:
-            self.tick_rail()
-            return
-        p = self.phase
-        if p == "wait_A" and self.at("A"):
-            self.push("mount_left", ["FL:" + s for s in MOUNT_STEPS])
-            self.push("mount_right", ["FR:" + s for s in MOUNT_STEPS])
-            self.phase = "A"
-        elif p == "A" and self.idle("mount_left", "mount_right"):
-            self.release("A")
-            self.phase = "wait_B"
-        elif p == "wait_B" and self.at("B"):
-            self.push("fasten_left", ["FL:tighten"])
-            self.push("fasten_right", ["FR:tighten"])
-            self.push("mount_left", ["RL:" + s for s in MOUNT_STEPS])
-            self.push("mount_right", ["RR:" + s for s in MOUNT_STEPS])
-            self.phase = "B"
-        elif p == "B" and {"FL:tighten", "FR:tighten"} <= self.done and self.idle(*ROBOTS):
-            self.release("B")
-            self.phase = "wait_C"
-        elif p == "wait_C" and self.at("C"):
-            self.push("fasten_left", ["FL:reload", "RL:tighten"])
-            self.push("fasten_right", ["FR:reload", "RR:tighten"])
-            self.phase = "C"
-        elif p == "C" and {"RL:tighten", "RR:tighten"} <= self.done:
-            self.release("C")
-            self.phase = "out"
+        self.tick_rail()
 
     def finish(self, code, why):
         if self.loop:
@@ -245,11 +214,10 @@ class Sequencer(Node):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--timeout", type=float, default=120., help="명령 하나의 응답 제한(시뮬레이션 s)")
-    ap.add_argument("--fixed", action="store_true", help="고정 셀(AMR A→B→C, 레일 없음)")
     ap.add_argument("--loop", action="store_true", help="GUI용: 끝나거나 실패해도 종료하지 않고 Stop → Play마다 다시 진행")
     args = ap.parse_args()
     rclpy.init()
-    node = Sequencer(args.timeout, rail=not args.fixed, loop=args.loop)
+    node = Sequencer(args.timeout, loop=args.loop)
     try:
         while rclpy.ok() and node.result is None:
             rclpy.spin_once(node, timeout_sec=.1)

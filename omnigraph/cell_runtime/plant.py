@@ -1,4 +1,4 @@
-"""A~C 물리 설비 — 장착 로봇 2대(MountSide)·타이어 공급·AMR 위 차체(physics.Cell)와 체결 로봇 2대(FastenController).
+"""레일 셀 물리 설비 — 장착 로봇 2대(MountSide)·타이어 공급·AMR 위 차체(physics.Cell)와 체결 로봇 2대(FastenController).
 
 standalone 검증(`wheel_mount_sim/mount_control.py --fasten`)과 같은 제어를 OmniGraph 런타임에 붙인다.
 제어 로직은 여기 하나다(docs/RUNTIME_STRATEGY.md). 순서는 정하지 않는다: 외부 시퀀서가 로봇 칸 명령으로 정하고,
@@ -6,24 +6,17 @@ standalone 검증(`wheel_mount_sim/mount_control.py --fasten`)과 같은 제어�
 
 수명 (Play 한 번):
     schedule_build()   첫 물리 스텝에서 예약 → 다음 앱 업데이트(물리 스텝 밖)에서 build()
-    build()            physics.Cell을 session 아래 live 레이어에 만든다(차는 A에 주차, 숨김)
+    build()            physics.Cell을 session 아래 live 레이어에 만든다(차는 B에 주차, 숨김)
     bind()             PhysX가 몸체를 가진 뒤(물리 몇 스텝 뒤) 텐서 뷰·장착 로봇·체결 컨트롤러 생성
     step(dt)           매 물리 스텝: 이동 → 장착 로봇 → 체결 로봇 → 셀(컨베이어·스테이션)
     Stop               Runtime이 live 레이어를 떼어내면 설비가 사라진다. 다음 Play에 다시 만든다.
 
-레일 셀(config["rail"], 기본): 차는 B에 한 번 도킹하고 움직이지 않는다. 좌우 캐리지 하나에 장착 로봇(캐리지 원점)과
+차는 B에 한 번 도킹하고 움직이지 않는다. 좌우 캐리지 하나에 장착 로봇(캐리지 원점)과
 체결 로봇(+2.60 m)이 실려 레일로 움직인다. 너트 매거진은 P0 체결 로봇 옆 레일 바깥쪽에 고정돼 있다(재장전은 P0). 캐리지 위치 P+ = 전륜 장착, P0 = 후륜 장착 ‖ 전륜 체결·재장전,
 P- = 후륜 체결. P0의 로봇–허브 배치는 고정 셀 B 정차와 같다(검증된 배치). 캐리지 이동은 rail_move()(로봇 칸 rail_*).
 캐리지는 그 쪽 두 로봇이 쉬고 있고 팔이 차 옆을 벗어나 있을 때만 움직인다(can_move_rail).
 
-공정 구간 (고정 셀, rail 없음 — AMR 교대):
-    A 도킹    activate(): 보이는 AMR·차를 숨기고 물리 차·AMR을 보인다
-    A 대기    전륜 장착 (FL·FR)
-    A → B     can_leave("A") 뒤 car_move(+2.720 m) + car_align
-    B 대기    후륜 장착 (RL·RR) ‖ 전륜 체결 (FL·FR)
-    B → C     can_leave("B") 뒤 후륜 이송 유지 관절 + car_move(+2.720 m) + car_align
-    C 대기    재장전(이동 뒤, AGENTS.md) → 후륜 체결 (명령 시 그 후륜 유지 관절 해제)
-    언도크    deactivate(): 물리 차를 숨기고 운동학 AMR로 돌아간다
+AMR 교대: B 도킹 때 activate()로 보이는 AMR·차를 숨기고 물리 차를 보이고, 언도크 때 deactivate()로 되돌린다.
 """
 import os
 import sys
@@ -35,7 +28,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(_HERE))
 BIND_AFTER_STEPS = 3                  # 설비를 만든 뒤 텐서 뷰를 만들기까지 기다리는 물리 스텝
 WHEELS = ("FL", "FR", "RL", "RR")
-NEXT = {"A": "B", "B": "C"}
+STATION = "B"                         # 차가 도킹하는 유일한 정차점
 
 
 def _imports():
@@ -61,12 +54,10 @@ class CellPlant:
         self.state = "new"                # new → scheduled → built → bound
         self.steps_built = 0
         self.active = False
-        self.phase = "idle"               # idle → A → move_B → B → move_C → C → done
-        self.motion = None                # car_move 생성기
-        self.holds = {}                   # 후륜 → 이송 유지 관절 enabled attr
+        self.phase = "idle"               # idle → B → done
         self.fault = None
         self._sub = None
-        self.rail_cfg = config.get("rail")
+        self.rail_cfg = config["rail"]
         self.rail = {}                    # "L"/"R" → {"pos", "x", "gen", "view"}
         self.mount_last = {"L": None, "R": None}   # 장착 로봇이 마지막으로 끝낸 단계
         self.mount_job = {"L": None, "R": None}    # 장착 로봇이 지금 하는 단계 (judge 중에는 캐리지를 옮길 수 있다)
@@ -101,10 +92,9 @@ class CellPlant:
         out = os.path.join(self.config.get("out_dir") or "/tmp/cn7_cell_plant", "plant")
         with Usd.EditContext(self.stage, self.layer):
             self.env = MC.CellEnv(None, int(self.config.get("seed", 1)), stage=self.stage, car_dynamic=True,
-                                  out=out, dock_x=process.INDEX_X if self.rail_cfg else None)
-            if self.rail_cfg:
-                self._mount_on_carriages()
-                self._drop_unused_stops()
+                                  out=out, dock_x=process.INDEX_X)
+            self._mount_on_carriages()
+            self._drop_unused_stops()
             # physics.Cell(start="gate")가 입고 칸 1의 차를 끈다 — 그 차는 보이는 AMR이 실어 온다
             waiting = self.stage.GetPrimAtPath(self.config["buffer_car"])
             if waiting:
@@ -200,11 +190,10 @@ class CellPlant:
             if np.linalg.norm(p6 - pk) > .005:
                 raise RuntimeError("mount %s link6 off its FK by %.0f mm (DOF order?)" % (
                     side, float(np.linalg.norm(p6 - pk)) * 1000))
-        if self.rail_cfg:
-            for side in ("L", "R"):
-                paths = [self.rail_cfg["carriages"][side]]      # 매거진은 레일 바깥 고정
-                self.rail[side] = {"pos": "P0", "x": 0., "gen": None,
-                                   "view": env.sim_view.create_rigid_body_view(paths)}
+        for side in ("L", "R"):
+            paths = [self.rail_cfg["carriages"][side]]          # 매거진은 레일 바깥 고정
+            self.rail[side] = {"pos": "P0", "x": 0., "gen": None,
+                               "view": env.sim_view.create_rigid_body_view(paths)}
         self.state = "bound"
         carb.log_warn("[CellGraph] 물리 설비 준비: 장착 %s, 체결 %s" % (sorted(self.units), sorted(self.fasten)))
 
@@ -234,19 +223,11 @@ class CellPlant:
             if prim:
                 self.UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(self.UsdGeom.Tokens.invisible)
 
-    @property
-    def first_station(self):
-        return "B" if self.rail_cfg else "A"
-
-    @property
-    def final_station(self):
-        return "B" if self.rail_cfg else "C"
-
     def activate(self):
         self._show(True)
         self.active = True
-        self.phase = self.first_station
-        carb.log_warn("[CellGraph] A 도킹: 물리 설비로 교대")
+        self.phase = STATION
+        carb.log_warn("[CellGraph] B 도킹: 물리 설비로 교대")
 
     def deactivate(self):
         self._hide_payload()
@@ -261,7 +242,7 @@ class CellPlant:
 
     @property
     def stationary(self):
-        return self.active and self.motion is None and self.phase in ("A", "B", "C")
+        return self.active and self.phase == STATION
 
     def result(self, wheel):
         for u in self.units.values():
@@ -292,19 +273,15 @@ class CellPlant:
 
     def hub_ready(self, kind, wheel, step):
         """그 로봇이 그 바퀴의 허브 쪽 작업을 지금 할 수 있는 위치인가."""
-        if not (self.active and self.motion is None):
+        if not self.stationary:
             return False
-        if self.rail_cfg:
-            if kind == "mount":
-                need = "P+" if wheel.startswith("F") else "P0"
-            elif step == "reload":
-                need = "P0"
-            else:
-                need = "P0" if wheel.startswith("F") else "P-"
-            return self.phase == "B" and self.rail_pos(wheel[-1]) == need
         if kind == "mount":
-            return self.phase == ("A" if wheel.startswith("F") else "B")
-        return self.phase == ("C" if (step == "reload" or wheel.startswith("R")) else "B")
+            need = "P+" if wheel.startswith("F") else "P0"
+        elif step == "reload":
+            need = "P0"
+        else:
+            need = "P0" if wheel.startswith("F") else "P-"
+        return self.rail_pos(wheel[-1]) == need
 
     def can_move_rail(self, side):
         """(ok, 사유). 그 쪽 두 로봇이 쉬고, 팔이 차 옆을 벗어난 자세일 때만."""
@@ -373,74 +350,14 @@ class CellPlant:
             return False, "not_docked"
         if self.busy_units():
             return False, "mount_busy"
-        if self.rail_cfg:
-            if not all(self.result(w) == "mounted" for w in WHEELS):
-                return False, "mount"
-            if not all(f.state == "DONE" and f.operation == "fasten" and f.task.corner.startswith("R")
-                       and f.return_to_park for f in self.fasten.values()):
-                return False, "fasten"
-            # 캐리지는 P0로 돌아오지 않아도 된다: 두 로봇이 PARK·홈이면 팔이 차 통과 영역(|y| < 1.06 m) 밖이고,
-            # 캐리지 줄(y ±2.5)은 전방 출차 경로와 겹치지 않는다. P0 복귀는 출차와 동시에 한다(사이클 단축).
-            return True, ""
-        if station == "A":
-            if not all(self.result(w) == "mounted" for w in ("FL", "FR")):
-                return False, "front_mount"
-        elif station == "B":
-            if not all(self.result(w) == "mounted" for w in ("RL", "RR")):
-                return False, "rear_mount"
-            if not all(f.state == "DONE" and f.operation == "fasten" and f.task.corner.startswith("F")
-                       for f in self.fasten.values()):
-                return False, "front_fasten"
-        elif station == "C":
-            if not all(f.state == "DONE" and f.operation == "fasten" and f.task.corner.startswith("R")
-                       for f in self.fasten.values()):
-                return False, "rear_fasten"
-        if station in ("A", "B"):
-            for w in (("FL", "FR") if station == "A" else WHEELS):
-                rel, tilt = self._seat(w)
-                if rel[2] > HANG_GAP:
-                    return False, "wheel_off_" + w
+        if not all(self.result(w) == "mounted" for w in WHEELS):
+            return False, "mount"
+        if not all(f.state == "DONE" and f.operation == "fasten" and f.task.corner.startswith("R")
+                   and f.return_to_park for f in self.fasten.values()):
+            return False, "fasten"
+        # 캐리지는 P0로 돌아오지 않아도 된다: 두 로봇이 PARK·홈이면 팔이 차 통과 영역(|y| < 1.06 m) 밖이고,
+        # 캐리지 줄(y ±2.5)은 전방 출차 경로와 겹치지 않는다. P0 복귀는 출차와 동시에 한다(사이클 단축).
         return True, ""
-
-    def _seat(self, wheel):
-        """휠-허브 상대 위치(m, 허브 좌표)와 기울기(deg)."""
-        st = self.stations[wheel]
-        Rh, oh = self.env.pose(st.hub_path)
-        Rw, ow = self.env.pose(st.wheel)
-        rel = Rh.T @ (ow - oh)
-        tilt = float(np.degrees(np.arccos(np.clip(Rh[:, 2] @ Rw[:, 2], -1., 1.))))
-        return rel, tilt
-
-    # ---- 이동 ----
-    def begin_move(self, station):
-        """station(A/B)을 떠나 다음 정차점으로. B→C는 후륜 이송 유지 관절을 먼저 건다."""
-        if station == "B":
-            self._transport_holds()
-        self.motion = self.env.car_move(self.MC.process.WHEELBASE)
-        self.phase = "move_" + NEXT[station]
-        carb.log_warn("[CellGraph] %s 출발 → %s (+%.3f m)" % (station, NEXT[station], self.MC.process.WHEELBASE))
-
-    def arrived(self):
-        return self.motion is None and self.phase in ("B", "C")
-
-    def _transport_holds(self):
-        _, F = _imports()
-        reader = self.fasten["L"].task
-        from pxr import UsdGeom
-        cache = UsdGeom.XformCache()
-        root = self.env.ROOT
-        for corner in ("RL", "RR"):
-            frame, wheel = (reader.get_world_pose(f"{root}/{corner}/{part}", cache) for part in ("Hub", "Wheel"))
-            self.holds[corner] = F.FastenController.fixed_joint(
-                self.stage, f"/World/TransportHolds/{corner}", f"{root}/{corner}/Hub", f"{root}/{corner}/Wheel",
-                frame, wheel)
-            if not self.holds[corner].Set(True):
-                raise RuntimeError("Could not retain %s for transport" % corner)
-
-    def release_hold(self, corner):
-        hold = self.holds.pop(corner, None)
-        if hold is not None and not hold.Set(False):
-            raise RuntimeError("Could not release rear transport hold " + corner)
 
     # ---- 매 물리 스텝 ----
     def step(self, dt):
@@ -471,14 +388,6 @@ class CellPlant:
                 except StopIteration:
                     r["gen"] = None
                     carb.log_warn("[CellGraph] 캐리지 %s %s 도착 (x %+.3f)" % (side, r["pos"], r["x"]))
-        if self.motion is None:
-            return
-        try:
-            next(self.motion)
-        except StopIteration:
-            self.motion = None
-            self.phase = self.phase.replace("move_", "")
-            carb.log_warn("[CellGraph] %s 도착 x=%.4f" % (self.phase, self.deck()[0]))
 
     def _fasten_tick(self):
         for f in self.fasten.values():
@@ -487,5 +396,3 @@ class CellPlant:
             if f.state != before and f.state in ("DONE", "FAILED"):
                 carb.log_warn("[CellGraph] 체결 %s %s %s %s" % (f.task.corner, f.operation, f.state, f.message))
 
-
-HANG_GAP = .010    # m: 이동해도 되는 휠-허브 간격 (cell_mount_run.py HANG_GAP, 파일럿 12 mm 안)

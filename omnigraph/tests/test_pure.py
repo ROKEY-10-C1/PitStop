@@ -19,10 +19,10 @@ ROUTE = {
 
 def test_plan_order():
     plan = make_plan(ROUTE)
-    assert len(plan) == 24
-    assert [s["wait"] for s in plan if "wait" in s] == ["A", "B", "C"]
+    assert len(plan) == 20
+    assert [s["wait"] for s in plan if "wait" in s] == ["B"]
     reports = [s["report"] for s in plan if "report" in s]
-    assert reports == ["picked", "docked", "docked_b", "docked_c", "undocked", "placed"]
+    assert reports == ["picked", "docked", "undocked", "placed"]
     assert plan[-1]["target"] == (-7.5, 9.69, -math.pi / 2)
 
 
@@ -64,18 +64,11 @@ def test_fake_robot_bad_cmd_and_reset():
     assert not r.busy and r.update(5.) is None
 
 
-def test_rail_plan():
-    plan = make_plan({**ROUTE, "rail": True})
-    assert [s["wait"] for s in plan if "wait" in s] == ["B"]
-    assert [s["report"] for s in plan if "report" in s] == ["picked", "docked", "undocked", "placed"]
-    assert len(plan) == 20
-
-
 def test_lane_following():
     """고정 레인 추종: 연속한 두 목표 사이에 x와 y가 동시에 바뀌지 않는다(대각선 이동 없음)."""
-    for rail in (False, True):
-        plan = make_plan({**ROUTE, "rail": rail})
-        start = (ROUTE["gate_x"], ROUTE["bay_y"])
+    for start_at in (None, "B"):
+        plan = make_plan({**ROUTE, "start_at": start_at})
+        start = (ROUTE["gate_x"], ROUTE["bay_y"]) if start_at is None else (ROUTE["stops"]["B"], 0.)
         prev = start
         for s in plan:
             x, y, _ = s["target"]
@@ -84,6 +77,6 @@ def test_lane_following():
 
 
 def test_start_at_dock():
-    plan = make_plan({**ROUTE, "rail": True, "start_at": "B"})
+    plan = make_plan({**ROUTE, "start_at": "B"})
     assert plan[0]["name"] == "B 정차" and plan[0]["report"] == "docked"
     assert [s["report"] for s in plan if "report" in s] == ["docked", "undocked", "placed"]

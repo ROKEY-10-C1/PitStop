@@ -2,7 +2,7 @@
 
 Isaac Sim에서 **USD를 열고 Play만 누르면** AMR이 공정 경로를 돌고 ROS2와 통신하는 그래프를 만든다. `scene/wheel_cell.usda`는 그대로 두고 덧씌움 레이어만 만든다. 같은 장면·그래프를 standalone 루프(`run.sh`)로도 띄울 수 있다(헤드리스 반복 시험). 두 방식 모두 ROS2 송수신은 그래프의 C++ 노드가 맡는다.
 
-현재(**레일 셀**, 기본): AMR이 차를 B에 한 번 도킹하고, 좌우 레일의 캐리지 하나에 **실제 장착 로봇**(`MountSide`)·**실제 체결 로봇**(`FastenController`)·너트 매거진이 실려 전륜(P+)·후륜(P0/P-)을 오간다. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`). `CN7_RAIL=0`이면 이전 고정 로봇 + AMR A→B→C 이동 방식(2026-11-29 시험: 4바퀴 mounted, 너트 20개).
+현재(**레일 셀**): AMR이 차를 B에 한 번 도킹하고, 좌우 레일의 캐리지 하나에 **실제 장착 로봇**(`MountSide`)·**실제 체결 로봇**(`FastenController`)이 실려 전륜(P+)·후륜(P0/P-)을 오간다. 너트 매거진은 P0 체결 로봇 옆 레일 바깥에 고정. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`).
 설계: [런타임 구조](../docs/superpowers/specs/2026-11-28-omnigraph-runtime-design.md), [실제 체결 로봇](../docs/superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)
 
 ## 구조
@@ -94,7 +94,6 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 - 캐리지 이동 인터록: 그 쪽 두 로봇이 쉬고(장착 로봇 judge 중은 허용: 놓고 접은 뒤 휠만 관찰), 장착 로봇 마지막 단계가 집기·홈·판정, 체결 로봇이 대기·재장전 완료·PARK 복귀일 때만.
 - B 출발 인터록: 4바퀴 mounted, 4바퀴 체결 완료(PARK 포함), 장착 로봇 대기. 캐리지 P0 복귀는 출차와 동시에 한다.
 - 설비 준비 때 장착 로봇 베이스(1 mm)와 link6 실측-FK(5 mm)를 검사해 어긋나면 설비 오류로 멈춘다.
-- 이전 고정 셀(`CN7_RAIL=0`)은 A 도킹 교대, A→B·B→C `car_move` + `car_align`, 재장전은 C.
 
 ## 토픽
 

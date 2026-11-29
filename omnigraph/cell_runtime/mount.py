@@ -4,7 +4,7 @@
 단계 매핑은 standalone ROS2 실행(wheel_mount_sim/cell_mount_ros2.py step_program)과 같다:
     prepare, wait_tire, pick(측정+집기), transfer, align, insert, release(놓고 후퇴), home, judge
 허브 쪽 단계(transfer, align, insert, release)는 로봇이 그 바퀴 작업 위치에 있을 때만 받는다(plant.hub_ready):
-레일 셀은 캐리지 P+(FL·FR)·P0(RL·RR), 고정 셀은 차 정차점 A(FL·FR)·B(RL·RR).
+캐리지 P+(FL·FR)·P0(RL·RR).
 """
 import carb
 

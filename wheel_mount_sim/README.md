@@ -41,14 +41,7 @@ MOUNT_CAMS=zoom_left,zoom_right ~/isaacsim/python.sh wheel_mount_sim/mount_contr
 - 고친 원인 1: 이동 감속 때 차체가 리프트 패드 위에서 미끄러지는 양이 실행마다 0~0.10 mm 달랐고, 고정 셀은 티칭한 World 위치에 끼우므로 RR이 파일럿 끝 9 mm에서 걸렸다(seed 2) → `car_align`.
 - 고친 원인 2: 이동 중 재장전이 새 너트(강체·관절)를 만들면, Fabric을 켠 상태라 PhysX가 낡은 차체 자세를 다시 읽어 차가 패드 위에서 142 mm 뒤로 튀었다 → 재장전을 C 도착 뒤로 옮김.
 - 남은 현상: 가끔 한 로봇이 허브 앞 120 mm에서부터 밀어 넣는다(기대 이동 118 mm, `final5_s1` RL에도 있음). seed 2 RL은 이때 걸림으로 판정됐다가 재시도로 mounted.
-- 아래 `--process`(`cell_mount_run.py`)는 11/28 정밀도 수정 이전의 장착 제어를 써서 파일럿 걸림이 난다. 공정 시험은 `--fasten`을 쓴다.
-
-공정 연결(`--process`, 2026-11-28): AMR이 게이트에서 차를 싣고 A에 도킹(클램프·리프트) → 좌우 전륜 장착 → B 전진(걸린 휠 유지 측정) → 좌우 후륜 장착과 동시에 `wheel_fasten_sim` 체결 로봇이 전륜 너트 체결 → 후륜 이송 고정, 이동 중 매거진 재장전 → C에서 후륜 체결 → 출차. 체결 로봇·매거진은 `wheel_fasten_sim/wheel_fasten.usda`를 같은 `/World` 경로로 참조하고 `FastenController`(autostart=False, `request_fasten`, `request_reload`)를 그대로 쓴다. 체결 제어가 USD 자세를 읽어서 Fabric을 끄므로 헤드리스에서도 실제 시간의 약 0.13배다. `--no-fasten`은 체결 없이 시험용 완료 신호로 넘어간다. 2026-11-28 시험: B 전륜 체결 좌우 DONE(휠 간격 0.03/0.08 mm), 재장전 좌우 DONE. 왼쪽 후륜 집기 실패로 C 이후는 미확인. 셀 전체를 기록하므로 `--process --replay 실행폴더`로 처음부터 재생한다. 2026-11-28 기준 공정 모드에서는 파일럿 끝 9 mm 걸림과 놓은 뒤 빠짐이 재현돼 전륜 단계에서 멈추는 경우가 있다(차 고정 모드는 좌우 mounted). 시연용 `--keep-going`은 휠이 덜 끼워져도 끝까지 진행한다.
-
-```bash
-~/isaacsim/python.sh wheel_mount_sim/cell_mount_run.py --process --no-video --out wheel_mount_sim/output/cell/proc1
-~/isaacsim/python.sh wheel_mount_sim/cell_mount_run.py --process --replay wheel_mount_sim/output/cell/proc1
-```
+- 실제 공정(AMR·레일·ROS2)은 OmniGraph 레일 셀(`omnigraph/`)에서 돈다. 예전 `cell_mount_run.py --process`(AMR A→B→C)는 2026-11-29에 지웠다.
 
 셀은 바퀴 4개의 트레드 충돌체(각 545개) 때문에 물리 계산만으로 실제 시간의 약 0.9배가 걸린다.
 그래서 모든 실행이 움직이는 물체 30개의 위치를 초당 30번 `replay.npz`에 기록하고, `--replay`는 물리 없이
