@@ -1,0 +1,349 @@
+#usda 1.0
+(
+    customLayerData = {
+        string fastenNutAsset = "CompactFastenNut.usdc"
+    }
+    defaultPrim = "World"
+    metersPerUnit = 1
+    subLayers = [
+        @./wheel_fasten.usda@
+    ]
+    upAxis = "Z"
+)
+
+over "World"
+{
+    over "LeftFastenRobot" (
+        references = [
+            @./assets/RS080N.usdc@</RS080N>,
+            @./assets/CompactFastenEndEffector.usdc@</FastenEndEffector>
+        ]
+    )
+    {
+        over "link_6"
+        {
+            point3f physics:centerOfMass = (0, 0, 0.054283608)
+            float3 physics:diagonalInertia = (0.006741161, 0.006741161, 0.0077711474)
+            float physics:mass = 2.8001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+
+            over "Tool"
+            {
+                over "Housing_0" (
+                    active = false
+                )
+                {
+                }
+
+                over "Housing_1" (
+                    active = false
+                )
+                {
+                }
+
+                over "Housing_2" (
+                    active = false
+                )
+                {
+                }
+
+                over "Housing_3" (
+                    active = false
+                )
+                {
+                }
+
+                over "Housing_4" (
+                    active = false
+                )
+                {
+                }
+            }
+
+            over "TCP"
+            {
+                double3 xformOp:translate = (0, 0, 0.144)
+            }
+        }
+
+        over "Head"
+        {
+            over "Axis_0"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (0.05714999999999995, 0.40796715840238246, 2.0438033740121107)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (0.05714999999999993, 0.41676700545990714, 2.0109618957907487)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+
+            over "Axis_1"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (0.0176603212285282, 0.4604680090409115, 2.057870933727145)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (0.017660321228528186, 0.46926785609843624, 2.0250294555057833)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+
+            over "Axis_2"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (-0.04623532122852829, 0.440414468535275, 2.0524976040547704)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (-0.04623532122852831, 0.44921431559279973, 2.019656125833409)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+
+            over "Axis_3"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (-0.0462353212285283, 0.37551984826948986, 2.0351091439694504)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (-0.046235321228528324, 0.38431969532701454, 2.002267665748089)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+
+            over "Axis_4"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (0.01766032122852818, 0.35546630776385335, 2.029735814297076)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (0.017660321228528165, 0.36426615482137803, 1.9968943360757145)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    over "RightFastenRobot" (
+        references = [
+            @./assets/RS080N.usdc@</RS080N>,
+            @./assets/CompactFastenEndEffector.usdc@</FastenEndEffector>
+        ]
+    )
+    {
+        over "link_6"
+        {
+            point3f physics:centerOfMass = (0, 0, 0.054283608)
+            float3 physics:diagonalInertia = (0.006741161, 0.006741161, 0.0077711474)
+            float physics:mass = 2.8001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+
+            over "Tool"
+            {
+                over "Housing_0" (
+                    active = false
+                )
+                {
+                }
+
+                over "Housing_1" (
+                    active = false
+                )
+                {
+                }
+
+                over "Housing_2" (
+                    active = false
+                )
+                {
+                }
+
+                over "Housing_3" (
+                    active = false
+                )
+                {
+                }
+
+                over "Housing_4" (
+                    active = false
+                )
+                {
+                }
+            }
+
+            over "TCP"
+            {
+                double3 xformOp:translate = (0, 0, 0.144)
+            }
+        }
+
+        over "Head"
+        {
+            over "Axis_0"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (0.05714999999999995, 0.40796715840238246, 2.0438033740121107)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (0.05714999999999993, 0.41676700545990714, 2.0109618957907487)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+
+            over "Axis_1"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (0.0176603212285282, 0.4604680090409115, 2.057870933727145)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (0.017660321228528186, 0.46926785609843624, 2.0250294555057833)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+
+            over "Axis_2"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (-0.04623532122852829, 0.440414468535275, 2.0524976040547704)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (-0.04623532122852831, 0.44921431559279973, 2.019656125833409)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+
+            over "Axis_3"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (-0.0462353212285283, 0.37551984826948986, 2.0351091439694504)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (-0.046235321228528324, 0.38431969532701454, 2.002267665748089)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+
+            over "Axis_4"
+            {
+                over "Rotor"
+                {
+                    double3 xformOp:translate = (0.01766032122852818, 0.35546630776385335, 2.029735814297076)
+                }
+
+                over "Nut"
+                {
+                    double3 xformOp:translate = (0.017660321228528165, 0.36426615482137803, 1.9968943360757145)
+
+                    over "Visual"
+                    {
+                        over "Cone" (
+                            active = false
+                        )
+                        {
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
