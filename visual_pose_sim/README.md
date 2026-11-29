@@ -4,7 +4,7 @@
 
 ## 실행
 
-Isaac Sim 5.1과 내장 Jazzy 브리지(Python 3.11), 시스템 ROS 2 Jazzy(Python 3.12)가 필요하다. 모니터는 시스템 Python의 NumPy, SciPy, GUI 지원 OpenCV, `rclpy`, `sensor_msgs`, `geometry_msgs`, `tf2_ros`, `message_filters`를 사용한다. 아래 명령은 수업 설정이 로드된 새 Bash 터미널 두 개를 기준으로 한다. 두 터미널은 Bash에 설정된 ROS 도메인과 RMW 구현을 그대로 사용한다.
+Isaac Sim 5.1과 내장 Jazzy 브리지(Python 3.11), 시스템 ROS 2 Jazzy(Python 3.12)가 필요하다. 모니터는 시스템 Python의 NumPy, SciPy, GUI 지원 OpenCV, Pillow, Noto Sans CJK 한글 글꼴(`fonts-noto-cjk`), `rclpy`, `sensor_msgs`, `geometry_msgs`, `tf2_ros`, `message_filters`를 사용한다. 아래 명령은 수업 설정이 로드된 새 Bash 터미널 두 개를 기준으로 한다. 두 터미널은 Bash에 설정된 ROS 도메인과 RMW 구현을 그대로 사용한다.
 
 **터미널 1 · Isaac Sim**
 

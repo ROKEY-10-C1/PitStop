@@ -243,7 +243,7 @@ def estimate(mode, rgb, depth, k, timestamp, settings=cfg.DetectionSettings()):
     tic = perf_counter()
     result = PoseResult(mode, timestamp, cfg.OPTICAL)
     if mode != cfg.ObservationMode.FASTEN:
-        result.failure_reason = f"{mode.value} unsupported"
+        result.failure_reason = "선택한 관측 모드는 아직 지원하지 않음"
     else:
         rgb_ellipses = ellipse_candidates(rgb_edges(rgb), k, settings, cfg.SEAT_MOUTH_DIAMETER)
         rgb_features = sample_candidates(rgb_ellipses, depth, k, settings)
@@ -268,8 +268,8 @@ def estimate(mode, rgb, depth, k, timestamp, settings=cfg.DetectionSettings()):
                 match = select_pattern(result.features, settings)
         result.detected_feature_count = len(result.features)
         if match is None:
-            reason = "Fewer than five cap candidates" if len(result.features) < cfg.COUNT else "No valid 3D stud pattern"
-            result.failure_reason = f"{reason} (RGB {len(rgb_features)}, Depth {depth_count})"
+            reason = "스터드 끝면 후보 5개 미만" if len(result.features) < cfg.COUNT else "3차원 스터드 배열 검증 실패"
+            result.failure_reason = f"{reason} (RGB {len(rgb_features)}, 깊이 {depth_count})"
         else:
             (center, rotation, order, fitted, diameter, plane_rmse, pattern_rmse), indices = match
             result.features = tuple(result.features[i] for i in indices[order])
