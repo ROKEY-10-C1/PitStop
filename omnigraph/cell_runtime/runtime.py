@@ -3,9 +3,10 @@
 수신은 구독 노드의 execOut마다(Rx 노드) receive()로 쌓인다. 같은 문자열이 다시 와도 새 메시지로 처리한다.
 상태 토픽은 바뀔 때만 한 번 발행한다(노드마다 대기열, 스텝당 1개).
 
-로봇 칸: 설정의 real=True 칸(fasten_left/right)은 실제 체결 로봇(fasten.FastenRobot), 나머지는 가짜 로봇.
-체결 설비(fasten.FastenPlant)는 첫 물리 스텝에 만들고, Stop하면 session 변경을 지운 뒤 다음 Play에 새로 만든다.
-장착 가짜 로봇이 RL/RR의 insert를 끝내면 그 측면 후륜을 설비에 가조립한다(모사).
+로봇 칸: 설정의 real=True 칸은 실제 로봇 — mount_* 는 장착(mount.MountRobot), fasten_* 는 체결(fasten.FastenRobot).
+나머지(real=False)는 가짜 로봇. 실제 로봇이 쓰는 물리 설비(plant.CellPlant: 장착 셀·차·체결 컨트롤러)는
+첫 물리 스텝에 만들기를 예약하고(물리 스텝 밖에서 만든다), Stop하면 그 레이어와 session 변경을 지운다.
+매 스텝 순서: 받은 메시지 → AMR → 설비(이동·로봇 제어·셀) → 로봇 칸 상태 → 발행.
 이 스텝의 USD 변경(관절·너트·drive 목표·보이기)은 모두 session 레이어에 쓴다.
 """
 import time
@@ -22,7 +23,6 @@ from .robots import FakeRobot
 
 COST_PERIOD = 10.                          # 런타임 파이썬 시간 로그 주기(물리 s)
 PRIME_STEPS = 2                            # 발행 노드 준비 실행 횟수 (아래 _step 참고)
-REAR_MOUNT_STEP = "insert"                 # 이 단계 완료 시 후륜이 허브에 올라간 것으로 본다
 
 
 class Runtime:
@@ -31,14 +31,19 @@ class Runtime:
         self.config = config
         self.stage = omni.usd.get_context().get_stage()
         self.amr = Amr(self.stage, config["route"], self.io)
-        self.fasten_cfg = config.get("fasten")
+        self.plant_cfg = config.get("plant")
         self.plant = None
         self.robots = {}                       # cmd 구독 노드 이름 → (RobotSlot, state 발행 노드 이름)
         self.real = []
         for name, spec in config["robots"].items():
-            if spec.get("real") and self.fasten_cfg:
+            side = "L" if name.endswith("left") else "R"
+            if spec.get("real") and self.plant_cfg and name.startswith("mount"):
+                from .mount import MountRobot
+                robot = MountRobot(name, side)
+                self.real.append(robot)
+            elif spec.get("real") and self.plant_cfg:
                 from .fasten import FastenRobot
-                robot = FastenRobot(name, "L" if name.endswith("left") else "R")
+                robot = FastenRobot(name, side)
                 self.real.append(robot)
             else:
                 robot = FakeRobot(name, spec["durations"])
@@ -56,9 +61,16 @@ class Runtime:
     def close(self):
         self.stop_sub = None
 
-    def clear_fasten_session(self):
+    def clear_plant(self):
+        """설비 live 레이어를 session에서 떼고, session에 남은 설비 쪽 변경을 지운다."""
         from .fasten import SESSION_ROOTS
         layer = self.stage.GetSessionLayer()
+        if self.plant is not None and self.plant.layer is not None:
+            ident = self.plant.layer.identifier
+            paths = list(layer.subLayerPaths)
+            if ident in paths:
+                paths.remove(ident)
+                layer.subLayerPaths = paths
         edit, count = Sdf.BatchNamespaceEdit(), 0
         for path in SESSION_ROOTS:
             if layer.GetPrimAtPath(path):
@@ -72,9 +84,9 @@ class Runtime:
         self.inbox.clear()
         self.outq.clear()
         self.cmd = self.lift_cmd = None
-        if self.fasten_cfg:
-            self.clear_fasten_session()        # 체결 관절·장전 너트·drive 목표·보이기를 원래대로
-        self.plant = None                      # PhysX가 원위치로 돌아간 뒤 첫 스텝에 새로 만든다
+        if self.plant_cfg:
+            self.clear_plant()                 # 설비·체결 관절·장전 너트·drive 목표·보이기를 원래대로
+        self.plant = None                      # 다음 Play의 첫 물리 스텝에 새로 만든다
         self.amr.plant = None
         self.amr.reset()
         for robot, state_node in self.robots.values():
@@ -84,14 +96,15 @@ class Runtime:
             robot.plant = None
 
     def ensure_plant(self):
-        if self.plant is not None or not self.fasten_cfg:
+        if self.plant is not None or not self.plant_cfg:
             return
-        from .fasten import FastenPlant
-        self.plant = FastenPlant(self.stage, self.fasten_cfg["live"])
+        from .plant import CellPlant
+        self.plant = CellPlant(self.stage, self.plant_cfg)
+        self.plant.schedule_build()
         self.amr.plant = self.plant
         for robot in self.real:
             robot.bind(self.plant)
-        carb.log_warn("[CellGraph] 체결 설비 준비 (실제 체결 로봇 %d대)" % len(self.real))
+        carb.log_warn("[CellGraph] 물리 설비 만들기 예약 (실제 로봇 %d대)" % len(self.real))
 
     def receive(self, name, value):
         self.inbox.append((name, value))
@@ -99,17 +112,6 @@ class Runtime:
     def queue(self, node, text):
         if text:
             self.outq.setdefault(node, deque()).append(text)
-
-    def rear_mount(self, text):
-        """장착 가짜 로봇의 'RL:insert:done' → 설비에 후륜 가조립. 실패하면 답을 fail로 바꾼다."""
-        parts = (text or "").split(":")
-        if self.plant is None or len(parts) != 3 or parts[2] != "done":
-            return text
-        wheel, step = parts[0], parts[1]
-        if step != REAR_MOUNT_STEP or wheel not in ("RL", "RR"):
-            return text
-        why = self.plant.mount_rear(wheel)
-        return text if why is None else "%s:%s:fail:%s" % (wheel, step, why)
 
     def step(self, dt):
         """이번 스텝에 발행할 노드 이름 집합을 돌려준다."""
@@ -146,11 +148,10 @@ class Runtime:
 
         self.amr.step(dt, work, release, events)
         if 0. < dt <= .1:
+            if self.plant is not None:
+                self.plant.step(dt)
             for robot, state_node in self.robots.values():
-                text = robot.update(dt)
-                if isinstance(robot, FakeRobot):
-                    text = self.rear_mount(text)
-                self.queue(state_node, text)
+                self.queue(state_node, robot.update(dt))
 
         fire = set(self.amr.dirty)
         self.amr.dirty.clear()

@@ -78,12 +78,15 @@ def result(rt, reason):
         out["amr_done"] = amr.index >= len(amr.plan)
         plant = rt.plant
         if plant is not None:
+            out["plant_state"] = plant.state
+            out["phase"] = plant.phase
             out["fault"] = plant.fault
-            out["rear_mounted"] = sorted(plant.rear)
-            out["index_relative_drift_mm"] = {k: round(v, 3) for k, v in
-                                              getattr(plant.cell, "max_payload_mm", {}).items()}
-            out["c_max_speed_m_s"] = plant.cell.metrics.get("c_max_speed_m_s")
-            out["robots"] = [r.result() for r in plant.cell.controllers]
+            if plant.state == "bound":
+                out["wheels"] = {w: plant.result(w) for w in ("FL", "FR", "RL", "RR")}
+                out["fasten"] = {f.task.corner: {k: v for k, v in f.result().items()
+                                                 if k in ("state", "operation", "message", "seat_error_mm",
+                                                          "attached_nuts", "loaded_nuts")}
+                                 for f in plant.fasten.values()}
     return out
 
 

@@ -1,9 +1,9 @@
 """AMR 경로 상태머신 — 입고 칸 → A/B/C(셀 허가 대기) → 전방 출차 → 동쪽 복귀 → 출고 칸 → 빈 차 복귀.
 
 운동학 이동이다(PhysX 힘 없음). 자세·차 위치는 session 레이어에만 쓰므로 Stop하면 되돌릴 수 있다.
-체결 설비(plant, fasten.FastenPlant)가 붙어 있으면 B 정차~C 언도크 구간은 물리 설비로 교대한다:
-B에서 보이는 AMR·차를 숨기고, B→C는 설비의 힘 구동을 따르며, 언도크 때 다시 운동학 AMR로 돌아온다.
-B·C 출발은 외부 허가(또는 자동 허가)에 더해 설비 인터록(can_leave_b/c)도 만족해야 한다.
+물리 설비(plant, plant.CellPlant)가 붙어 있으면 A 도킹~C 언도크 구간은 물리 설비로 교대한다:
+A에서 보이는 AMR·차를 숨기고, A→B·B→C는 설비의 이동(car_move + car_align)을 따르며, 언도크 때
+다시 운동학 AMR로 돌아온다. A·B·C 출발은 외부 허가(또는 자동 허가)에 더해 설비 인터록(can_leave)도 만족해야 한다.
 한 스텝의 xformOp 쓰기는 SessionXforms에 모았다가 write() 끝에서 한 번에 쓴다.
 발행 노드 입력은 GraphIO로 채우고, 이번 스텝에 바뀐 String/PoseStamped 발행 노드 이름을 `dirty`에 모은다.
 """
@@ -198,7 +198,7 @@ class Amr:
                 UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(token)
 
     def enter_plant(self):
-        """B 정차: 보이는 AMR·차 → 물리 설비."""
+        """A 도킹: 보이는 AMR·차 → 물리 설비."""
         self.plant.activate()
         self.physical = True
         self._visible([AMR] + ([self.carried[0]] if self.carried else []), False)
@@ -216,9 +216,11 @@ class Amr:
 
     def gate(self, station):
         """설비 인터록. (ok, 사유)."""
-        if self.plant is None or station == "A":
+        if self.plant is None:
             return True, ""
-        return self.plant.can_leave_b() if station == "B" else self.plant.can_leave_c()
+        if not self.physical:
+            return False, "plant_not_ready"
+        return self.plant.can_leave(station)
 
     def note(self, text):
         if text != self.hold_note:
@@ -267,8 +269,9 @@ class Amr:
                     carb.log_warn("[CellGraph] %s 자동 허가 (%.1f s) — 셀 미연결 시험용" % (station, timeout))
                     self.auto_noted = True
                 done = True
-            if self.physical and station == "C":
-                self.plant.hold_c(dt)
+            if station == "A" and self.plant is not None and not self.physical and self.plant.ready \
+                    and self.plant.phase == "idle":
+                self.enter_plant()                 # 설비가 AMR 도착 뒤에 준비된 경우
             if done:
                 ok, why = self.gate(station)
                 if not ok:
@@ -276,8 +279,8 @@ class Amr:
                 done = ok
             self.vel = (0., 0., 0.)
         elif self.physical:
-            # B→C: 물리 설비가 힘으로 구동한다. 자세·속도는 물리 AMR에서 읽는다.
-            done = self.plant.drive(dt)
+            # A→B, B→C: 물리 설비가 AMR 덱을 옮긴다(car_move + car_align). 자세·속도는 물리 AMR에서 읽는다.
+            done = self.plant.arrived()
             x, y, yaw = self.plant.deck()
             self.vel = ((x - self.pose[0]) / dt, (y - self.pose[1]) / dt, wrap(yaw - self.pose[2]) / dt)
             self.pose = [x, y, yaw]
@@ -300,11 +303,10 @@ class Amr:
         self.carry()
         if done:
             report = step.get("report")
-            if report == "docked_b" and self.plant is not None:
+            if report == "docked" and self.plant is not None and self.plant.ready:
                 self.enter_plant()
-            if step.get("wait") == "B" and self.physical:
-                self.plant.begin_move()
-                carb.log_warn("[CellGraph] B 출발: 체결 설비 힘 구동으로 C까지 이동")
+            if step.get("wait") in ("A", "B") and self.physical:
+                self.plant.begin_move(step["wait"])
             if step.get("wait") == "C" and self.physical:
                 self.leave_plant()
             if report and report.startswith("docked"):

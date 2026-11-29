@@ -73,3 +73,20 @@ OmniGraph 셀(`omnigraph/`)의 로봇 칸 4개가 모두 가짜 로봇이다. �
 ### 미검증
 - GUI Play(`run.sh --gui`, `run.sh --isaac`) 수동 확인, Stop → Play 재시작 시 설비 초기화.
 - Isaac PC(10.10.0.1) 배포, 다른 팀 노드(`cell_node.py` 등)와의 연동.
+
+## 2단계: 실제 장착 로봇 (2026-11-29, 진행 중)
+
+standalone `wheel_mount_sim/mount_control.py --fasten`(고정 셀, seed 1·2 성공)과 같은 제어를 `omnigraph/cell_runtime`으로 옮긴다
+([런타임 전략](../../RUNTIME_STRATEGY.md): 제어 로직은 `cell_runtime` 하나).
+
+- 장면: B~C 체결 장면(`wheel_fasten.usda`) 겹치기를 뺀다. 체결 로봇 2대·매거진만 같은 `/World` 경로로 참조하고,
+  물리 장면은 `physics.Cell`과 같은 경로·값(`/World/Live/Physics`, 240 Hz)으로 미리 만든다.
+- 설비(`cell_runtime/plant.py` `CellPlant`): 첫 물리 스텝에 예약해 다음 앱 업데이트(물리 스텝 밖)에서 `physics.Cell`을 session 아래
+  live 레이어에 만든다(`wheel_cell/play.py` 라이브 모드와 같은 방식). 몇 스텝 뒤 텐서 뷰·`MountSide` 2대·`FastenController` 2대를 만든다.
+  `mount_control.CellEnv`에 장면을 열지 않고 타임라인 스텝을 쓰는 붙이기 모드(`stage=`, `bind()`, `graph_step()`)를 더했다.
+- AMR 교대: A 도킹 때 보이는 AMR·차 → 물리 차(A에 주차해 둔 것). A→B·B→C는 `car_move` + `car_align`. C 언도크 때 되돌린다.
+- 로봇 칸 4개 모두 실제: 장착 `<wheel>:<step>`(prepare … judge, 허브 쪽 단계는 그 바퀴 정차점에서만), 체결 `tighten`(전륜 B, 후륜 C),
+  `reload`(C에서만).
+- 인터록: A 출발 = FL·FR mounted, B 출발 = RL·RR mounted + 전륜 체결 완료, C 출발 = 후륜 체결 완료. A·B 출발 전 휠-허브 간격 10 mm 이하.
+- 설정: `run.sh`가 `MOUNT_FIXED=1`, `CELL_CONFIG=wheel_mount_sim/config/fixed.json`을 프로세스 시작 전에 정한다. `CN7_SEED`(기본 1),
+  `CN7_FAKE_ROBOTS=1`이면 모두 가짜 로봇(설비 없이 경로·토픽만).

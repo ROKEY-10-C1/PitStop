@@ -1,0 +1,99 @@
+"""장착 로봇 칸 — mount_control.MountSide 단계를 ROS2 명령 하나씩 실행한다.
+
+토픽 계약은 wheel_mount_sim/ros2_config.py: "<wheel>:<step>" → "<wheel>:<step>:done|fail:<reason>|busy".
+단계 매핑은 standalone ROS2 실행(wheel_mount_sim/cell_mount_ros2.py step_program)과 같다:
+    prepare, wait_tire, pick(측정+집기), transfer, align, insert, release(놓고 후퇴), home, judge
+허브 쪽 단계(align, insert, release)는 차가 그 바퀴의 정차점에 서 있을 때만 받는다(FL·FR: A, RL·RR: B).
+"""
+import carb
+
+from .robots import RobotSlot
+
+STEPS = ("prepare", "wait_tire", "pick", "transfer", "align", "insert", "release", "home", "judge")
+AT_HUB = ("align", "insert", "release")
+STOP_OF = {"FL": "A", "FR": "A", "RL": "B", "RR": "B"}
+
+
+class MountRobot(RobotSlot):
+    def __init__(self, name, side):
+        self.side = side                         # "L" | "R"
+        self.plant = None
+        self.outcome = None
+        super().__init__(name)
+
+    def bind(self, plant):
+        self.plant = plant
+        self.reset()
+
+    def reset(self):
+        super().reset()
+        self.outcome = None
+
+    @property
+    def unit(self):
+        return self.plant.units.get(self.side) if self.plant and self.plant.ready else None
+
+    def start(self, wheel, step):
+        if wheel[-1] != self.side:
+            return self.finish("fail:side")
+        if step not in STEPS:
+            return self.finish("fail:unknown_step")
+        plant, unit = self.plant, self.unit
+        if unit is None:
+            return self.finish("fail:not_ready")
+        if plant.fault:
+            return self.finish("fail:fault")
+        if unit.busy():
+            return self.finish("busy")
+        if step in AT_HUB and not (plant.stationary and plant.phase == STOP_OF[wheel]):
+            return self.finish("fail:not_docked")
+        station = plant.stations[wheel]
+        if unit.station is not station:
+            unit.station = station
+            unit.result, unit.fail_reason = "incomplete", None
+        self.outcome = None
+        unit.load(self._program(unit, wheel, step))
+        return None
+
+    def _program(self, u, wheel, step):
+        MC = self.plant.MC
+        try:
+            if step == "prepare":
+                yield from u.prepare()
+            elif step == "wait_tire":
+                yield from u.wait_tire(timeout=60.)
+            elif step == "pick":
+                u.measure_pick()
+                yield from u.pick()
+            elif step == "transfer":
+                yield from u.transfer()
+            elif step == "align":
+                yield from u.align()
+            elif step == "insert":
+                yield from u.insert()
+            elif step == "release":
+                yield from u.release_retract()
+            elif step == "home":
+                yield from u.go_home()
+            elif step == "judge":
+                yield from u.judge()
+                if u.result != "mounted":
+                    raise MC.StopSide(f"wheel not on the hub after release ({u.result})", "release")
+                u.phase = "idle"
+            self.outcome = "done"
+        except MC.StopSide as exc:
+            u.result = f"stopped: {exc}"
+            u.fail_reason = exc.reason
+            u.results[wheel] = u.result
+            u.event("failed", reason=exc.reason, message=str(exc), step=step)
+            carb.log_error("[CellGraph] %s %s:%s 실패: %s" % (self.name, wheel, step, exc))
+            self.outcome = "fail:" + (exc.reason or "control")
+
+    def update(self, dt):
+        if not self.busy or self.outcome is None:
+            return None
+        wheel, step = self.job
+        if step == "judge" and self.outcome == "done":
+            carb.log_warn("[CellGraph] %s %s 장착 판정: %s" % (self.name, wheel, self.unit.result))
+        outcome, self.outcome = self.outcome, None
+        return self.finish(outcome)

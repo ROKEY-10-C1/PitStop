@@ -133,8 +133,15 @@ def _quat_R(q):
 
 class CellEnv:
     def __init__(self, app, seed=42, gui=False, video=True, out=None, diag=False, diag_awake=False,
-                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, fasten=False):
+                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, fasten=False, stage=None):
+        """stage=None: standalone (opens the cell scene, steps PhysX itself, cameras/video). stage given: attach mode
+        for the OmniGraph cell (omnigraph/cell_runtime/mount.py) — build the cell into the stage's current edit
+        target, the timeline steps PhysX (Cell manual=False), no cameras/Fabric; call bind() once PhysX has the
+        bodies and graph_step() every physics step."""
         _late_imports()
+        self.attached = stage is not None
+        if self.attached:
+            app, gui, video, usd_writeback = None, False, False, True
         self.app, self.seed, self.gui, self.diag = app, seed, gui, diag
         self.stop_after = stop_after
         self.DT = 1./physics.HZ
@@ -155,13 +162,15 @@ class CellEnv:
         # assets/README.md 2026-11-28); default kinematic as phase 1
         self.car_dynamic = (os.environ.get("MOUNT_CAR_DYNAMIC", "0") == "1") if car_dynamic is None else car_dynamic
 
-        ctx = omni.usd.get_context()
-        ctx.open_stage(str(L.SCENE_DIR/"wheel_cell.usda"))
-        for _ in range(30):                                # let the stage and its textures load before building
-            app.update()
-        stage = self.stage = ctx.get_stage()
-        stage.SetEditTarget(stage.GetSessionLayer())
-        self.cell = cell = physics.Cell(stage, seed, True, start="gate")
+        if not self.attached:
+            ctx = omni.usd.get_context()
+            ctx.open_stage(str(L.SCENE_DIR/"wheel_cell.usda"))
+            for _ in range(30):                            # let the stage and its textures load before building
+                app.update()
+            stage = ctx.get_stage()
+            stage.SetEditTarget(stage.GetSessionLayer())
+        self.stage = stage
+        self.cell = cell = physics.Cell(stage, seed, True, start="gate", manual=not self.attached)
         assert L.active(stage), "cell_layout did not switch on: no belt end stop in the scene"
         self._park_car_at_dock()
         self.fasten = fasten
@@ -185,10 +194,10 @@ class CellEnv:
                     PhysxSchema.PhysxRigidBodyAPI.Apply(stage.GetPrimAtPath(path)).CreateSleepThresholdAttr(0.)
 
         hub_x = process.DOCK_X+cell.stations[0].hub[0]
-        self.cams = {"overview": self._camera("/World/MountCams/Overview", (-4.6, 0., 4.4), (0.1, 0., .7), 18.),
+        self.cams = {} if self.attached else {"overview": self._camera("/World/MountCams/Overview", (-4.6, 0., 4.4), (0.1, 0., .7), 18.),
                      "left": self._camera("/World/MountCams/Left", (-2.9, 5.6, 3.1), (-.15, 2.3, .8), 20.),
                      "hub_left": self._camera("/World/MountCams/HubLeft", (hub_x+.9, 2.05, 1.25), (hub_x, .79, .94), 24.)}
-        if replay:                         # replay-only views (no extra prims in computing runs)
+        if replay and not self.attached:   # replay-only views (no extra prims in computing runs)
             px, ly, bz = L.PICK_X, L.LINE_Y, L.BELT_Z
             self.cams.update({
                 "pick_left": self._camera("/World/MountCams/PickLeft", (px-1.1, ly+1.3, bz+1.2), (px+.1, ly, bz+.2), 20.),
@@ -230,10 +239,10 @@ class CellEnv:
         if not usd_writeback and not replay:
             self._use_fabric()
             self._make_proxies()
-        cell.step()                                        # physics objects exist from here on
-        self.sim_view = tensors.create_simulation_view("numpy", cell.stage_id.ToLongInt())
-        self.car_offset_mm()                               # reference pose of the car
-        self.sim_view.set_subspace_roots("/")
+        self.sim_view = None
+        if not self.attached:
+            cell.step()                                    # physics objects exist from here on
+            self.bind(cell.stage_id.ToLongInt())
         self.xc = UsdGeom.XformCache()
         self._local = {}
         self.rec_paths = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath("/World/Live/MountSim"))
@@ -246,6 +255,27 @@ class CellEnv:
         self.step_i = 0
         self.prof = dict(control=0., physics=0., diag=0., render=0.)
         self.wall0 = None
+
+    def bind(self, stage_id):
+        """PhysX has the cell's bodies: tensor view for the arms and the car reference pose."""
+        self.sim_view = tensors.create_simulation_view("numpy", stage_id)
+        self.sim_view.set_subspace_roots("/")
+        self.car_offset_mm()                               # reference pose of the car
+
+    def graph_step(self, controls):
+        """Attach mode, once per physics step from the OmniGraph runtime (the timeline steps PhysX): contacts of the
+        step PhysX just did, then controls (robots write their drives), then the cell's own drives for the next."""
+        if self.step_i:
+            self.cell.finish_step(self.DT)
+        for c in controls:
+            c()
+        self.cell.prepare_step(self.DT)
+        self.t += self.DT
+        self.step_i += 1
+        if self.step_i % 24 == 0:
+            for u in self.units:
+                if u.phase not in ("wait_tire", "done", "idle"):
+                    u.sample()
 
     # ---- setup helpers
     def _car_movers(self):

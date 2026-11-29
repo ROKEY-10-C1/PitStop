@@ -1,10 +1,9 @@
 """검증용 셀 시퀀서 (시스템 ROS 2 Jazzy) — 공정 순서를 ROS2 토픽만으로 OmniGraph 셀에 지시한다.
 
 시뮬레이터 쪽 코드는 모른다. 토픽 계약만 쓴다(omnigraph/README.md). 1대 1사이클:
-    A  장착 좌·우: FL, FR 장착 단계(가짜 로봇)                          → A 허가
-    B  체결 좌·우: FL, FR tighten  ‖  장착 좌·우: RL, RR 장착 단계(후륜 가조립)
-       전륜 체결 완료 → FL, FR reload (이동 중 재장전)                   → B 허가
-    C  재장전 완료 → RL, RR tighten                                      → C 허가
+    A  장착 좌·우: FL, FR 장착 단계                                       → A 허가
+    B  체결 좌·우: FL, FR tighten  ‖  장착 좌·우: RL, RR 장착 단계          → B 허가
+    C  FL, FR reload (이동 뒤 재장전, AGENTS.md) → RL, RR tighten          → C 허가
     /amr/state placed → 끝 (종료 코드 0). 어느 단계든 fail이면 종료 코드 1.
 허가(/wheel_cell/amr_release)는 /amr/work_station의 amr·order·cycle·station에 4개 플래그를 붙여 보낸다.
 시뮬레이터도 내부 인터록(체결 완료·후륜 유지)을 따로 확인하므로, 허가가 일러도 조건이 될 때까지 기다린다.
@@ -145,16 +144,12 @@ class Sequencer(Node):
             self.push("mount_left", ["RL:" + s for s in MOUNT_STEPS])
             self.push("mount_right", ["RR:" + s for s in MOUNT_STEPS])
             self.phase = "B"
-        elif p == "B" and {"FL:tighten", "FR:tighten"} <= self.done:
-            self.push("fasten_left", ["FL:reload"])
-            self.push("fasten_right", ["FR:reload"])
-            self.phase = "B_reload"
-        elif p == "B_reload" and self.idle("mount_left", "mount_right") and {"FL:reload", "FR:reload"} <= self.sent:
-            self.release("B")                 # 재장전은 B→C 이동 중에 이어진다
+        elif p == "B" and {"FL:tighten", "FR:tighten"} <= self.done and self.idle(*ROBOTS):
+            self.release("B")
             self.phase = "wait_C"
-        elif p == "wait_C" and self.at("C") and {"FL:reload", "FR:reload"} <= self.done:
-            self.push("fasten_left", ["RL:tighten"])
-            self.push("fasten_right", ["RR:tighten"])
+        elif p == "wait_C" and self.at("C"):
+            self.push("fasten_left", ["FL:reload", "RL:tighten"])
+            self.push("fasten_right", ["FR:reload", "RR:tighten"])
             self.phase = "C"
         elif p == "C" and {"RL:tighten", "RR:tighten"} <= self.done:
             self.release("C")

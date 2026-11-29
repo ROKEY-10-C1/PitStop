@@ -2,7 +2,7 @@
 
 Isaac Sim에서 **USD를 열고 Play만 누르면** AMR이 공정 경로를 돌고 ROS2와 통신하는 그래프를 만든다. `scene/wheel_cell.usda`는 그대로 두고 덧씌움 레이어만 만든다. 같은 장면·그래프를 standalone 루프(`run.sh`)로도 띄울 수 있다(헤드리스 반복 시험). 두 방식 모두 ROS2 송수신은 그래프의 C++ 노드가 맡는다.
 
-현재: AMR 경로 + **실제 체결 로봇 2대**(`FastenController`, B 전륜 → B→C 이동 중 재장전 → C 후륜) + 장착 칸은 가짜 로봇. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`).
+현재: AMR 경로 + **실제 장착 로봇 2대**(`MountSide`, 고정 셀) + **실제 체결 로봇 2대**(`FastenController`). A 전륜 장착 → B 후륜 장착·전륜 체결 → C 재장전·후륜 체결. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`). 2026-11-29 시험: 외부 시퀀서 명령만으로 4바퀴 mounted, 너트 20개, 물리 275 s(실제 772 s).
 설계: [런타임 구조](../docs/superpowers/specs/2026-11-28-omnigraph-runtime-design.md), [실제 체결 로봇](../docs/superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)
 
 ## 구조
@@ -16,8 +16,10 @@ scripts/node.py          ScriptNode 본문 1개 (빌더가 role·경로·VERSION
 cell_runtime/            Play 중에 도는 패키지 (ScriptNode가 import)
   __init__.py            진입점 tick()/receive()/cleanup(), 그래프마다 Runtime 1개
   runtime.py             Runtime: 받은 메시지 배분 → AMR → 로봇 칸 → 발행할 노드 목록 (USD 변경은 session 레이어)
-  amr.py                 Amr: 경로 이동·차 운반·장면 반영·발행 값 쓰기, B~C 물리 설비 교대
-  fasten.py              FastenPlant(물리 설비·인터록·B→C 힘 구동), FastenRobot(체결 로봇 칸)
+  amr.py                 Amr: 경로 이동·차 운반·장면 반영·발행 값 쓰기, A~C 물리 설비 교대
+  plant.py               CellPlant: Play 뒤 physics.Cell(장착 셀·타이어 공급·AMR 위 차)을 만들고 인터록·이동·로봇 제어
+  mount.py               MountRobot(장착 로봇 칸, mount_control.MountSide 단계)
+  fasten.py              FastenRobot(체결 로봇 칸)
   plan.py                경로 단계 make_plan()
   robots.py              RobotSlot(로봇 칸 틀), FakeRobot
   session_xform.py       한 스텝의 xformOp 쓰기를 모아 Sdf.ChangeBlock 한 번으로 씀
@@ -29,7 +31,7 @@ scene/cell_scene.usda    생성됨: 열어서 Play할 파일
 scene/cell_runtime.json  생성됨: 경로·로봇 칸·발행 노드 목록
 ```
 
-`cell_scene.usda`의 subLayers는 `[cell_overlay.usda, wheel_cell.usda, ../wheel_fasten_sim/wheel_fasten.usda]`다. 체결 장면은 같은 World 좌표의 물리 설비(물리 AMR·리프트·차·허브·휠, 체결 로봇 2대, 너트 매거진, `/World/Physics` 240 Hz)이고, 공장 장면보다 약하게 둔다. 공장 쪽 보이기용 체결 로봇·매거진은 숨긴다.
+`cell_scene.usda`의 subLayers는 `[cell_overlay.usda, wheel_cell.usda]`다. 덧씌움 레이어에 체결 로봇 2대·매거진(`wheel_fasten.usda` 참조)과 물리 장면 `/World/Live/Physics`(240 Hz, `physics.Cell`과 같은 값)를 둔다. 장착 셀·차·AMR 물리 설비는 장면에 저장하지 않고, Play 뒤 런타임이 물리 스텝 밖에서 session 아래 live 레이어에 만든다(`plant.py`). 실행 중 추가라 `VehicleLift` 관절 생성 오류가 한 번 나오지만, 고정 셀에서는 덱·리프트가 함께 키네마틱으로 움직여 영향이 없다.
 
 그래프 `/World/CellGraph`:
 
@@ -62,25 +64,26 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 ```
 
 - `CN7_AUTO_RELEASE`: A/B/C 자동 허가 시간(s, 기본 2.0), `none`이면 `/wheel_cell/amr_release`만 기다린다. 빌드 때 정해진다.
-- `CN7_FAKE_ROBOT_S`: 장착 가짜 로봇 단계별 시간(s, 기본 2.0). 빌드 때 정해진다.
+- `CN7_SEED`(기본 1): 설비 시드. `CN7_FAKE_ROBOTS=1`: 설비 없이 모두 가짜 로봇(`CN7_FAKE_ROBOT_S` 단계 시간). 빌드 때 정해진다.
+- `run.sh`가 `MOUNT_FIXED=1`, `CELL_CONFIG=wheel_mount_sim/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘).
 - 헤드리스는 AMR 경로 끝(성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다.
 - **한 번에 시뮬레이터 하나만** 띄운다. 같은 domain에 둘이 뜨면 시퀀서가 다른 쪽의 latched 상태를 받는다.
 - Isaac PC(10.10.0.1)에서 쓸 때는 저장소를 그대로 복제해 같은 명령을 쓴다. `amr_part/tools/isaac_run.py`로 실행 중인 Isaac에 빌더만 보내는 방식은 브리지 lib 문제로 체결 장면에서 죽는다.
 
-## 공정 (체결 로봇 포함)
+## 공정
 
 ```text
-입고 칸 1(차 집기) → 게이트 → A(전륜 장착: 가짜) → B → C → 전방 출차 → 동쪽 복귀 통로 → 출고 칸 1 → 빈 차 복귀
-                                  └ B 정차~C 언도크: 물리 설비로 교대 ┘
+입고 칸 1(차 집기) → 게이트 → A → B → C → 전방 출차 → 동쪽 복귀 통로 → 출고 칸 1 → 빈 차 복귀
+                       └ A 도킹~C 언도크: 물리 설비로 교대 ┘
 ```
 
-- **B 정차(`docked_b`)**: 보이는 AMR·차를 숨기고 물리 설비를 보인다. 후륜 물리 휠도 이때 만들어 숨겨 둔다(독립 체결 시험과 같은 시점).
-- **B 대기**: `fasten_*`에 `FL:tighten`/`FR:tighten`, `mount_*`에 RL/RR 장착 단계. 장착 가짜 로봇이 `insert`를 끝내면 그 후륜이 보인다(가조립 모사). 전륜 체결이 끝나면 `FL:reload`/`FR:reload`.
-- **B 출발 인터록**(허가와 별개, 시뮬레이터 안): 두 로봇 전륜 체결 완료(재장전 중 포함), RL·RR 장착 보고, 후륜 휠-허브 유지(6.5 mm, 2.7°), 로봇이 AMR 통과 영역 밖, 물리 AMR이 B ±6 mm. 만족하면 후륜 이송 유지 관절을 걸고 `FastenCell.drive_deck` 힘 구동으로 C까지 간다. 이동 중 적재 상대 위치·통과 영역 여유를 매 스텝 검사한다.
-- **C 대기**: 정차 유지(위치 ±6 mm, 속도 0.025 m/s, 독립 체결 시험과 같은 기준). `RL:tighten`/`RR:tighten`을 받으면 그 후륜의 이송 유지 관절을 풀고 체결한다.
-- **C 출발 인터록**: 두 로봇 후륜 체결 완료(PARK 복귀 포함). 언도크 때 물리 설비를 숨기고 운동학 AMR로 돌아와 차의 휠·너트 4코너를 보인다.
-- 설비 오류가 나면 AMR이 멈추고 `/amr/state`에 `fault`를 낸다.
-- 런타임 USD 변경(체결 관절·장전 너트·drive 목표·보이기)은 모두 session 레이어에 쓴다. **Stop**하면 지우고 다음 Play에 설비·컨트롤러를 새로 만든다.
+- **A 도킹(`docked`)**: 보이는 AMR·차를 숨기고 A에 주차해 둔 물리 차·AMR을 보인다.
+- **A**: `mount_*`에 FL/FR 장착 단계. 허브 쪽 단계(`align`·`insert`·`release`)는 그 바퀴 정차점에서만 받는다.
+- **A 출발 인터록**: FL·FR mounted, 장착 로봇 대기, 휠-허브 10 mm 이하. 이동은 `car_move`(+2.720 m) + `car_align`.
+- **B**: RL/RR 장착 ‖ `fasten_*`에 `FL:tighten`/`FR:tighten`. **B 출발**: RL·RR mounted + 전륜 체결 완료. 후륜 이송 유지 관절을 걸고 C로.
+- **C**: `FL:reload`/`FR:reload`(C에서만) → `RL:tighten`/`RR:tighten`(그 후륜 유지 관절 해제). **C 출발**: 후륜 체결 완료(PARK 포함).
+- 언도크 때 물리 차를 숨기고 운동학 AMR로 돌아와 차의 휠·너트 4코너를 보인다. 설비 오류면 AMR이 멈추고 `/amr/state`에 `fault`.
+- **Stop**하면 live 레이어와 session 변경을 지우고, 다음 Play에 설비를 새로 만든다.
 
 ## 토픽
 
@@ -98,9 +101,10 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 
 받는 토픽: `/cmd_vel`, `/amr/lift_cmd`(받아 두기만 함), `/wheel_cell/events`, `/wheel_cell/amr_release`, `/mount_robot/<side>/cmd`, `/fasten_robot/<side>/cmd` (`<wheel>:<step>`).
 
-- 장착: `wheel_mount_sim/ros2_config.py` 계약(단계 `prepare` … `judge`). 지금은 가짜 로봇(단계마다 `CN7_FAKE_ROBOT_S` 뒤 `done`).
-- 체결: side left = FL·RL, right = FR·RR. 단계 `tighten`(체결), `reload`(매거진 재장전). 순서는 `FL:tighten` → `FL:reload` → `RL:tighten`.
-  실패 사유: `not_docked`(정차 전·잘못된 정차점), `side`, `unknown_step`, `state`(순서 위반), `fault`, 그리고 컨트롤러 실패 `timeout`·`ik`·`wheel`·`path`·`magazine`·`align`·`reload`·`nut`·`control`.
+- 장착: `wheel_mount_sim/ros2_config.py` 계약(단계 `prepare`, `wait_tire`, `pick`, `transfer`, `align`, `insert`, `release`, `home`, `judge`).
+  실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `fault`, 그리고 장착 실패 사유(`pick`·`ik`·`jam`·`release`·`timeout`·`feed`).
+- 체결: side left = FL·RL, right = FR·RR. 단계 `tighten`(전륜 B, 후륜 C), `reload`(C). 순서는 `FL:tighten` → `FL:reload` → `RL:tighten`.
+  실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `state`(순서 위반), `fault`, 그리고 컨트롤러 실패 `timeout`·`ik`·`wheel`·`path`·`magazine`·`align`·`reload`·`nut`·`control`.
 - 허가 `/wheel_cell/amr_release`: `{"amr","order","cycle","station"}`이 `/amr/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
 - 그 밖은 [`../wheel_part/INTERFACE.md`](../wheel_part/INTERFACE.md).
 
@@ -118,7 +122,7 @@ ros2 topic pub --once /mount_robot/left/cmd std_msgs/msg/String "data: FL:pick" 
 
 ## 다음 단계
 
-1. 실제 장착 로봇: `MountSide`를 `CellEnv`에서 떼어 `RobotSlot`으로 붙인다. 그때 후륜 물리 휠 생성 시점(지금은 B 도착)을 장착 로봇 동작으로 바꾼다.
-2. 차 여러 대: 지금 물리 설비는 1사이클용이다(B에 1대 분량). 2대째부터는 설비를 B로 되돌리는 초기화가 필요하다.
+1. 레일 방식(진행 중): 차는 B에 한 번 도킹하고 로봇이 레일로 전륜·후륜 위치를 오간다.
+2. 차 여러 대: 지금 물리 설비는 1사이클용이다. 2대째부터는 설비 초기화가 필요하다.
 3. 속도: 체결 중에는 실시간보다 느리다. 위치 발행을 솎고, 드문 구독은 렌더 틱으로 옮긴다.
 4. `amr_part/tools/isaac_amr_graph.py`, `isaac_live_ros.py`, `isaac_amr_bridge.py`를 deprecated로 표시한다. `mission.py`·`amr_task.py` 등 ROS 노드는 유지한다.
