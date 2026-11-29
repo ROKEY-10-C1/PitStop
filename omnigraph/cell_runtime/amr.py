@@ -1,6 +1,9 @@
 """AMR 경로 상태머신 — 입고 칸 → A/B/C(셀 허가 대기) → 전방 출차 → 동쪽 복귀 → 출고 칸 → 빈 차 복귀.
 
 운동학 이동이다(PhysX 힘 없음). 자세·차 위치는 session 레이어에만 쓰므로 Stop하면 되돌릴 수 있다.
+체결 설비(plant, fasten.FastenPlant)가 붙어 있으면 B 정차~C 언도크 구간은 물리 설비로 교대한다:
+B에서 보이는 AMR·차를 숨기고, B→C는 설비의 힘 구동을 따르며, 언도크 때 다시 운동학 AMR로 돌아온다.
+B·C 출발은 외부 허가(또는 자동 허가)에 더해 설비 인터록(can_leave_b/c)도 만족해야 한다.
 한 스텝의 xformOp 쓰기는 SessionXforms에 모았다가 write() 끝에서 한 번에 쓴다.
 발행 노드 입력은 GraphIO로 채우고, 이번 스텝에 바뀐 String/PoseStamped 발행 노드 이름을 `dirty`에 모은다.
 """
@@ -19,6 +22,7 @@ CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = ("FL", "FR", "RL", "RR")
 LIFT_OFFSET = .16
 LOG_PERIOD = 2.
+DIAG_PERIOD = 2.                           # 설비 진단 로그 주기(물리 시간 s)
 
 
 def _json(text):
@@ -43,6 +47,7 @@ class Amr:
             t = matrix.ExtractTranslation()
             self.home[path] = [t[0], t[1], t[2], math.atan2(matrix[0][1], matrix[0][0])]
         self.dirty = set()
+        self.plant = None                      # Runtime이 붙인다 (체결 설비가 없으면 None)
         self.xf = SessionXforms(stage)
         self.clear_session()
         self.reset()
@@ -72,6 +77,11 @@ class Amr:
         self.carried = self.active_order = None
         self.work, self.release = {}, {}
         self.log_at = 0.
+        self.physical = False                  # True: B~C 구간, 자세는 물리 AMR을 따른다
+        self.hold_note = None                  # 인터록 대기 사유 (바뀔 때만 로그)
+        self.auto_noted = False
+        self.diag_t = 0.
+        self.faulted = False
         self.cars = {path: list(value) for path, value in self.home.items()}
         self.io.set("StationPub", "inputs:data", "")
         self.io.set("StatePub", "inputs:data", "")
@@ -79,6 +89,10 @@ class Amr:
         for path, value in self.cars.items():
             self.place(path, value)
         with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
+            for path in (AMR, *self.cars):
+                prim = self.stage.GetPrimAtPath(path)
+                if prim:
+                    UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.inherited)
             for path in self.cars:
                 fitted = self.stage.GetPrimAtPath(path + "/Fitted")
                 for part in (fitted.GetChildren() if fitted else []):
@@ -175,6 +189,43 @@ class Amr:
         if self.lift < lift["stand"] - 1e-4:
             self.carried = self.active_order = None
 
+    # ---- 체결 설비 교대 ----
+    def _visible(self, paths, visible):
+        token = UsdGeom.Tokens.inherited if visible else UsdGeom.Tokens.invisible
+        for path in paths:
+            prim = self.stage.GetPrimAtPath(path)
+            if prim:
+                UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(token)
+
+    def enter_plant(self):
+        """B 정차: 보이는 AMR·차 → 물리 설비."""
+        self.plant.activate()
+        self.physical = True
+        self._visible([AMR] + ([self.carried[0]] if self.carried else []), False)
+
+    def leave_plant(self):
+        """C 언도크: 물리 AMR 자세에서 운동학 AMR로. 실린 차의 휠·너트 4개 코너를 모두 보인다."""
+        x, y, yaw = self.plant.deck()
+        self.plant.deactivate()
+        self.physical = False
+        self.pose = [x, y, yaw]
+        self._visible([AMR] + ([self.carried[0]] if self.carried else []), True)
+        if self.carried:
+            names = [n for c in CORNERS for n in ["Wheel_" + c] + ["Nut_%s_%d" % (c, k) for k in range(5)]]
+            self._visible([self.carried[0] + "/Fitted/" + n for n in names], True)
+
+    def gate(self, station):
+        """설비 인터록. (ok, 사유)."""
+        if self.plant is None or station == "A":
+            return True, ""
+        return self.plant.can_leave_b() if station == "B" else self.plant.can_leave_c()
+
+    def note(self, text):
+        if text != self.hold_note:
+            self.hold_note = text
+            if text:
+                carb.log_warn("[CellGraph] " + text)
+
     # ---- 매 물리 스텝 ----
     def step(self, dt, work=None, release=None, events=()):
         """work·release는 최신 문자열(없으면 그대로), events는 이번 스텝에 들어온 목록."""
@@ -186,23 +237,50 @@ class Amr:
             self.cell_event(value)
         if not 0. < dt <= .1:
             return
+        if self.physical and self.plant.fault:
+            if not self.faulted:
+                self.faulted = True
+                self.report("fault")
+            self.vel = (0., 0., 0.)
+            self.write()
+            return
         if self.index >= len(self.plan):
             self.vel = (0., 0., 0.)
             self.write()
             return
+        if self.physical:
+            self.diag_t += dt
+            if self.diag_t >= DIAG_PERIOD:
+                self.diag_t = 0.
+                carb.log_warn("[CellGraph] 설비 " + self.plant.diag())
         step = self.plan[self.index]
         target = step["target"]
         lift = self.route["lift"][step["lift"]]
         self.elapsed += dt
 
         if step.get("wait"):
-            done = self.release_ok(step["wait"])
+            station = step["wait"]
+            done = self.release_ok(station)
             timeout = self.route["auto_release_s"]
             if not done and timeout is not None and self.elapsed >= timeout:
-                carb.log_warn("[CellGraph] %s 자동 허가 (%.1f s) — 셀 미연결 시험용"
-                              % (step["wait"], timeout))
+                if not self.auto_noted:
+                    carb.log_warn("[CellGraph] %s 자동 허가 (%.1f s) — 셀 미연결 시험용" % (station, timeout))
+                    self.auto_noted = True
                 done = True
+            if self.physical and station == "C":
+                self.plant.hold_c(dt)
+            if done:
+                ok, why = self.gate(station)
+                if not ok:
+                    self.note("%s 출발 대기: %s" % (station, why))
+                done = ok
             self.vel = (0., 0., 0.)
+        elif self.physical:
+            # B→C: 물리 설비가 힘으로 구동한다. 자세·속도는 물리 AMR에서 읽는다.
+            done = self.plant.drive(dt)
+            x, y, yaw = self.plant.deck()
+            self.vel = ((x - self.pose[0]) / dt, (y - self.pose[1]) / dt, wrap(yaw - self.pose[2]) / dt)
+            self.pose = [x, y, yaw]
         else:
             x, y, yaw = self.pose
             speed, tol = self.route["speed"], self.route["tol"]
@@ -222,6 +300,13 @@ class Amr:
         self.carry()
         if done:
             report = step.get("report")
+            if report == "docked_b" and self.plant is not None:
+                self.enter_plant()
+            if step.get("wait") == "B" and self.physical:
+                self.plant.begin_move()
+                carb.log_warn("[CellGraph] B 출발: 체결 설비 힘 구동으로 C까지 이동")
+            if step.get("wait") == "C" and self.physical:
+                self.leave_plant()
             if report and report.startswith("docked"):
                 station = "C" if report.endswith("_c") else ("B" if report.endswith("_b") else "A")
                 self.publish_station(station)      # /amr/dock_pose를 /amr/state보다 먼저
@@ -229,6 +314,8 @@ class Amr:
                 self.report(report)
             self.index += 1
             self.elapsed = 0.
+            self.hold_note = None
+            self.auto_noted = False
             if self.index < len(self.plan) and self.plan[self.index].get("wait"):
                 self.publish_station(self.plan[self.index]["wait"])
         self.write()

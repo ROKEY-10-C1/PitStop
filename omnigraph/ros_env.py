@@ -51,6 +51,9 @@ def ensure_bridge(distro="jazzy", rmw="rmw_fastrtps_cpp"):
     paths = [p for p in os.environ.get("LD_LIBRARY_PATH", "").split(":") if p]
     if lib_dir not in paths:
         os.environ["LD_LIBRARY_PATH"] = ":".join(paths + [lib_dir])
+    # 체결 장면(cell_scene.usda)과 함께 쓰면 첫 렌더 프레임에 Isaac이 죽는다(2026-11-29 확인) → omnigraph/run.sh 사용
+    import carb
+    carb.log_warn("ROS2 브리지 lib를 실행 중에 미리 올림 — 체결 장면을 열면 죽을 수 있음. omnigraph/run.sh로 띄우세요.")
     loaded, missing = preload(lib_dir)
     manager.set_extension_enabled_immediate(BRIDGE, True)
     if not bridge_ok():

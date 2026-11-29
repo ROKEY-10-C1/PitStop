@@ -25,3 +25,8 @@ log/
 .idea/
 *.swp
 .DS_Store
+
+# omnigraph/build_cell_graph.py가 만드는 장면·설정 (빌드 산출물)
+scene/cell_overlay.usda
+scene/cell_scene.usda
+scene/cell_runtime.json

@@ -5,19 +5,22 @@ Isaac PC의 저장소 복제본에서 한 번 실행한다 (local PC에서는 am
 
 만드는 파일 (scene/ 아래, wheel_cell.usda는 그대로):
     cell_overlay.usda   덧씌움 레이어: AMR·행거·Fitted 휠/너트·그래프 /World/CellGraph
-    cell_scene.usda     여는 파일: subLayers = [cell_overlay.usda, wheel_cell.usda]
+    cell_scene.usda     여는 파일: subLayers = [cell_overlay.usda, wheel_cell.usda, 체결 장면]
+                        체결 장면(wheel_fasten_sim/wheel_fasten.usda)은 같은 World 좌표의 물리 설비다
+                        (물리 AMR·리프트·차·허브·휠, 체결 로봇 2대, 너트 매거진, /World/Physics 240 Hz).
+                        공장 장면보다 약하게 둬서 겹치는 경로(/World/Overview 등)는 공장 장면 값이 이긴다.
     cell_runtime.json   Runtime 설정: 경로(ROUTE)·로봇 칸·발행 노드 목록
 
 그래프 /World/CellGraph (Play하면 물리 스텝마다 돈다):
     Tick(OnPhysicsStep, 없으면 OnPlaybackTick) → Clock, 구독 노드들, Runtime
     구독 노드 X의 execOut → Rx_X (ScriptNode): 받은 메시지를 cell_runtime.receive()로 넘김
-    Runtime (ScriptNode): cell_runtime.tick() — AMR 경로 + 로봇 칸(가짜 로봇)
+    Runtime (ScriptNode): cell_runtime.tick() — AMR 경로 + 로봇 칸(체결은 실제 로봇, 장착은 가짜 로봇)
         execOut      → Truth, Odom, Tf (매 스텝)
         tx_<발행 노드>(bool) → Gate_<노드>(Branch) → StationPub, StatePub, DockPosePub, State_<로봇> (바뀔 때만)
     ScriptNode 본문은 scripts/node.py 하나이고, 로직은 저장소의 cell_runtime 패키지에 있다.
     코드를 고치면 Isaac PC 복제본에 올린 뒤 이 빌더를 다시 실행한다(VERSION이 바뀌어 모듈을 새로 읽음).
 
-AUTO_RELEASE_S는 셀 노드 없이 경로만 확인하는 임시 값이다. 실제 인터록 검증 시 None으로 바꾼다.
+AUTO_RELEASE_S는 셀 노드 없이 경로만 확인하는 임시 값이다. 실제 인터록 검증 시 CN7_AUTO_RELEASE=none으로 빌드한다.
 """
 import json
 import math
@@ -50,7 +53,10 @@ CONFIG = "cell_runtime.json"
 GRAPH = "/World/CellGraph"
 DOMAIN_ID = 102
 END_TIME_S = 1e6
-AUTO_RELEASE_S = 2.0                            # None이면 실제 /wheel_cell/amr_release만 기다림
+# None이면 실제 /wheel_cell/amr_release만 기다림. 환경 변수 CN7_AUTO_RELEASE(초 또는 none)로 바꿀 수 있다.
+# 자동 허가여도 시뮬레이터 내부 인터록(체결 완료·후륜 유지)은 그대로 확인한다.
+_auto = os.environ.get("CN7_AUTO_RELEASE", "2.0").strip().lower()
+AUTO_RELEASE_S = None if _auto in ("", "none", "off") else float(_auto)
 EXTENSIONS = ("isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "omni.graph.scriptnode")
 VERSION = str(time.time())                      # 그래프 재생성 시 cell_runtime 모듈 다시 읽기
 PHYSICS_TICK = "isaacsim.core.nodes.OnPhysicsStep"
@@ -59,7 +65,13 @@ SIM_TIME = "isaacsim.core.nodes.IsaacReadSimulationTime"
 # 로봇 칸: 이름 → (cmd 토픽, state 토픽). 계약은 wheel_mount_sim/ros2_config.py, 체결은 같은 형식(제안).
 ROBOTS = {f"{kind}_{side}": (f"{kind}_robot/{side}/cmd", f"{kind}_robot/{side}/state")
           for kind in ("mount", "fasten") for side in ("left", "right")}
-FAKE_ROBOT_S = {"default": 2.0}                 # 가짜 로봇 단계별 시간(s)
+FAKE_ROBOT_S = {"default": float(os.environ.get("CN7_FAKE_ROBOT_S", "2.0"))}   # 가짜 로봇 단계별 시간(s)
+REAL_ROBOTS = ("fasten_left", "fasten_right")   # FastenController로 도는 칸 (나머지는 가짜 로봇)
+FASTEN_SCENE = os.path.join(REPO, "wheel_fasten_sim", "wheel_fasten.usda")
+# 공장 장면의 보이기용 체결 로봇·매거진 (체결 장면의 물리 로봇으로 대신함)
+FACTORY_FASTEN = [f"/World/Factory/{side}{kind}" for side in ("Left", "Right")
+                  for kind in ("FastenRobot", "NutMagazine")]
+FASTEN_LIVE = "/World/Live"                     # 체결 장면의 물리 AMR·차 (B 도착 전까지 숨김)
 AMR = "/World/RosAmr"
 AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
@@ -114,9 +126,11 @@ def write_config(tx_nodes):
         "version": VERSION,
         "route": ROUTE,
         "robots": {name: {"cmd_node": "Cmd_" + name, "state_node": "State_" + name,
-                          "cmd_topic": cmd, "state_topic": state, "durations": FAKE_ROBOT_S}
+                          "cmd_topic": cmd, "state_topic": state, "durations": FAKE_ROBOT_S,
+                          "real": name in REAL_ROBOTS}
                    for name, (cmd, state) in ROBOTS.items()},
         "tx_nodes": list(tx_nodes),
+        "fasten": {"live": FASTEN_LIVE, "factory": FACTORY_FASTEN},
     }
     path = os.path.join(SCENE_DIR, CONFIG)
     with open(path, "w", encoding="utf-8") as handle:
@@ -147,8 +161,11 @@ def make_layers():
         raise RuntimeError("main 장면이 없음: " + base)
     meta = Sdf.Layer.FindOrOpen(base)
     overlay, wrapper = (fresh_layer(os.path.join(SCENE_DIR, name)) for name in (OVERLAY, WRAPPER))
+    if not os.path.exists(FASTEN_SCENE):
+        raise RuntimeError("체결 장면이 없음: " + FASTEN_SCENE)
     fps = meta.timeCodesPerSecond or 24.
-    wrapper.subLayerPaths = ["./" + OVERLAY, "./" + BASE]
+    fasten = os.path.relpath(FASTEN_SCENE, SCENE_DIR)
+    wrapper.subLayerPaths = ["./" + OVERLAY, "./" + BASE, fasten if fasten.startswith(".") else "./" + fasten]
     wrapper.defaultPrim = "World"
     wrapper.timeCodesPerSecond = wrapper.framesPerSecond = fps
     wrapper.startTimeCode, wrapper.endTimeCode = 0., END_TIME_S * fps
@@ -201,6 +218,8 @@ def author(stage):
         box(stage, AMR + f"/Hanger/Support_{i}", (x, 0, .51), (.25, .41, .62), (.6, .6, .62))
         box(stage, AMR + f"/Hanger/Crossmember_{i}", (x, 0, .83), (.31, .88, .072), (.85, .55, .1))
 
+    author_fasten(stage)
+
     end = UsdGeom.XformCache(Usd.TimeCode(stage.GetEndTimeCode()))
     fitted = 0
     for index, path in enumerate(CARS, 1):
@@ -227,6 +246,23 @@ def author(stage):
                 UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
                 fitted += 1
     return bay_y, fitted
+
+
+def author_fasten(stage):
+    """체결 장면 쪽 정리: 공장 보이기용 체결 설비 숨김, 바닥 충돌체 숨김, 물리 AMR·차는 B 도착 전까지 숨김."""
+    for path in ("/World/LeftFastenRobot", "/World/RightFastenRobot", FASTEN_LIVE, "/World/Physics"):
+        if not stage.GetPrimAtPath(path):
+            raise RuntimeError("체결 장면에 없는 prim: " + path)
+    for path in FACTORY_FASTEN:
+        prim = stage.GetPrimAtPath(path)
+        if prim:
+            UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+    for path in ("/World/Floor", FASTEN_LIVE):
+        UsdGeom.Imageable(stage.GetPrimAtPath(path)).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+    # 체결 장면의 DomeLight "Lighting"이 공장 장면의 조명 묶음(/World/Lighting, 타입 없음)을 DomeLight로 바꾸지 않게
+    lighting = stage.GetPrimAtPath("/World/Lighting")
+    if lighting and lighting.GetTypeName() == "DomeLight" and lighting.GetChildren():
+        stage.OverridePrim("/World/Lighting").SetTypeName("Scope")
 
 
 def tick_ports(physics):
@@ -363,6 +399,9 @@ def main():
         physics, tx_nodes = graph()
     config = write_config(tx_nodes)              # author()가 ROUTE의 bay_y·start를 채운 뒤
     overlay.Save()
+    # 열린 장면에서 조명 묶음 타입(Scope)을 바꾸면 RTX가 다음 프레임에 죽을 수 있다 → 저장한 장면을 다시 연다
+    ctx.new_stage()
+    ctx.open_stage(wrapper.identifier)
     print("saved", wrapper.identifier, overlay.identifier, config)
     print("graph", GRAPH, "domain", DOMAIN_ID, "bay_y", bay_y, "fitted parts", fitted)
     print("tick", PHYSICS_TICK if physics else PLAYBACK_TICK, "physics scene", scene)

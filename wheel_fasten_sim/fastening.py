@@ -845,12 +845,13 @@ class FastenCell:
         self.state = state
         self.elapsed = 0.
 
-    def mount_rear(self):
+    def mount_rear(self, sides=("L", "R")):
         # 장착 모사: 기존 림/링 타이어 접촉 구조를 현재 후륜 허브에 한 번 생성한다.
         # 생성 이후엔 허브와 림 사이의 접촉 및 현가를 PhysX가 계산한다.
+        # sides로 한쪽만 만들 수 있다(OmniGraph 셀에서 장착 로봇별로 부름).
         cache = UsdGeom.XformCache()
         reader = self.controllers[0].task
-        for side in ("L", "R"):
+        for side in sides:
             source = f"/World/Live/F{side}"
             rear = f"/World/Live/R{side}"
             hub = reader.get_world_pose(rear+"/Hub", cache)
