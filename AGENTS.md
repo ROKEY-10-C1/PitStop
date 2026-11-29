@@ -11,3 +11,4 @@
 - 이동 전에 완료·안전·적재 유지 조건을 확인한다. 캐리지는 그 쪽 두 로봇이 쉬고 팔이 차 옆을 벗어나 있을 때만 움직인다. 가조립 휠과 체결 너트는 차량과 함께 이동한다. 통합 공정은 공통 PhysX 스텝을 쓰고, 실제 물리와 키프레임·Joint 모사를 구분한다.
 - 공통 시나리오가 바뀌면 이 파일의 요약과 [공정 시나리오](docs/PROCESS_SCENARIO.md)를 함께 갱신한다. 상태·인터록은 공정 문서, 통합 체결 STEP·실행법은 [통합 체결 README](wheel_fasten_sim/README.md)에 두고, 초기 실험은 [단독 시험 README](map_fasten/README.md)를 참고한다. 과거 시험 결과는 [진행 기록](docs/PROGRESS.md)을 참고한다.
 - 시스템 아키텍처(ROS2 분산 구조, 제어 로직 단일화), 실행 모드, 데이터 수집은 [시스템 아키텍처와 실행 방식](docs/RUNTIME_STRATEGY.md)를 따른다.
+- 실행과 실행 안내에는 로컬 Bash의 수업용 설정을 우선 활용한다. 시스템 ROS 2 Jazzy는 `ros_set`, 기본 Isaac Sim GUI는 `isaac`, Standalone Python은 `isaac_python`, 내장 Jazzy 라이브러리 경로 설정은 `isaac_ros`를 사용한다. 프로젝트 런처가 해당 환경을 준비하면 런처를 사용한다. 시스템 ROS와 Isaac Sim 내장 ROS는 별도 터미널에서 사용하고, ROS 통신에는 도메인·RMW·Fast DDS 설정은 기존 Bash 환경에서 상속한다.
