@@ -142,7 +142,7 @@ def dashboard(record, mode, stale, stats, display_size):
         draw.text(point, value, font=dashboard_font(size), fill=color, anchor="ls")
 
     def verdict(row_y, passed):
-        word, color = ("판정 보류", MUTED) if passed is None else ("성공", GREEN) if passed else ("실패", RED)
+        word, color = ("성공", GREEN) if passed else ("실패", RED)
         draw.text((canvas.width-margin, row_y), word, font=dashboard_font(15), fill=color, anchor="rs")
 
     valid = not stale and record is not None and record["world"].valid
@@ -192,21 +192,18 @@ def dashboard(record, mode, stale, stats, display_size):
             row_y = y+164+row*20
             label(f"{names[name]} (mm)  {fmt(values, 3)}   평균 {values.mean():.3f}   최대 {values.max():.3f}",
                   (margin, row_y))
-            verdict(row_y, float(comparison[name].max()) <= cfg.FASTEN_ENTRY_ERROR_M
-                    if world.quality == "FULL" else None)
-    if pos is not None and truth is not None and world.quality == "FULL":
+            verdict(row_y, float(comparison[name].max()) <= cfg.FASTEN_ENTRY_ERROR_M)
+    if pos is not None and truth is not None:
         entry_distance = float(comparison["fitted"].max())
         axis = comparison.get("hub_tilt", comparison["tilt"])
         phase = comparison["max_entry_phase"]
         passed = (entry_distance <= cfg.FASTEN_ENTRY_ERROR_M and axis <= cfg.FASTEN_AXIS_ERROR_DEG
                   and phase <= cfg.FASTEN_PATTERN_ERROR_DEG)
-        label(f"체결 진입 오차 기준 · 점 최대 {entry_distance*1000:.3f}/{cfg.FASTEN_ENTRY_ERROR_M*1000:.2f} mm"
+        scope = "예측 포함" if world.quality == "PARTIAL" else "전체 측정"
+        label(f"체결 기준 ({scope}) · 점 최대 {entry_distance*1000:.3f}/{cfg.FASTEN_ENTRY_ERROR_M*1000:.2f} mm"
               f"   축 {axis:.3f}/{cfg.FASTEN_AXIS_ERROR_DEG:.2f}°"
               f"   점 최대 위상 {phase:.3f}/{cfg.FASTEN_PATTERN_ERROR_DEG:.2f}°", (margin, y+204))
         verdict(y+204, passed)
-    elif not stale and valid:
-        label("체결 진입 오차 기준 · 전체 검출 및 기준 자세 필요", (margin, y+204), MUTED)
-        verdict(y+204, None)
     if pos is not None:
         phase_gt = f"{comparison['phase']:.2f}" if truth is not None else "-"
         label(f"위상 추정/기준 {world.pattern_rotation:.2f}/{phase_gt}°   "
