@@ -84,6 +84,11 @@ def tip_geometry(stage):
         tips.append((mesh.GetPrim(), Gf.Vec3d(*center)))
     cache = UsdGeom.XformCache()
     world = np.array([list(cache.GetLocalToWorldTransform(prim).Transform(point)) for prim, point in tips])
+    hub = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(cfg.ROOT + "/Hub")).GetInverse()
+    local = np.array([list(hub.Transform(Gf.Vec3d(*point))) for point in world])
+    expected = cfg.PATTERN + cfg.HUB_TO_STUD_CENTER
+    if not np.allclose(local, expected, atol=.0002, rtol=0.):
+        raise RuntimeError("Unexpected rendered Hub-to-Stud transform or vertex ordering")
     diameter = 2 * np.linalg.norm(world - world.mean(axis=0), axis=1).mean()
     if not np.isclose(diameter, cfg.PCD, atol=.0002):
         raise RuntimeError(f"Unexpected rendered PCD: {diameter} m")
@@ -100,7 +105,8 @@ def snapshot(prim, tips):
     rotation = np.asarray(camera.ExtractRotationMatrix()).T @ np.diag([1., -1., -1.])
     points = np.array([list(cache.GetLocalToWorldTransform(p).Transform(x)) for p, x in tips])
     hub = cache.GetLocalToWorldTransform(prim.GetStage().GetPrimAtPath(cfg.ROOT + "/Hub"))
-    return np.asarray(camera.ExtractTranslation()), rotation, points, np.asarray(hub.ExtractRotationMatrix()).T
+    return (np.asarray(camera.ExtractTranslation()), rotation, points,
+            np.asarray(hub.ExtractRotationMatrix()).T, np.asarray(hub.ExtractTranslation()))
 
 
 def run(app, args):
@@ -313,7 +319,7 @@ def stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node
                 drops[reason] += 1
             else:
                 last_frame = ref_key
-                position, rotation, points, hub_rotation = after
+                position, rotation, points, hub_rotation, hub_position = after
                 tf = TransformStamped()
                 tf.header.stamp, tf.header.frame_id, tf.child_frame_id = stamp, cfg.WORLD, cfg.OPTICAL
                 tf.transform.translation.x, tf.transform.translation.y, tf.transform.translation.z = position.tolist()
@@ -324,7 +330,8 @@ def stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node
                 truth = PoseArray()
                 truth.header.stamp, truth.header.frame_id = stamp, cfg.WORLD
                 hub_q = Rotation.from_matrix(hub_rotation).as_quat().tolist()
-                for point in points:
+                # Keep the first five entries compatible with the stud-only stream.
+                for point in (*points, hub_position):
                     pose = Pose()
                     pose.position.x, pose.position.y, pose.position.z = point.tolist()
                     pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w = hub_q

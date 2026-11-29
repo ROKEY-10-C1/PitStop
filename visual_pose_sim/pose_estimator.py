@@ -1,6 +1,7 @@
 """FASTEN_MODE geometry. This module only receives camera observations and calibration."""
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from itertools import combinations
 from time import perf_counter
 
@@ -17,6 +18,8 @@ class Feature:
     point: np.ndarray
     roi: np.ndarray
     plane_rmse: float
+    samples: np.ndarray
+    search_box: tuple | None = None
 
 
 @dataclass
@@ -39,6 +42,11 @@ class PoseResult:
     valid: bool = False
     failure_reason: str = ""
     features: tuple = ()
+    measured_indices: tuple = ()
+    quality: str = "INVALID"
+    diagnostics: str = ""
+    refined_count: int = 0
+    weighted_fit: bool = False
 
     @property
     def reference_frame_type(self):
@@ -64,7 +72,7 @@ def plane(points):
     return center, normal, residual
 
 
-def sample_cap(ellipse, depth, k, settings):
+def sample_cap(ellipse, depth, k, settings, rejected, search_box=None):
     (u, v), (a, b), degrees = ellipse
     radius = max(a, b) / 2
     x0, y0 = max(0, int(u - radius)), max(0, int(v - radius))
@@ -77,17 +85,27 @@ def sample_cap(ellipse, depth, k, settings):
     z = depth[yy, xx]
     mask = inside & np.isfinite(z) & (z >= settings.minimum_depth) & (z <= settings.maximum_depth)
     if np.count_nonzero(mask) < max(6, .75 * np.count_nonzero(inside)):
+        rejected["깊이"] += 1
         return None
     pixels = np.column_stack((xx[mask], yy[mask]))
     xyz = rays(pixels, k) * z[mask, None]
+    median = np.median(xyz[:, 2])
+    # First discard hole-wall discontinuities before fitting the cap plane.
+    contiguous = np.abs(xyz[:, 2] - median) <= settings.depth_cap_relief * 2
+    if np.count_nonzero(contiguous) < max(6, .8 * len(xyz)):
+        rejected["깊이"] += 1
+        return None
+    xyz, pixels = xyz[contiguous], pixels[contiguous]
     center, normal, residual = plane(xyz)
     keep = np.abs(residual) <= settings.cap_plane_rmse_limit
     if keep.sum() < max(6, .8 * len(xyz)):
+        rejected["평면"] += 1
         return None
     center, normal, residual = plane(xyz[keep])
     ray = rays(np.array([[u, v]]), k)[0]
     denom = normal @ ray
     if abs(denom) < .3:
+        rejected["평면"] += 1
         return None
     distance = (normal @ center) / denom
     major = np.array([c, s]) * a if a >= b else np.array([-s, c]) * b
@@ -95,14 +113,20 @@ def sample_cap(ellipse, depth, k, settings):
     ends = rays(np.array([u, v]) + np.array([-.5, .5])[:, None] * major, k)
     cosines = ends @ normal
     if np.any(np.abs(cosines) < .2):
+        rejected["평면"] += 1
         return None
     diameter = np.linalg.norm(np.diff(ends * ((center @ normal) / cosines)[:, None], axis=0))
     if abs(diameter - cfg.FACE_DIAMETER) > settings.diameter_tolerance:
+        rejected["직경"] += 1
         return None
     rmse = float(np.sqrt(np.mean(residual**2)))
-    if rmse > settings.cap_plane_rmse_limit or not settings.minimum_depth <= distance <= settings.maximum_depth:
+    if rmse > settings.cap_plane_rmse_limit:
+        rejected["평면"] += 1
         return None
-    return Feature(ellipse, distance * ray, pixels[keep], rmse)
+    if not settings.minimum_depth <= distance <= settings.maximum_depth:
+        rejected["깊이"] += 1
+        return None
+    return Feature(ellipse, distance * ray, pixels[keep], rmse, xyz[keep], search_box)
 
 
 def rgb_edges(rgb):
@@ -113,15 +137,24 @@ def rgb_edges(rgb):
     return cv2.Canny(gray, .19 * contrast, .45 * contrast)
 
 
-def depth_cap_regions(depth, settings):
-    # A stud tip sits closer than the surface surrounding its opening. Closing
-    # fills those small depressions in the depth image without using the GT projection.
+def depth_cap_regions(depth, k, settings):
     valid = np.isfinite(depth) & (depth >= settings.minimum_depth) & (depth <= settings.maximum_depth)
-    surface = np.where(valid, depth, settings.maximum_depth).astype(np.float32, copy=False)
-    size = settings.depth_neighborhood_px
+    h, w = depth.shape
+    central = np.s_[h//4:3*h//4:8, w//4:3*w//4:8]
+    distances = depth[central][valid[central]]
+    if not distances.size:
+        distances = depth[::8, ::8][valid[::8, ::8]]
+    if not distances.size:
+        return
+    diameter_px = cfg.FACE_DIAMETER * max(k[0, 0], k[1, 1]) / np.median(distances)
+    size = int(np.clip(2 * round(.8 * diameter_px) + 1, 7, 35))
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
-    background = cv2.morphologyEx(surface, cv2.MORPH_CLOSE, kernel)
-    return (valid & (background - surface >= settings.depth_cap_relief)).astype(np.uint8)
+    # Test both local depth polarities. The opening search also examines layers
+    # inside the seat, regardless of the depth of the outer wheel face.
+    surface = np.where(valid, depth, settings.maximum_depth).astype(np.float32, copy=False)
+    for operation in (cv2.MORPH_BLACKHAT, cv2.MORPH_TOPHAT):
+        relief = cv2.morphologyEx(surface, operation, kernel)
+        yield (valid & (relief >= settings.depth_cap_relief)).astype(np.uint8)
 
 
 def ellipse_candidates(contour_image, k, settings, diameter):
@@ -141,13 +174,11 @@ def ellipse_candidates(contour_image, k, settings, diameter):
     return [ellipse for _, ellipse in sorted(candidates, key=lambda entry: entry[0])]
 
 
-def sample_candidates(ellipses, depth, k, settings):
+def sample_candidates(proposals, depth, k, settings, rejected):
     features = []
-    for ellipse in ellipses[:settings.max_candidates * 4]:
-        if any(np.linalg.norm(np.subtract(ellipse[0], f.ellipse[0])) < 2. for f in features):
-            continue
-        feature = sample_cap(ellipse, depth, k, settings)
-        if feature is not None:
+    for ellipse, box in proposals[:settings.max_candidates * 4]:
+        feature = sample_cap(ellipse, depth, k, settings, rejected, box)
+        if feature is not None and all(np.linalg.norm(feature.point - f.point) >= .002 for f in features):
             features.append(feature)
         if len(features) == settings.max_candidates:
             break
@@ -155,39 +186,46 @@ def sample_candidates(ellipses, depth, k, settings):
 
 
 def cap_from_opening(ellipse, depth, k, settings):
-    """Use an RGB opening to bound a local search for the nearer depth surface."""
+    """Yield compact depth layers inside an RGB opening, near or far."""
     (u, v), axes, angle = ellipse
     radius = int(np.ceil(max(axes) / 2)) + 1
     x0, y0 = max(0, int(u)-radius), max(0, int(v)-radius)
     patch = depth[y0:int(v)+radius+1, x0:int(u)+radius+1]
     if patch.size == 0:
-        return None
+        return
+    box = (x0, y0, x0 + patch.shape[1], y0 + patch.shape[0])
     inside = np.zeros(patch.shape, np.uint8)
     cv2.ellipse(inside, ((u-x0, v-y0), axes, angle), 1, -1)
     valid = (inside != 0) & np.isfinite(patch) & (patch >= settings.minimum_depth) & (patch <= settings.maximum_depth)
     if np.count_nonzero(valid) < 12:
-        return None
-    nearest = float(np.percentile(patch[valid], 15))
-    opening = max(axes) * nearest / min(k[0, 0], k[1, 1])
+        return
+    values = patch[valid]
+    opening = max(axes) * np.median(values) / min(k[0, 0], k[1, 1])
     if not cfg.FACE_DIAMETER <= opening <= cfg.SEAT_MOUTH_DIAMETER + settings.diameter_tolerance:
-        return None
+        return
     band = settings.depth_cap_relief
-    front = (valid & (patch >= nearest - band) & (patch <= nearest + band)).astype(np.uint8)
-    contours, _ = cv2.findContours(front, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    if not contours:
-        return None
-    cap = max(contours, key=cv2.contourArea)
-    if len(cap) < 8:
-        return None
-    (x, y), cap_axes, cap_angle = cv2.fitEllipse(cap)
-    if min(cap_axes) < settings.minimum_minor_axis_px or min(cap_axes) / max(cap_axes) < .4:
-        return None
-    if np.hypot(x+x0-u, y+y0-v) > .35 * min(axes):
-        return None
-    return ((x+x0, y+y0), cap_axes, cap_angle)
+    levels, counts = np.unique(np.rint(values / band).astype(int), return_counts=True)
+    for index in np.argsort(counts)[-3:][::-1]:
+        layer = (valid & (np.abs(patch - levels[index] * band) <= band)).astype(np.uint8)
+        contours, _ = cv2.findContours(layer, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        for cap in contours:
+            if len(cap) < 8:
+                continue
+            (x, y), cap_axes, cap_angle = cv2.fitEllipse(cap)
+            if min(cap_axes) < settings.minimum_minor_axis_px or min(cap_axes) / max(cap_axes) < .4:
+                continue
+            if np.hypot(x+x0-u, y+y0-v) > .35 * min(axes):
+                continue
+            yield ((x+x0, y+y0), cap_axes, cap_angle), box
 
 
-def fit_pattern(points, outward_hint):
+MODEL_DISTANCES = np.linalg.norm(cfg.PATTERN[:, None] - cfg.PATTERN, axis=2)
+# The first observed vertex may be called vertex zero by 72-degree symmetry.
+MODEL_SUBSETS = {count: tuple((0, *rest) for rest in combinations(range(1, cfg.COUNT), count-1))
+                 for count in range(3, cfg.COUNT+1)}
+
+
+def ordered_pattern(points, outward_hint):
     center, normal, residual = plane(points)
     if normal @ outward_hint < 0:
         normal = -normal
@@ -196,37 +234,239 @@ def fit_pattern(points, outward_hint):
     x /= np.linalg.norm(x)
     y = np.cross(normal, x)
     order = np.argsort(np.mod(np.arctan2(radial @ y, radial @ x) + 1e-8, 2*np.pi))
-    u, _, vt = np.linalg.svd(cfg.PATTERN.T @ radial[order])
+    return order, normal, float(np.sqrt(np.mean(residual**2)))
+
+
+def rigid_fit(points, model, outward, weights=None):
+    model_center = np.average(model, axis=0, weights=weights)
+    measured_center = np.average(points, axis=0, weights=weights)
+    centered_model = model - model_center
+    if weights is not None:
+        centered_model *= weights[:, None]
+    u, _, vt = np.linalg.svd(centered_model.T @ (points-measured_center))
     rotation = vt.T @ np.diag([1., 1., np.linalg.det(vt.T @ u.T)]) @ u.T
+    if rotation[:, 2] @ outward <= 0:
+        return None
+    center = measured_center - rotation @ model_center
+    error = np.linalg.norm(model @ rotation.T + center - points, axis=1)
+    return center, rotation, error
+
+
+def fit_pattern(points, outward_hint):
+    """Fit the evaluation-only full pattern in cyclic order."""
+    order, outward, plane_rmse = ordered_pattern(points, outward_hint)
+    center, rotation, error = rigid_fit(points[order], cfg.PATTERN, outward)
     fitted = cfg.PATTERN @ rotation.T + center
-    pattern_rmse = np.sqrt(np.mean(np.sum((fitted - points[order])**2, axis=1)))
-    basis = np.column_stack((x, y))
-    xy = radial @ basis
-    circle = np.linalg.lstsq(np.column_stack((2 * xy, np.ones(len(points)))),
-                             np.sum(xy**2, axis=1), rcond=None)[0]
-    diameter = 2 * np.sqrt(max(0., circle[2] + circle[:2] @ circle[:2]))
-    return center, rotation, order, fitted, float(diameter), float(np.sqrt(np.mean(residual**2))), float(pattern_rmse)
+    diameter = 2 * np.linalg.norm(points - center, axis=1).mean()
+    return center, rotation, order, fitted, diameter, plane_rmse, float(np.sqrt(np.mean(error**2)))
 
 
-def select_pattern(features, settings):
-    if len(features) < cfg.COUNT:
+def common_cap_plane(features, settings):
+    # Give each cap comparable weight even when its projected size differs.
+    samples = np.concatenate([f.samples[np.linspace(0, len(f.samples)-1, min(12, len(f.samples)), dtype=int)]
+                              for f in features])
+    center, normal, residual = plane(samples)
+    keep = np.abs(residual - np.median(residual)) <= settings.common_plane_limit
+    if keep.sum() < .85 * len(samples):
+        return None
+    center, normal, _ = plane(samples[keep])
+    errors = np.array([np.sqrt(np.mean(((f.samples-center) @ normal)**2)) for f in features])
+    if np.max(errors) > settings.common_plane_limit:
+        return None
+    points = np.array([f.point for f in features])
+    denominators = points @ normal
+    if np.any(np.abs(denominators) < 1e-8):
+        return None
+    refined = points * ((center @ normal) / denominators)[:, None]
+    if np.max(np.linalg.norm(refined - points, axis=1)) > settings.chord_tolerance:
+        return None
+    return refined, float(np.sqrt(np.mean(errors**2)))
+
+
+def refine_cap_center(feature, initial, basis, depth, k, settings):
+    """Measure a cap boundary below pixel resolution and fit a circle in 3D."""
+    (u, v), (a, b), angle = feature.ellipse
+    angles = np.arange(32) * (2*np.pi/32)
+    radius = np.linspace(.60, 1.40, 17)
+    c, s = np.cos(np.deg2rad(angle)), np.sin(np.deg2rad(angle))
+    directions = np.column_stack((np.cos(angles)*a/2, np.sin(angles)*b/2))
+    directions = directions @ np.array([[c, s], [-s, c]])
+    pixels = np.array([u, v]) + directions[:, None] * radius[None, :, None]
+    x0, y0 = np.maximum(0, np.floor(pixels.min(axis=(0, 1))).astype(int))
+    x1, y1 = np.minimum(depth.shape[::-1], np.ceil(pixels.max(axis=(0, 1))).astype(int) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    uv = (pixels - (x0, y0)).astype(np.float32)
+    patch = depth[y0:y1, x0:x1].astype(np.float32, copy=False)
+    z = cv2.remap(patch, uv[..., 0], uv[..., 1], cv2.INTER_LINEAR,
+                  borderMode=cv2.BORDER_CONSTANT, borderValue=float("nan"))
+    normal = basis[:, 2]
+    ray = rays(pixels.reshape(-1, 2), k).reshape(32, -1, 3)
+    residual = np.abs(z * (ray @ normal) - initial @ normal)
+    step = settings.cap_edge_step_m
+    valid = np.isfinite(z) & (z >= settings.minimum_depth) & (z <= settings.maximum_depth)
+    below = residual < step
+    crossing = below[:, :-1] & ~below[:, 1:] & valid[:, :-1] & valid[:, 1:]
+    rows = np.flatnonzero(valid[:, 0] & below[:, 0] & crossing.any(axis=1))
+    if len(rows) < 16 or np.max(np.diff(np.r_[rows, rows[0]+32])) > 8:
+        return None
+    columns = crossing[rows].argmax(axis=1)
+    low, high = residual[rows, columns], residual[rows, columns+1]
+    fraction = (step - low) / (high - low)
+    edge = pixels[rows, columns] + fraction[:, None] * (pixels[rows, columns+1] - pixels[rows, columns])
+    edge_rays = rays(edge, k)
+    denom = edge_rays @ normal
+    if np.any(np.abs(denom) < .3):
+        return None
+    xyz = edge_rays * ((initial @ normal) / denom)[:, None]
+    xy = (xyz - initial) @ basis[:, :2]
+    matrix = np.column_stack((2 * xy, np.ones(len(xy))))
+    distance_sq = np.sum(xy**2, axis=1)
+    first = np.linalg.lstsq(matrix, distance_sq, rcond=None)[0][:2]
+    radial = np.linalg.norm(xy - first, axis=1)
+    keep = np.abs(radial - np.median(radial)) <= .0008
+    kept_rows = rows[keep]
+    if np.count_nonzero(keep) < 16 or np.max(np.diff(np.r_[kept_rows, kept_rows[0]+32])) > 8:
+        return None
+    center = np.linalg.lstsq(matrix[keep], distance_sq[keep], rcond=None)[0][:2]
+    radial = np.linalg.norm(xy[keep] - center, axis=1)
+    if (abs(radial.mean() - cfg.FACE_DIAMETER/2) > settings.circle_radius_tolerance_m
+            or radial.std() > settings.circle_residual_limit_m
+            or np.linalg.norm(center) > settings.circle_max_shift_m):
+        return None
+    return initial + basis[:, :2] @ center, len(kept_rows) / len(angles), float(radial.std())
+
+
+def cap_fit_weights(features, edge_quality, settings):
+    weights = []
+    for feature, edge in zip(features, edge_quality):
+        plane_noise = feature.plane_rmse / settings.cap_plane_rmse_limit
+        # Keep unrefined measurements, but give well-sampled circles more influence.
+        coverage, circle_noise = (.55, 0.) if edge is None else (
+            .5 + .5 * edge[0], edge[1] / settings.circle_residual_limit_m)
+        weights.append(coverage / (1 + plane_noise**2 + circle_noise**2))
+    return np.clip(weights, settings.cap_weight_floor, 1.)
+
+
+def cliques(neighbors, size, prefix=()):
+    if not size:
+        yield prefix
+        return
+    for i, (vertex, candidates) in enumerate(neighbors):
+        if len(neighbors)-i < size:
+            break
+        remaining = [(j, linked) for j, linked in neighbors[i+1:] if j in candidates]
+        yield from cliques(remaining, size-1, (*prefix, vertex))
+def select_pattern(features, settings, rejected, minimum_count=3):
+    if len(features) < minimum_count:
         return None
     points = np.array([f.point for f in features])
     distances = np.linalg.norm(points[:, None] - points, axis=2)
-    chords = np.linalg.norm(cfg.PATTERN[[1, 2]] - cfg.PATTERN[0], axis=1)
+    chords = MODEL_DISTANCES[0, [1, 2]]
     adjacent = np.min(abs(distances[..., None] - chords), axis=2) <= settings.chord_tolerance
-    best = None
-    for i, neighbors in enumerate(adjacent):
-        for rest in combinations(np.flatnonzero(neighbors[i+1:]) + i + 1, cfg.COUNT - 1):
-            if not all(adjacent[a, b] for a, b in combinations(rest, 2)):
+    neighbors = [(i, set(np.flatnonzero(row))) for i, row in enumerate(adjacent)]
+    found_geometry = False
+    for count in range(min(cfg.COUNT, len(points)), minimum_count-1, -1):
+        best = None
+        for indices in cliques(neighbors, count):
+            indices = np.asarray(indices)
+            raw = points[indices]
+            order, outward, _ = ordered_pattern(raw, -raw.mean(axis=0))
+            ids = indices[order]
+            observed_distances = distances[np.ix_(ids, ids)]
+            subsets = [subset for subset in MODEL_SUBSETS[count]
+                       if np.max(np.abs(observed_distances - MODEL_DISTANCES[np.ix_(subset, subset)]))
+                       <= settings.chord_tolerance]
+            if not subsets:
                 continue
-            indices = np.array((i, *rest))
-            sample = points[indices]
-            fit = fit_pattern(sample, -sample.mean(axis=0))
-            error = fit[-1]
-            if error <= settings.pattern_rmse_limit and (best is None or error < best[0][-1]):
-                best = fit, indices
-    return best
+            found_geometry = True
+            shared = common_cap_plane([features[i] for i in ids], settings)
+            if shared is None:
+                rejected["공통 평면"] += 1
+                continue
+            measured, plane_rmse = shared
+            for subset in subsets:
+                fit = rigid_fit(measured, cfg.PATTERN[list(subset)], outward)
+                if fit is None:
+                    continue
+                center, rotation, error = fit
+                rmse = float(np.sqrt(np.mean(error**2)))
+                if rmse > settings.pattern_rmse_limit or np.max(error) > settings.chord_tolerance:
+                    rejected["정합"] += 1
+                    continue
+                if best is None or rmse < best[-1]:
+                    best = center, rotation, ids, subset, measured, plane_rmse, rmse
+        if best is not None:
+            return best
+    if not found_geometry:
+        rejected["PCD 거리"] += 1
+    return None
+
+
+def detect_region(rgb, depth, k, settings, rejected, expected=None):
+    ellipses = ellipse_candidates(rgb_edges(rgb), k, settings, cfg.SEAT_MOUTH_DIAMETER)
+    if not ellipses:
+        rejected["RGB 윤곽"] += 1
+    bounded = ellipses[:settings.max_candidates * 4]
+    rgb_features = sample_candidates([(ellipse, None) for ellipse in bounded], depth, k, settings, rejected)
+    if expected is not None:
+        close = tuple(f for f in rgb_features if np.linalg.norm(f.point - expected) <= settings.tracking_fast_distance)
+        if close:
+            return close, None
+    else:
+        full = select_pattern(rgb_features, settings, Counter(), minimum_count=cfg.COUNT)
+        if full is not None:
+            return rgb_features, full
+    proposals = [proposal for ellipse in bounded for proposal in cap_from_opening(ellipse, depth, k, settings)]
+    opening_features = sample_candidates(proposals, depth, k, settings, rejected)
+    if expected is None and len(opening_features) >= cfg.COUNT:
+        full = select_pattern(opening_features, settings, Counter(), minimum_count=cfg.COUNT)
+        if full is not None:
+            return opening_features, full
+    proposals = []
+    for region in depth_cap_regions(depth, k, settings):
+        proposals.extend((ellipse, None) for ellipse in ellipse_candidates(
+            region, k, settings, cfg.FACE_DIAMETER + settings.diameter_tolerance))
+    merged = list(opening_features)
+    for feature in (*sample_candidates(proposals, depth, k, settings, rejected), *rgb_features):
+        if len(merged) >= settings.max_candidates:
+            break
+        if all(np.linalg.norm(feature.point - other.point) >= .002 for other in merged):
+            merged.append(feature)
+    features = tuple(merged)
+    return features, None if expected is not None else select_pattern(features, settings, rejected)
+
+
+def track_features(rgb, depth, k, predicted, settings, rejected):
+    height, width = depth.shape
+    features = []
+    for point, uv in zip(predicted, project(predicted, k)):
+        if not np.all(np.isfinite(uv)) or point[2] <= settings.minimum_depth:
+            continue
+        u, v = uv
+        radius = settings.tracking_margin_px + cfg.SEAT_MOUTH_DIAMETER * max(k[0, 0], k[1, 1]) / (2*point[2])
+        x0, x1 = max(0, int(u-radius)), min(width, int(u+radius)+1)
+        y0, y1 = max(0, int(v-radius)), min(height, int(v+radius)+1)
+        if min(x1-x0, y1-y0) < 8:
+            continue
+        local_k = k.copy()
+        local_k[:2, 2] -= (x0, y0)
+        candidates, _ = detect_region(rgb[y0:y1, x0:x1], depth[y0:y1, x0:x1], local_k,
+                                      settings, rejected, expected=point)
+        if not candidates:
+            continue
+        nearest = min(candidates, key=lambda candidate: np.linalg.norm(candidate.point-point))
+        if np.linalg.norm(nearest.point-point) > settings.tracking_match_distance:
+            continue
+        (x, y), axes, angle = nearest.ellipse
+        box = nearest.search_box
+        if box is not None:
+            box = tuple(a + b for a, b in zip(box, (x0, y0, x0, y0)))
+        feature = replace(nearest, ellipse=((x+x0, y+y0), axes, angle),
+                          roi=nearest.roi + (x0, y0), search_box=box)
+        if all(np.linalg.norm(feature.point - other.point) >= .002 for other in features):
+            features.append(feature)
+    return tuple(features)
 
 
 def pattern_angle(rotation):
@@ -239,50 +479,82 @@ def pattern_angle(rotation):
     return float(np.degrees(np.arctan2(y @ rotation[:, 0], x @ rotation[:, 0])) % cfg.PERIOD_DEG)
 
 
-def estimate(mode, rgb, depth, k, timestamp, settings=cfg.DetectionSettings()):
+def estimate(mode, rgb, depth, k, timestamp, settings=cfg.DetectionSettings(), predicted=None):
     tic = perf_counter()
     result = PoseResult(mode, timestamp, cfg.OPTICAL)
     if mode != cfg.ObservationMode.FASTEN:
         result.failure_reason = "선택한 관측 모드는 아직 지원하지 않음"
+        return result
+
+    rejected = Counter()
+    features, match = (), None
+    if predicted is not None:
+        features = track_features(rgb, depth, k, predicted, settings, rejected)
+        match = select_pattern(features, settings, rejected)
+    if match is None or len(match[2]) < cfg.COUNT:
+        global_features, global_match = detect_region(rgb, depth, k, settings, rejected)
+        if match is None or (global_match is not None and
+                             (len(global_match[2]), -global_match[-1]) > (len(match[2]), -match[-1])):
+            features, match = global_features, global_match
+    result.features = features
+    result.detected_feature_count = len(features)
+    result.diagnostics = " / ".join(f"{name} {count}" for name, count in rejected.items())
+    if match is None:
+        result.failure_reason = "스터드 끝면 후보 3개 미만" if len(features) < 3 else "3차원 스터드 배열 검증 실패"
     else:
-        rgb_ellipses = ellipse_candidates(rgb_edges(rgb), k, settings, cfg.SEAT_MOUTH_DIAMETER)
-        rgb_features = sample_candidates(rgb_ellipses, depth, k, settings)
-        result.features = rgb_features
-        match = select_pattern(rgb_features, settings)
-        depth_count = 0
-        if match is None:
-            depth_ellipses = ellipse_candidates(depth_cap_regions(depth, settings), k, settings,
-                                                cfg.FACE_DIAMETER + settings.diameter_tolerance)
-            refined = [cap for ellipse in rgb_ellipses[:settings.max_candidates * 4]
-                       if (cap := cap_from_opening(ellipse, depth, k, settings)) is not None]
-            depth_features = sample_candidates(refined + depth_ellipses, depth, k, settings)
-            depth_count = len(depth_features)
-            result.features = depth_features
-            match = select_pattern(result.features, settings)
-            if match is None:
-                result.features += tuple(
-                    feature for feature in rgb_features
-                    if all(np.linalg.norm(feature.point - depth_feature.point) >= .002
-                           for depth_feature in depth_features)
-                )
-                match = select_pattern(result.features, settings)
-        result.detected_feature_count = len(result.features)
-        if match is None:
-            reason = "스터드 끝면 후보 5개 미만" if len(result.features) < cfg.COUNT else "3차원 스터드 배열 검증 실패"
-            result.failure_reason = f"{reason} (RGB {len(rgb_features)}, 깊이 {depth_count})"
-        else:
-            (center, rotation, order, fitted, diameter, plane_rmse, pattern_rmse), indices = match
-            result.features = tuple(result.features[i] for i in indices[order])
-            result.detected_feature_count = len(result.features)
-            result.position_xyz = center
-            result.orientation_quaternion = Rotation.from_matrix(rotation).as_quat()
-            result.normal_vector = rotation[:, 2]
-            result.pattern_rotation = pattern_angle(rotation)
-            result.measured_feature_points = np.array([item.point for item in result.features])
-            result.fitted_feature_points = fitted
-            result.pcd_diameter = diameter
-            result.plane_rmse = plane_rmse
-            result.pattern_rmse = pattern_rmse
-            result.valid = True
+        center, rotation, ids, subset, measured, plane_rmse, rmse = match
+        result.features = tuple(features[i] for i in ids)
+        direct_points = np.array([feature.point for feature in result.features])
+        edge_quality = [None] * len(ids)
+        model = cfg.PATTERN[list(subset)]
+        if settings.refine_cap_centers:
+            refined = measured.copy()
+            refined_direct = direct_points.copy()
+            for i, feature in enumerate(result.features):
+                refinement = refine_cap_center(feature, measured[i], rotation, depth, k, settings)
+                if refinement is not None:
+                    point, coverage, radial_std = refinement
+                    refined[i] = refined_direct[i] = point
+                    edge_quality[i] = (coverage, radial_std)
+            refined_count = sum(edge is not None for edge in edge_quality)
+            if refined_count:
+                fit = rigid_fit(refined, model, rotation[:, 2])
+                if fit is not None:
+                    new_center, new_rotation, errors = fit
+                    new_rmse = float(np.sqrt(np.mean(errors**2)))
+                    if new_rmse <= settings.pattern_rmse_limit and np.max(errors) <= settings.chord_tolerance:
+                        center, rotation, measured, rmse = new_center, new_rotation, refined, new_rmse
+                        direct_points = refined_direct
+                        result.refined_count = refined_count
+                if not result.refined_count:
+                    edge_quality = [None] * len(ids)
+        if settings.weight_cap_fit:
+            weights = cap_fit_weights(result.features, edge_quality, settings)
+            if not np.allclose(weights, weights[0]):
+                fit = rigid_fit(measured, model, rotation[:, 2], weights)
+                if fit is not None:
+                    new_center, new_rotation, errors = fit
+                    new_rmse = float(np.sqrt(np.mean(errors**2)))
+                    # The acceptance check still observes every point at full scale.
+                    if new_rmse <= settings.pattern_rmse_limit and np.max(errors) <= settings.chord_tolerance:
+                        center, rotation, rmse = new_center, new_rotation, new_rmse
+                        result.weighted_fit = True
+        result.measured_indices = subset
+        result.detected_feature_count = len(ids)
+        result.position_xyz = center
+        result.orientation_quaternion = Rotation.from_matrix(rotation).as_quat()
+        result.normal_vector = rotation[:, 2]
+        result.pattern_rotation = pattern_angle(rotation)
+        result.measured_feature_points = direct_points
+        result.fitted_feature_points = cfg.PATTERN @ rotation.T + center
+        # Use the measured chord lengths to estimate the observed PCD for full and partial patterns.
+        chord = np.linalg.norm(measured[:, None] - measured, axis=2)
+        model_chord = MODEL_DISTANCES[np.ix_(subset, subset)]
+        pairs = np.triu_indices(len(ids), 1)
+        result.pcd_diameter = float(cfg.PCD * np.mean(chord[pairs] / model_chord[pairs]))
+        result.plane_rmse = plane_rmse
+        result.pattern_rmse = rmse
+        result.quality = "FULL" if len(ids) == cfg.COUNT else "PARTIAL"
+        result.valid = True
     result.processing_time = perf_counter() - tic
     return result

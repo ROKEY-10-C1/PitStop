@@ -27,6 +27,11 @@ TRUTH = PREFIX + "/ground_truth_features"
 PCD = .1143
 FACE_DIAMETER = .0094  # checked against the tip-cap mesh on startup
 SEAT_MOUTH_DIAMETER = .0224
+HUB_TO_STUD_CENTER = (0., 0., .076)  # Hub Prim coordinates, not projection from the mating face
+# Vision evaluation limits mirror wheel_fasten_sim.fastening.Settings for ALIGN/ENGAGE.
+FASTEN_ENTRY_ERROR_M = .0007
+FASTEN_AXIS_ERROR_DEG = .5
+FASTEN_PATTERN_ERROR_DEG = .5
 COUNT = 5
 PERIOD_DEG = 360 / COUNT
 ANGLES = np.arange(COUNT) * 2 * np.pi / COUNT
@@ -61,7 +66,18 @@ class DetectionSettings:
     roi_fraction: float = .62
     max_candidates: int = 36
     depth_cap_relief: float = .0025
-    depth_neighborhood_px: int = 25
+    tracking_ttl_s: float = 1.0
+    tracking_margin_px: int = 12
+    tracking_fast_distance: float = .008
+    tracking_match_distance: float = .025
+    common_plane_limit: float = .0015
+    refine_cap_centers: bool = True
+    weight_cap_fit: bool = True
+    cap_weight_floor: float = .35
+    cap_edge_step_m: float = .0008
+    circle_radius_tolerance_m: float = .001
+    circle_residual_limit_m: float = .00045
+    circle_max_shift_m: float = .0015
 
 
 def image_qos():
