@@ -122,6 +122,15 @@ def _late_imports():
              physics=physics, process=process, L=cell_layout, P=params, S=scene)
 
 
+def Rotation_vec(R):
+    """Rotation angle vector of a 3x3 rotation (diagnostics)."""
+    c = (np.trace(R)-1.)/2.
+    a = float(np.arccos(np.clip(c, -1., 1.)))
+    if a < 1e-9:
+        return np.zeros(3)
+    return a/(2*np.sin(a))*np.array([R[2, 1]-R[1, 2], R[0, 2]-R[2, 0], R[1, 0]-R[0, 1]])
+
+
 def _quat_R(q):
     x, y, z, w = q
     return np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)],
@@ -1386,8 +1395,29 @@ class MountSide:
             yield from self.move_joints(self.solve(RG_t, oG_t, self.q[:6]), scale=.2 if FAST else .08)
             yield from self.wait(.10 if FAST else .3)
             rel, _ = self.seat()
-            self.event(f"laser_aligned_{it}", radial_mm=round(float(np.hypot(rel[0], rel[1]))*1000, 3))
+            self.event(f"laser_aligned_{it}", radial_mm=round(float(np.hypot(rel[0], rel[1]))*1000, 3),
+                       **self._pose_diag(RG_t, oG_t))
         self.RG_t, self.oG_t = RG_t, oG_t
+
+    def _pose_diag(self, RG_t, oG_t):
+        """Diagnostics only (no control effect): where the robot really is against where it was told to be.
+        grip_err_mm: gripper frame actual - commanded target (World); link6_err_mm: link6 actual - (FK + bias);
+        base_err_mm / base_tilt_mrad: base_link against the IK base (rail carriage compliance check);
+        jaws_mm: jaw positions across the tread; wheel_in_G_mm: wheel centre in the gripper frame."""
+        RG, oG = self.grip_frame()
+        Rf, of = self.pose(self.prefix+"/Arm/link6")
+        Rfk, pfk = self.fk(self.q[:6])
+        Rb, pb = self.pose(self.prefix+"/Arm/base_link")
+        Rn = S.rot((0, 0, 1), self.yaw_deg-90.)       # base_link yaw = robot yaw - 90 (world2base in the USD)
+        tilt = float(np.linalg.norm(Rotation_vec(Rn.T@Rb)))
+        _, ow = self.pose(self.station.wheel)
+        q = np.array(self.av.get_dof_positions()[0], float)
+        return dict(grip_err_mm=[round(float(v)*1000, 3) for v in (oG-oG_t)],
+                    link6_err_mm=[round(float(v)*1000, 3) for v in (of-(pfk+self.bias["p"]))],
+                    base_err_mm=[round(float(v)*1000, 3) for v in (pb-self.base)],
+                    base_tilt_mrad=round(tilt*1000, 4),
+                    jaws_mm=[round(float(q[self.JR])*1000, 3)],
+                    wheel_in_G_mm=[round(float(v)*1000, 3) for v in RG.T@(ow-oG)])
 
     def _stud_local(self, st, i):
         """Stud position in the hub frame from the authored USD (static offset under the hub body)."""
