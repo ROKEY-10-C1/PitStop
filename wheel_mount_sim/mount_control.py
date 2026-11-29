@@ -68,6 +68,8 @@ TEACH_RECORD = os.environ.get("MOUNT_TEACH", "0") == "1"   # re-teach every poin
 LASER = os.environ.get("MOUNT_LASER", "1" if FIXED else "0") == "1"
 LASER_SIGMA_MM = float(os.environ.get("MOUNT_LASER_SIGMA_MM", ".005"))
 LASER_SIGMA_DEG = float(os.environ.get("MOUNT_LASER_SIGMA_DEG", ".005"))
+CAR_ALIGN_TOL_MM = float(os.environ.get("MOUNT_CAR_ALIGN_TOL_MM", ".005"))  # AMR fine positioning after a move
+CAR_ALIGN_S = .5                       # s per correction move
 RETRY_BACK = .016                      # m of flange travel backed off on a jam (no vision: fixed amount)
 K_DIR = Path.home()/"isaacsim/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n"
 
@@ -79,6 +81,10 @@ class Profile:
         self.fast = not basic
         self.speed = speed or (.50 if self.fast else .35)
         self.transfer = transfer_speed if transfer_speed is not None else (.45 if self.fast else .35)
+
+
+class MC_StopProcess(Exception):
+    """--fasten: the process stops (a fastening robot failed)."""
 
 
 class StopSide(Exception):
@@ -127,7 +133,7 @@ def _quat_R(q):
 
 class CellEnv:
     def __init__(self, app, seed=42, gui=False, video=True, out=None, diag=False, diag_awake=False,
-                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None):
+                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, fasten=False):
         _late_imports()
         self.app, self.seed, self.gui, self.diag = app, seed, gui, diag
         self.stop_after = stop_after
@@ -158,6 +164,9 @@ class CellEnv:
         self.cell = cell = physics.Cell(stage, seed, True, start="gate")
         assert L.active(stage), "cell_layout did not switch on: no belt end stop in the scene"
         self._park_car_at_dock()
+        self.fasten = fasten
+        if fasten:                        # before the first physics step: the fasten arms are articulations
+            self._add_fasten_robots()
         if diag:
             for prim in Usd.PrimRange(stage.GetPrimAtPath("/World/Live/MountSim")):
                 if prim.HasAPI(UsdPhysics.RigidBodyAPI) or prim.GetName().startswith(("link", "Tool", "Jaw")):
@@ -279,6 +288,20 @@ class CellEnv:
             UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(path)).GetKinematicEnabledAttr().Set(True)
         self.cell.carrier.step = lambda api, dt: None     # no AMR traction, lift or clamp commands
 
+    def _add_fasten_robots(self):
+        """--fasten: the wheel_fasten_sim fastening robots and nut magazines (same cell export, B stop layout)
+        referenced at the same /World paths FastenTask expects; the scene's keyframe copies are hidden
+        (as cell_mount_run.py --process)."""
+        fasten_usd = HERE.parent/"wheel_fasten_sim"/"wheel_fasten.usda"
+        if str(fasten_usd.parent) not in sys.path:
+            sys.path.insert(0, str(fasten_usd.parent))
+        for label in ("Left", "Right"):
+            for name in (f"{label}FastenRobot", f"{label}NutMagazine"):
+                self.stage.DefinePrim(f"/World/{name}").GetReferences().AddReference(str(fasten_usd), f"/World/{name}")
+                old = self.stage.GetPrimAtPath(f"/World/Factory/{name}")
+                if old:
+                    UsdGeom.Imageable(old).MakeInvisible()
+
     def _camera(self, path, eye, target, focal=24.):
         cam = UsdGeom.Camera.Define(self.stage, path)
         cam.CreateFocalLengthAttr(focal)
@@ -385,23 +408,45 @@ class CellEnv:
     def car_move(self, dx, T=None):
         """Generator (tick it as a control): move the kinematic car, AMR deck and lift by dx along world x with a
         quintic profile over T s (process.INDEX_TRAVEL, 6 s). Knuckles, hubs and the wheels already on the hubs
-        are dynamic and follow through their joints and contacts. Assumption standing in for the AMR transfer."""
+        are dynamic and follow through their joints and contacts. Assumption standing in for the AMR transfer.
+        Then the AMR aligns the car (car_align): the hub targets are taught in World (AGENTS.md)."""
         T = T or process.INDEX_TRAVEL
+        self.car_moving = True
+        yield from self._deck_shift(dx, 0., T)
+        self.car_dx += dx
+        yield from self.car_align()
+        self.car_moving = False
+
+    def _deck_shift(self, dx, dy, T):
         paths = ([] if self.car_dynamic else [self.ROOT+"/CN7"])+[self.ROOT+"/DockedAMR", self.ROOT+"/DockLift"]
         view = self.sim_view.create_rigid_body_view(paths)
         x0 = np.array(view.get_transforms(), float)
         idx = np.arange(len(paths), dtype=np.int32)
-        n = int(T/self.DT)
-        self.car_moving = True
+        n = max(1, int(T/self.DT))
         for i in range(1, n+1):
             s = i/n
             s = 10*s**3-15*s**4+6*s**5
             x = x0.copy()
             x[:, 0] += dx*s
+            x[:, 1] += dy*s
             view.set_kinematic_targets(x.astype(np.float32), idx)
             yield
-        self.car_dx += dx
-        self.car_moving = False
+
+    def car_align(self, tol_mm=CAR_ALIGN_TOL_MM, tries=3):
+        """AMR fine positioning after a move: the car body (dynamic on the lift pads) can slip on the pads while the
+        deck decelerates (+0.034 mm final5_s1, +0.102 mm on seed 2 with fastening, 2026-11-29) and the fixed cell
+        inserts at taught World points, so the RR wheel jammed on the pilot tip at 9 mm. Measure the car body
+        (a car datum sensor at the dock) and shift the deck back by the error. No-op below tol_mm."""
+        for k in range(tries):
+            (ex, ey, _), _ = self.car_offset_mm()
+            if np.hypot(ex, ey) <= tol_mm:
+                break
+            self.log_event(dict(t=round(self.t, 3), side="AMR", event="car_align", attempt=k+1, err_mm=[ex, ey]))
+            yield from self._deck_shift(-ex/1000., -ey/1000., CAR_ALIGN_S)
+            for _ in range(int(.2/self.DT)):          # settle on the pads
+                yield
+        (ex, ey, _), yaw = self.car_offset_mm()
+        self.log_event(dict(t=round(self.t, 3), side="AMR", event="car_aligned", err_mm=[ex, ey], yaw_deg=yaw))
 
     # ---- stepping
     def tick(self, controls):
@@ -1706,7 +1751,12 @@ def main():
     ap.add_argument("--car-dynamic", action="store_true", help="car body dynamic on the lift pads (AMR/lift held)")
     ap.add_argument("--car", action="store_true",
                     help="whole car: front wheels at dock A, fake index move A->B (+wheelbase), rear wheels at B")
+    ap.add_argument("--fasten", action="store_true",
+                    help="with --car: wheel_fasten_sim fastening robots — front nuts at B in parallel with the rear "
+                         "mounting, reload while the car moves B->C (+wheelbase), rear nuts at C")
     args = ap.parse_args()
+    if args.fasten:
+        args.car = True
     if args.replay:
         args.gui, args.no_video = True, True
     if args.replay_video:
@@ -1717,7 +1767,7 @@ def main():
                          "multi_gpu": False})
     env = CellEnv(app, args.seed, gui=args.gui, video=not args.no_video, diag=args.diag,
                   replay=bool(args.replay or args.replay_video), stop_after=args.stop_after,
-                  car_dynamic=True if args.car_dynamic else None,
+                  car_dynamic=True if args.car_dynamic else None, fasten=args.fasten,
                   out=args.out or (str(Path(args.replay_video)/"_replay_tmp") if args.replay_video else None))
     if args.replay_video:
         replay_video(env, args.replay_video, args.t0, args.t1, tag=args.tag)
@@ -1731,10 +1781,44 @@ def main():
     front = env.stations(front=True)
     units = [MountSide(env, lab, info, front[info["side"]], prof) for lab, info in env.cell.mount_arms.items()
              if args.side == "both" or args.side == lab.lower()]
-    t_max = args.t_max or (200. if args.car else 120.)
+    t_max = args.t_max or (300. if args.fasten else 200. if args.car else 120.)
     for u in units:
         u.command()
     env.warmup()
+    FC = {}                                 # side letter -> FastenController (--fasten)
+    if args.fasten:
+        from fastening import FastenController, FastenTask
+        for side in ("L", "R"):
+            FC[side] = FastenController(FastenTask(env.stage, "F"+side), autostart=False, return_to_park=False)
+
+    def fasten_tick():
+        for f in FC.values():
+            before = f.state
+            f.update(env.DT)
+            if f.state != before:
+                print("FASTEN", round(env.t, 2), f.task.corner, f.operation, f.state, flush=True)
+
+    def fasten_wait(tag):
+        while not all(f.state in ("DONE", "FAILED") for f in FC.values()):
+            yield
+        for f in FC.values():
+            env.log_event(dict(t=round(env.t, 3), side="Fasten", event=f"{tag}_{f.task.corner}", **f.result()))
+        failed = [f for f in FC.values() if f.state == "FAILED"]
+        if failed:
+            raise MC_StopProcess(f"{tag}: " + "; ".join(f"{f.task.corner} {f.message}" for f in failed))
+
+    def transport_holds(on):
+        """Rear wheels held to their hubs for the B->C move (as FastenCell.begin_move), released at C."""
+        reader = FC["L"].task
+        cache = UsdGeom.XformCache()
+        for corner in ("RL", "RR"):
+            path = f"/World/TransportHolds/{corner}"
+            if on:
+                root = env.ROOT+"/"+corner
+                frame, wheel = (reader.get_world_pose(f"{root}/{part}", cache) for part in ("Hub", "Wheel"))
+                FastenController.fixed_joint(env.stage, path, root+"/Hub", root+"/Wheel", frame, wheel).Set(True)
+            else:
+                UsdPhysics.FixedJoint.Get(env.stage, path).GetJointEnabledAttr().Set(False)
 
     def sequence():
         """Phase-1 sequencer (phase 2 moves this into a ROS 2 node): front pair at A, index, rear pair at B."""
@@ -1756,8 +1840,33 @@ def main():
             u.station = rear[u.side]
             u.result, u.fail_reason = "incomplete", None
             u.load(u.guarded(u.run_cycle()))
+        for side, f in FC.items():             # B: front nuts in parallel with the rear mounting
+            f.request_fasten("F"+side)
         while any(u.busy() for u in units):
             yield
+        if not FC:
+            return
+        wheels = {k: v for u in units for k, v in u.results.items()}
+        if not all(wheels.get(w) == "mounted" for w in ("RL", "RR")) and not args.index_anyway:
+            env.log_event(dict(t=round(env.t, 3), side="Cell", event="index_held",
+                               reason="rear wheel not mounted", wheels=wheels))
+            return
+        yield from fasten_wait("front_fastened")
+        transport_holds(True)
+        env.log_event(dict(t=round(env.t, 3), side="Cell", event="index_c_start", dx_m=process.WHEELBASE))
+        yield from env.car_move(process.WHEELBASE)
+        env.log_event(dict(t=round(env.t, 3), side="Cell", event="index_c_done", car_dx_m=round(env.car_dx, 4)))
+        # reload at C, after the move (AGENTS.md: "2.720 m 추가 전진 → 재장전·후륜 체결"). Reloading spawns the nut
+        # batch (new rigid bodies + joints); with Fabric on, that USD change while the car moved made PhysX re-read a
+        # stale car pose and the car jumped 142 mm back on the lift pads (fx_fasten1, 2026-11-29).
+        for f in FC.values():
+            f.request_reload()
+        yield from fasten_wait("reloaded")
+        transport_holds(False)
+        for side, f in FC.items():
+            f.request_fasten("R"+side)
+        yield from fasten_wait("rear_fastened")
+        env.log_event(dict(t=round(env.t, 3), side="Cell", event="process_done"))
 
     seq = sequence()
     seq_done = [False]
@@ -1770,12 +1879,16 @@ def main():
                 seq_done[0] = True
     try:
         while env.t < t_max and not seq_done[0]:
-            env.tick([seq_tick]+[u.tick for u in units])
+            env.tick([seq_tick]+[u.tick for u in units]+([fasten_tick] if FC else []))
+    except MC_StopProcess as exc:
+        print("ERROR process", exc, flush=True)
+        env.log_event(dict(t=round(env.t, 3), side="Cell", event="process_stopped", message=str(exc)))
     except Exception as exc:
         print("ERROR", exc, flush=True)
         import traceback
         traceback.print_exc()
-    env.finish(dict(wheels={k: v for u in units for k, v in u.results.items()}))
+    env.finish(dict(wheels={k: v for u in units for k, v in u.results.items()},
+                    fasten={f.task.corner: f.result() for f in FC.values()} if FC else None))
     if args.gui:
         while app.is_running():
             app.update()
