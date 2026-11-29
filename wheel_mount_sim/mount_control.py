@@ -70,6 +70,8 @@ LASER_SIGMA_MM = float(os.environ.get("MOUNT_LASER_SIGMA_MM", ".005"))
 LASER_SIGMA_DEG = float(os.environ.get("MOUNT_LASER_SIGMA_DEG", ".005"))
 CAR_ALIGN_TOL_MM = float(os.environ.get("MOUNT_CAR_ALIGN_TOL_MM", ".005"))  # AMR fine positioning after a move
 CAR_ALIGN_S = .5                       # s per correction move
+LASER_MAX_PASSES = int(os.environ.get("MOUNT_LASER_MAX_PASSES", "5"))       # 레이저 정렬 최대 횟수
+LASER_STABLE_MM = float(os.environ.get("MOUNT_LASER_STABLE_MM", ".02"))      # 이 이하로 변하면 휠이 멈춘 것으로 봄
 RETRY_BACK = .016                      # m of flange travel backed off on a jam (no vision: fixed amount)
 K_DIR = Path.home()/"isaacsim/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n"
 
@@ -1383,8 +1385,14 @@ class MountSide:
         FAST = self.prof.fast
         gap = self.gap_pre if gap is None else gap
         Rh, oh = self.hub_pose()
-        for it in range(passes):
+        prev = None
+        # 기본 2회. 레이저가 잰 그리퍼 안 휠 위치가 직전과 LASER_STABLE_MM 넘게 다르면(휠이 아직 미끄러지는 중)
+        # LASER_MAX_PASSES까지 더 한다. 판단은 센서 값만 쓴다(2026-11-29 레일 셀: 이동 뒤 집게 안에서 2 mm 밀린 휠).
+        for it in range(max(passes, LASER_MAX_PASSES)):
             R_GW, p_GW = self.laser_measure()
+            if it >= passes and prev is not None and np.linalg.norm(p_GW-prev) <= LASER_STABLE_MM/1000.:
+                break
+            prev = np.array(p_GW, float).copy()
             RG, oG = self.grip_frame()
             Rw = RG@R_GW
             x = Rh.T@Rw[:, 0]

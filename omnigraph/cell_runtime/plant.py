@@ -346,7 +346,10 @@ class CellPlant:
         start = np.array(view.get_transforms(), float)
         idx = np.arange(len(start), dtype=np.int32)
         d = abs(x1 - x0)
-        T = max(float(self.rail_cfg.get("accel_s", 1.)), 1.875 * d / float(self.rail_cfg["speed"]))
+        # 타이어를 든 채 움직일 때는 느리게: 1.0 m/s에서 휠이 집게 안에서 이동 방향으로 2 mm 밀려 정렬이 안 됐다
+        carrying = self.mount_last[side] == "pick"
+        speed = float(self.rail_cfg.get("carry_speed", .5) if carrying else self.rail_cfg["speed"])
+        T = max(float(self.rail_cfg.get("accel_s", 1.)), 1.875 * d / speed)
         n = max(1, int(T / self.env.DT))
         for i in range(1, n + 1):
             s = i / n

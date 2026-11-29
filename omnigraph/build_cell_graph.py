@@ -284,7 +284,9 @@ def rail_config():
     return {"carriages": CARRIAGES, "p0_x": CARRIAGE_P0_X,
             "positions": {"P0": 0., "P+": ROUTE_WHEELBASE, "P-": -ROUTE_WHEELBASE},
             # 최고 속도(m/s). 2.72 m에 약 5 s(1.0) — 타이어를 든 이동도 최대 가속 약 0.6 m/s²
-            "speed": float(os.environ.get("CN7_RAIL_SPEED", "1.0")), "accel_s": 1.0}
+            "speed": float(os.environ.get("CN7_RAIL_SPEED", "1.0")), "accel_s": 1.0,
+            # 타이어를 든 채 이동할 때 최고 속도(m/s): 빠르면 휠이 집게 안에서 밀린다
+            "carry_speed": float(os.environ.get("CN7_RAIL_CARRY_SPEED", "0.5"))}
 
 
 def author_rail(stage):
