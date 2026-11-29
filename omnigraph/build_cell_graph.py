@@ -1,0 +1,372 @@
+"""셀 공정용 OmniGraph를 만든다 — 얇은 그래프 + 저장소 패키지 omnigraph/cell_runtime.
+
+Isaac PC의 저장소 복제본에서 한 번 실행한다 (local PC에서는 amr_part/tools/isaac_run.py로 전송).
+    python3 amr_part/tools/isaac_run.py omnigraph/build_cell_graph.py
+
+만드는 파일 (scene/ 아래, wheel_cell.usda는 그대로):
+    cell_overlay.usda   덧씌움 레이어: AMR·행거·Fitted 휠/너트·그래프 /World/CellGraph
+    cell_scene.usda     여는 파일: subLayers = [cell_overlay.usda, wheel_cell.usda]
+    cell_runtime.json   Runtime 설정: 경로(ROUTE)·로봇 칸·발행 노드 목록
+
+그래프 /World/CellGraph (Play하면 물리 스텝마다 돈다):
+    Tick(OnPhysicsStep, 없으면 OnPlaybackTick) → Clock, 구독 노드들, Runtime
+    구독 노드 X의 execOut → Rx_X (ScriptNode): 받은 메시지를 cell_runtime.receive()로 넘김
+    Runtime (ScriptNode): cell_runtime.tick() — AMR 경로 + 로봇 칸(가짜 로봇)
+        execOut      → Truth, Odom, Tf (매 스텝)
+        tx_<발행 노드>(bool) → Gate_<노드>(Branch) → StationPub, StatePub, DockPosePub, State_<로봇> (바뀔 때만)
+    ScriptNode 본문은 scripts/node.py 하나이고, 로직은 저장소의 cell_runtime 패키지에 있다.
+    코드를 고치면 Isaac PC 복제본에 올린 뒤 이 빌더를 다시 실행한다(VERSION이 바뀌어 모듈을 새로 읽음).
+
+AUTO_RELEASE_S는 셀 노드 없이 경로만 확인하는 임시 값이다. 실제 인터록 검증 시 None으로 바꾼다.
+"""
+import json
+import math
+import os
+import sys
+import time
+
+import carb
+import carb.settings
+import omni.graph.core as og
+import omni.kit.app
+import omni.usd
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
+
+try:
+    HERE = os.path.dirname(os.path.abspath(__file__))
+except NameError:
+    HERE = None
+# isaac_run.py로 코드만 보내면 __file__이 Isaac 확장 파일을 가리킨다.
+# 실제 빌더 위치(omnigraph/cell_runtime이 있는 곳)를 확인해 저장소 경로를 고른다.
+if not HERE or not os.path.isdir(os.path.join(HERE, "cell_runtime")):
+    HERE = os.environ.get("CN7_OMNIGRAPH_DIR") or "/tmp/cn7_build/omnigraph"
+
+REPO = os.path.dirname(HERE)
+SCENE_DIR = os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "scene")
+BASE = "wheel_cell.usda"
+OVERLAY = "cell_overlay.usda"
+WRAPPER = "cell_scene.usda"
+CONFIG = "cell_runtime.json"
+GRAPH = "/World/CellGraph"
+DOMAIN_ID = 102
+END_TIME_S = 1e6
+AUTO_RELEASE_S = 2.0                            # None이면 실제 /wheel_cell/amr_release만 기다림
+EXTENSIONS = ("isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "omni.graph.scriptnode")
+VERSION = str(time.time())                      # 그래프 재생성 시 cell_runtime 모듈 다시 읽기
+PHYSICS_TICK = "isaacsim.core.nodes.OnPhysicsStep"
+PLAYBACK_TICK = "omni.graph.action.OnPlaybackTick"
+SIM_TIME = "isaacsim.core.nodes.IsaacReadSimulationTime"
+# 로봇 칸: 이름 → (cmd 토픽, state 토픽). 계약은 wheel_mount_sim/ros2_config.py, 체결은 같은 형식(제안).
+ROBOTS = {f"{kind}_{side}": (f"{kind}_robot/{side}/cmd", f"{kind}_robot/{side}/state")
+          for kind in ("mount", "fasten") for side in ("left", "right")}
+FAKE_ROBOT_S = {"default": 2.0}                 # 가짜 로봇 단계별 시간(s)
+AMR = "/World/RosAmr"
+AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
+CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
+CORNERS = ("FL", "FR", "RL", "RR")
+
+# generic ROS2 노드의 QoS 문자열 (latched publisher/subscriber와 맞춤)
+LATCHED_QOS = '{"history":"keepLast","depth":10,"reliability":"reliable","durability":"transientLocal","deadline":0.0,"lifespan":0.0,"liveliness":"systemDefault","leaseDuration":0.0}'
+
+
+def load_route_config():
+    """wheel_cell/process.py 값을 그래프 ScriptNode에 그대로 주입한다."""
+    sys.path.insert(0, os.path.join(REPO, "wheel_cell"))
+    import process as cell_process
+    from physical_data import AMR_ACCELERATION, AMR_LIFT_SPEED, AMR_SPEED_X, AMR_SPEED_Y
+
+    offset = -cell_process.AMR_LIFT_ENTRY       # URDF lift_joint = 행거 높이 - entry
+    route = {
+        "gate_x": cell_process.AMR_GATE_X,
+        "bay_y": cell_process.AMR_BAY_Y,
+        "slot_x": list(cell_process.BUFFER_SLOT_X),
+        "stops": {"A": cell_process.DOCK_X, "B": cell_process.INDEX_X, "C": cell_process.FINAL_X},
+        "exit_x": cell_process.EXIT_X,
+        "return_x": cell_process.RETURN_X,
+        "lift": {"entry": 0., "carry": cell_process.AMR_LIFT_CARRY + offset,
+                 "work": offset, "stand": cell_process.BUFFER_CAR_Z + offset},
+        "yaw": {"in": -math.pi / 2, "out": math.pi / 2},
+        "speed": {"x": AMR_SPEED_X, "y": AMR_SPEED_Y, "yaw": .20,
+                  "lift": AMR_LIFT_SPEED, "accel": AMR_ACCELERATION},
+        "tol": {"pos": .005, "yaw": math.radians(.2)},
+        "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
+        "auto_release_s": AUTO_RELEASE_S,
+    }
+    route["start"] = (route["gate_x"], route["bay_y"], route["yaw"]["in"])
+    return route
+
+
+ROUTE = load_route_config()
+
+
+def node_script(role):
+    """ScriptNode 본문(scripts/node.py)에 저장소 경로·VERSION·설정 경로·역할을 채운다."""
+    with open(os.path.join(HERE, "scripts", "node.py"), encoding="utf-8") as handle:
+        text = handle.read()
+    for key, value in (("@OMNIGRAPH_DIR@", HERE), ("@VERSION@", VERSION),
+                       ("@CONFIG@", os.path.join(SCENE_DIR, CONFIG)), ("@ROLE@", role)):
+        text = text.replace(key, value)
+    return text
+
+
+def write_config(tx_nodes):
+    config = {
+        "version": VERSION,
+        "route": ROUTE,
+        "robots": {name: {"cmd_node": "Cmd_" + name, "state_node": "State_" + name,
+                          "cmd_topic": cmd, "state_topic": state, "durations": FAKE_ROBOT_S}
+                   for name, (cmd, state) in ROBOTS.items()},
+        "tx_nodes": list(tx_nodes),
+    }
+    path = os.path.join(SCENE_DIR, CONFIG)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(config, handle, ensure_ascii=False, indent=1)
+    return path
+
+
+def ensure_physics_scene(stage):
+    """물리 스텝 틱은 PhysicsScene이 있어야 돈다. 장면에 없으면 덧씌움 레이어에 만든다."""
+    for prim in stage.Traverse():
+        if prim.GetTypeName() == "PhysicsScene":
+            return str(prim.GetPath())
+    UsdPhysics.Scene.Define(stage, "/World/PhysicsScene")
+    return "/World/PhysicsScene (새로 만듦)"
+
+
+def fresh_layer(path):
+    layer = Sdf.Layer.FindOrOpen(path) if os.path.exists(path) else None
+    if layer:
+        layer.Clear()
+        return layer
+    return Sdf.Layer.CreateNew(path)
+
+
+def make_layers():
+    base = os.path.join(SCENE_DIR, BASE)
+    if not os.path.exists(base):
+        raise RuntimeError("main 장면이 없음: " + base)
+    meta = Sdf.Layer.FindOrOpen(base)
+    overlay, wrapper = (fresh_layer(os.path.join(SCENE_DIR, name)) for name in (OVERLAY, WRAPPER))
+    fps = meta.timeCodesPerSecond or 24.
+    wrapper.subLayerPaths = ["./" + OVERLAY, "./" + BASE]
+    wrapper.defaultPrim = "World"
+    wrapper.timeCodesPerSecond = wrapper.framesPerSecond = fps
+    wrapper.startTimeCode, wrapper.endTimeCode = 0., END_TIME_S * fps
+    root = wrapper.pseudoRoot
+    root.SetInfo("upAxis", "Z")
+    root.SetInfo("metersPerUnit", 1.)
+    wrapper.Save()
+    overlay.Save()
+    return wrapper, overlay
+
+
+def box(stage, path, center, size, color):
+    cube = UsdGeom.Cube.Define(stage, path)
+    cube.CreateSizeAttr(1.0)
+    xform = UsdGeom.Xformable(cube)
+    xform.AddTranslateOp().Set(Gf.Vec3d(*center))
+    xform.AddScaleOp().Set(Gf.Vec3f(*size))
+    cube.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+
+
+def author(stage):
+    """AMR·행거와 버퍼 칸 차의 Fitted 사본을 덧씌움 레이어에 만든다."""
+    missing = [p for p in ("/World/Factory/LeftVehicleBuffer", *CARS) if not stage.GetPrimAtPath(p)]
+    if missing:
+        raise RuntimeError("장면에 없는 prim: " + ", ".join(missing))
+    cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+    bay_y = round(cache.GetLocalToWorldTransform(stage.GetPrimAtPath(CARS[0])).ExtractTranslation()[1], 4)
+    ROUTE["bay_y"] = bay_y
+    ROUTE["start"] = (ROUTE["gate_x"], bay_y, ROUTE["yaw"]["in"])
+
+    orders = stage.GetPrimAtPath("/World/Orders")
+    if orders:
+        UsdGeom.Imageable(orders).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+
+    amr = UsdGeom.Xform.Define(stage, AMR)
+    amr.AddTranslateOp().Set(Gf.Vec3d(*ROUTE["start"][:2], 0.))
+    amr.AddRotateZOp().Set(math.degrees(ROUTE["start"][2]))
+    body = UsdGeom.Xform.Define(stage, AMR + "/Body").GetPrim()
+    if stage.GetPrimAtPath(AMR_SOURCE):
+        body.GetReferences().AddInternalReference(AMR_SOURCE)
+        body.SetInstanceable(True)
+    else:
+        box(stage, AMR + "/Body/Box", (0, 0, .18), (2.0, .8, .36), (.03, .43, .76))
+    hanger = UsdGeom.Xform.Define(stage, AMR + "/Hanger")
+    hanger.AddTranslateOp().Set(Gf.Vec3d(0., 0., -0.16))
+    for side in (-1, 1):
+        box(stage, AMR + f"/Hanger/SaddleRail_{side + 1}", (0, side * .29, .44),
+            (3.60, .13, .14), (.6, .6, .62))
+    for i, x in enumerate((-1.65, 1.65)):
+        box(stage, AMR + f"/Hanger/Support_{i}", (x, 0, .51), (.25, .41, .62), (.6, .6, .62))
+        box(stage, AMR + f"/Hanger/Crossmember_{i}", (x, 0, .83), (.31, .88, .072), (.85, .55, .1))
+
+    end = UsdGeom.XformCache(Usd.TimeCode(stage.GetEndTimeCode()))
+    fitted = 0
+    for index, path in enumerate(CARS, 1):
+        car = stage.GetPrimAtPath(path)
+        UsdGeom.Imageable(car).CreateVisibilityAttr().Set(UsdGeom.Tokens.inherited)
+        ops = [op.GetOpName() for op in UsdGeom.Xformable(car).GetOrderedXformOps()]
+        if ops != ["xformOp:translate", "xformOp:rotateZ"]:
+            raise RuntimeError(f"{path} xformOp 순서가 다름: {ops}")
+        vehicle = f"/World/Orders/CN7_{index:03}/Vehicle"
+        if not stage.GetPrimAtPath(vehicle):
+            continue
+        base = end.GetLocalToWorldTransform(stage.GetPrimAtPath(vehicle)).GetInverse()
+        UsdGeom.Xform.Define(stage, path + "/Fitted")
+        for corner in CORNERS:
+            sources = [(f"Wheel_{corner}", f"{vehicle}/Wheel_{corner}")]
+            sources += [(f"Nut_{corner}_{k}", f"{vehicle}/{corner}/Nut_{k}") for k in range(5)]
+            for name, source in sources:
+                src = stage.GetPrimAtPath(source)
+                if not src:
+                    continue
+                prim = stage.DefinePrim(f"{path}/Fitted/{name}", "Xform")
+                prim.GetReferences().AddInternalReference(source)
+                UsdGeom.Xformable(prim).MakeMatrixXform().Set(end.GetLocalToWorldTransform(src) * base)
+                UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+                fitted += 1
+    return bay_y, fitted
+
+
+def tick_ports(physics):
+    """틱 노드의 exec 출력·dt 출력 이름과 시간 출력 경로를 실제 노드에서 읽는다."""
+    node = og.get_node_by_path(GRAPH + "/Tick")
+    outputs = [a for a in node.get_attributes() if a.get_name().startswith("outputs:")]
+    exec_out = next(a.get_name() for a in outputs
+                    if a.get_resolved_type().role == og.AttributeRole.EXECUTION)
+    names = [a.get_name() for a in outputs]
+    delta = next(n for n in names if n in ("outputs:deltaSimulationTime", "outputs:deltaSeconds"))
+    # 앞 단계 edit에서 만든 노드라 다음 edit에서는 전체 경로로 연결해야 한다
+    time_out = GRAPH + ("/SimTime.outputs:simulationTime" if physics else "/Tick.outputs:time")
+    return GRAPH + "/Tick." + exec_out, GRAPH + "/Tick." + delta, time_out
+
+
+def graph():
+    keys = og.Controller.Keys
+    node_type = og.get_node_type(PHYSICS_TICK)
+    physics = bool(node_type) and node_type.is_valid()
+    if not physics:
+        carb.log_warn("[CellGraph] %s 없음 → %s로 대체(렌더 프레임 틱)" % (PHYSICS_TICK, PLAYBACK_TICK))
+    spec = {"graph_path": GRAPH, "evaluator_name": "execution"}
+    if physics:                                  # OnPhysicsStep은 물리 스텝이 그래프를 직접 평가해야 돈다
+        spec["pipeline_stage"] = og.GraphPipelineStage.GRAPH_PIPELINE_STAGE_ONDEMAND
+    og.Controller.edit(
+        spec,
+        {keys.CREATE_NODES: [("Tick", PHYSICS_TICK if physics else PLAYBACK_TICK),
+                             *([("SimTime", SIM_TIME)] if physics else [])]},
+    )
+    tick, delta, time_out = tick_ports(physics)
+
+    # 구독: (노드, 토픽, 메시지). CmdVel은 Twist 전용 노드.
+    string_subs = [("LiftCmd", "amr/lift_cmd", "Float64"),
+                   ("WorkStation", "amr/work_station", "String"),
+                   ("CellEvents", "wheel_cell/events", "String"),
+                   ("Release", "wheel_cell/amr_release", "String"),
+                   *[("Cmd_" + name, cmd, "String") for name, (cmd, _) in ROBOTS.items()]]
+    subscribers = ["CmdVel", *[name for name, _, _ in string_subs]]
+    # 바뀔 때만 발행하는 String 노드
+    string_pubs = [("StationPub", "amr/work_station"), ("StatePub", "amr/state"),
+                   *[("State_" + name, state) for name, (_, state) in ROBOTS.items()]]
+    tx_nodes = [*[name for name, _ in string_pubs], "DockPosePub"]
+    pose_pubs = ("Truth", "Odom", "Tf")
+    ros_nodes = ("Clock", *subscribers, *pose_pubs, *tx_nodes)
+    latched = {"Release", "StationPub", "StatePub", "DockPosePub"}
+
+    def message(name, package, folder, msg, topic):
+        return [(f"{name}.inputs:messagePackage", package), (f"{name}.inputs:messageSubfolder", folder),
+                (f"{name}.inputs:messageName", msg), (f"{name}.inputs:topicName", topic)]
+
+    values = [
+        ("Runtime.inputs:script", node_script("tick")),
+        *[(f"Rx_{name}.inputs:script", node_script(name)) for name in subscribers],
+        ("Context.inputs:useDomainIDEnvVar", False),
+        ("Context.inputs:domain_id", DOMAIN_ID),
+        ("Clock.inputs:topicName", "clock"),
+        ("CmdVel.inputs:topicName", "cmd_vel"),
+        *[v for name, topic, msg in string_subs for v in message(name, "std_msgs", "msg", msg, topic)],
+        *[v for name, topic in string_pubs for v in message(name, "std_msgs", "msg", "String", topic)],
+        *message("DockPosePub", "geometry_msgs", "msg", "PoseStamped", "amr/dock_pose"),
+        *[(f"{name}.inputs:qosProfile", LATCHED_QOS) for name in sorted(latched)],
+        ("Truth.inputs:topicName", "ground_truth"),
+        ("Truth.inputs:odomFrameId", "map"),
+        ("Truth.inputs:chassisFrameId", "base_link"),
+        ("Truth.inputs:publishRawVelocities", True),
+        ("Odom.inputs:topicName", "odom"),
+        ("Odom.inputs:odomFrameId", "odom"),
+        ("Odom.inputs:chassisFrameId", "base_link"),
+        ("Odom.inputs:publishRawVelocities", True),
+        ("Tf.inputs:topicName", "tf"),
+        ("Tf.inputs:parentFrameId", "odom"),
+        ("Tf.inputs:childFrameId", "base_link"),
+    ]
+    og.Controller.edit(
+        GRAPH,
+        {
+            keys.CREATE_NODES: [
+                ("Context", "isaacsim.ros2.bridge.ROS2Context"),
+                ("Clock", "isaacsim.ros2.bridge.ROS2PublishClock"),
+                ("CmdVel", "isaacsim.ros2.bridge.ROS2SubscribeTwist"),
+                *[(name, "isaacsim.ros2.bridge.ROS2Subscriber") for name, _, _ in string_subs],
+                *[("Rx_" + name, "omni.graph.scriptnode.ScriptNode") for name in subscribers],
+                ("Runtime", "omni.graph.scriptnode.ScriptNode"),
+                ("Truth", "isaacsim.ros2.bridge.ROS2PublishOdometry"),
+                ("Odom", "isaacsim.ros2.bridge.ROS2PublishOdometry"),
+                ("Tf", "isaacsim.ros2.bridge.ROS2PublishRawTransformTree"),
+                *[(name, "isaacsim.ros2.bridge.ROS2Publisher") for name in tx_nodes],
+                *[("Gate_" + name, "omni.graph.action.Branch") for name in tx_nodes],
+            ],
+            keys.CREATE_ATTRIBUTES: [
+                ("Runtime.inputs:deltaSeconds", "double"),
+                *[(f"Runtime.outputs:tx_{name}", "bool") for name in tx_nodes],
+            ],
+            keys.SET_VALUES: values,
+            keys.CONNECT: [
+                *[(tick, n + ".inputs:execIn") for n in ("Clock", *subscribers, "Runtime")],
+                *[(n + ".outputs:execOut", f"Rx_{n}.inputs:execIn") for n in subscribers],
+                (delta, "Runtime.inputs:deltaSeconds"),
+                *[("Runtime.outputs:execOut", n + ".inputs:execIn") for n in pose_pubs],
+                # ScriptNode는 한 번에 실행 출력 1개만 켤 수 있다 → bool 출력 + Branch로 발행 여부 결정
+                *[("Runtime.outputs:execOut", f"Gate_{n}.inputs:execIn") for n in tx_nodes],
+                *[(f"Runtime.outputs:tx_{n}", f"Gate_{n}.inputs:condition") for n in tx_nodes],
+                *[(f"Gate_{n}.outputs:execTrue", n + ".inputs:execIn") for n in tx_nodes],
+                *[("Context.outputs:context", n + ".inputs:context") for n in ros_nodes],
+                *[(time_out, n + ".inputs:timeStamp") for n in ("Clock", "Truth", "Odom", "Tf")],
+            ],
+        },
+    )
+    return physics, tx_nodes
+
+
+def main():
+    # Isaac을 ROS 환경 없이 띄웠어도 브리지 내장 라이브러리를 올려 켠다 (ros_env.py)
+    sys.path.insert(0, HERE)
+    sys.modules.pop("ros_env", None)
+    sys.dont_write_bytecode = True               # Isaac 파이썬이 예전 pyc를 그대로 읽는 문제 방지
+    import ros_env
+    print("ros2 bridge", ros_env.ensure_bridge())
+    ext = omni.kit.app.get_app().get_extension_manager()
+    for name in EXTENSIONS:
+        ext.set_extension_enabled_immediate(name, True)
+    carb.settings.get_settings().set("/app/omni.graph.scriptnode/opt_in", True)
+
+    ctx = omni.usd.get_context()
+    opened = ctx.get_stage()
+    if opened and opened.GetRootLayer().identifier.endswith(WRAPPER):
+        ctx.new_stage()                          # 열린 채로 레이어를 다시 만들지 않게
+    wrapper, overlay = make_layers()
+    ctx.open_stage(wrapper.identifier)
+    stage = ctx.get_stage()
+    with Usd.EditContext(stage, overlay):
+        bay_y, fitted = author(stage)
+        scene = ensure_physics_scene(stage)
+        physics, tx_nodes = graph()
+    config = write_config(tx_nodes)              # author()가 ROUTE의 bay_y·start를 채운 뒤
+    overlay.Save()
+    print("saved", wrapper.identifier, overlay.identifier, config)
+    print("graph", GRAPH, "domain", DOMAIN_ID, "bay_y", bay_y, "fitted parts", fitted)
+    print("tick", PHYSICS_TICK if physics else PLAYBACK_TICK, "physics scene", scene)
+    print("robots", ", ".join(ROBOTS), "version", VERSION, "auto release", AUTO_RELEASE_S)
+
+
+main()

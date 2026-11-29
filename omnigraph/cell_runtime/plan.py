@@ -1,0 +1,52 @@
+"""AMR 경로 단계와 각도 도우미 — Isaac 없이 import 가능한 순수 코드."""
+import math
+
+
+def wrap(a):
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+def clamp(value, limit):
+    return max(-limit, min(limit, value))
+
+
+def make_plan(r):
+    """mission.py의 bring+discharge 계획을 그래프용 단순 단계로 옮긴 것."""
+    gate = (r["gate_x"], r["bay_y"], 0.)
+    aisle = (r["gate_x"], r["bay_y"], r["yaw"]["in"])
+    aisle_fwd = (r["gate_x"], r["bay_y"], 0.)
+    slot = (r["slot_x"][0], r["bay_y"], r["yaw"]["in"])
+    stops = {key: (x, 0., 0.) for key, x in r["stops"].items()}
+    out_aisle = (r["return_x"], -r["bay_y"], 0.)
+    out_turn = (r["return_x"], -r["bay_y"], r["yaw"]["out"])
+    out_slot = (r["slot_x"][0], -r["bay_y"], r["yaw"]["out"])
+
+    def step(name, target, lift, **extra):
+        return {"name": name, "target": target, "lift": lift, **extra}
+
+    return [
+        step("입고 칸 진입", slot, "entry"),
+        step("차 집기", slot, "stand", report="picked"),
+        step("이송 높이", slot, "carry"),
+        step("입고 통로 복귀", aisle, "carry"),
+        step("입고 통로 회전", aisle_fwd, "carry"),
+        step("게이트", gate, "work"),
+        step("A 정차", stops["A"], "work", report="docked"),
+        step("A 작업 대기", stops["A"], "work", wait="A"),
+        step("B 정차", stops["B"], "work", report="docked_b"),
+        step("B 작업 대기", stops["B"], "work", wait="B"),
+        step("C 정차", stops["C"], "work", report="docked_c"),
+        step("C 작업 대기", stops["C"], "work", wait="C"),
+        step("언도크", stops["C"], "carry", report="undocked"),
+        step("전방 출차", (r["exit_x"], 0., 0.), "carry"),
+        step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),
+        step("출고 통로", out_aisle, "carry"),
+        step("출고 통로 회전", out_turn, "carry"),
+        step("출고 칸 진입", out_slot, "carry"),
+        step("차 내려놓기", out_slot, "stand", report="placed"),
+        step("행거 내림", out_slot, "entry"),
+        step("빈 차 통로 복귀", out_turn, "entry"),
+        step("서쪽 통로", (r["gate_x"], -r["bay_y"], r["yaw"]["out"]), "entry"),
+        step("서쪽 통로 회전", (r["gate_x"], -r["bay_y"], r["yaw"]["in"]), "entry"),
+        step("시작 자리", aisle, "entry"),
+    ]
