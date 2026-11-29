@@ -333,9 +333,13 @@ class CellEnv:
         """--fasten: the wheel_fasten_sim fastening robots and nut magazines (same cell export, B stop layout)
         referenced at the same /World paths FastenTask expects; the scene's keyframe copies are hidden
         (as cell_mount_run.py --process)."""
-        fasten_usd = HERE.parent/"wheel_fasten_sim"/"wheel_fasten.usda"
+        fasten_usd = HERE.parent/"wheel_fasten_sim"/"wheel_fasten_compact.usda"   # 소형 5축 헤드(TCP 144 mm)
         if str(fasten_usd.parent) not in sys.path:
             sys.path.insert(0, str(fasten_usd.parent))
+        nut = Sdf.Layer.FindOrOpen(str(fasten_usd)).customLayerData.get("fastenNutAsset")
+        root = self.stage.GetRootLayer()
+        if nut:                                    # fastening.py reads the reload nut asset from the root layer
+            root.customLayerData = dict(root.customLayerData, fastenNutAsset=nut)
         for label in ("Left", "Right"):
             for name in (f"{label}FastenRobot", f"{label}NutMagazine"):
                 self.stage.DefinePrim(f"/World/{name}").GetReferences().AddReference(str(fasten_usd), f"/World/{name}")

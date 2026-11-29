@@ -32,7 +32,7 @@ scene/cell_scene.usda    생성됨: 열어서 Play할 파일
 scene/cell_runtime.json  생성됨: 경로·로봇 칸·발행 노드 목록
 ```
 
-`cell_scene.usda`의 subLayers는 `[cell_overlay.usda, wheel_cell.usda]`다. 덧씌움 레이어에 체결 로봇 2대·매거진(`wheel_fasten.usda` 참조)과 물리 장면 `/World/Live/Physics`(240 Hz, `physics.Cell`과 같은 값)를 둔다. 장착 셀·차·AMR 물리 설비는 장면에 저장하지 않고, Play 뒤 런타임이 물리 스텝 밖에서 session 아래 live 레이어에 만든다(`plant.py`). 실행 중 추가라 `VehicleLift` 관절 생성 오류가 한 번 나오지만, 고정 셀에서는 덱·리프트가 함께 키네마틱으로 움직여 영향이 없다.
+`cell_scene.usda`의 subLayers는 `[cell_overlay.usda, wheel_cell.usda]`다. 덧씌움 레이어에 체결 로봇 2대·매거진(`wheel_fasten_compact.usda` 소형 5축 헤드, TCP 144 mm 참조. 재장전 너트는 `cell_scene.usda`의 `fastenNutAsset`)과 물리 장면 `/World/Live/Physics`(240 Hz, `physics.Cell`과 같은 값)를 둔다. 장착 셀·차·AMR 물리 설비는 장면에 저장하지 않고, Play 뒤 런타임이 물리 스텝 밖에서 session 아래 live 레이어에 만든다(`plant.py`). 실행 중 추가라 `VehicleLift` 관절 생성 오류가 한 번 나오지만, 고정 셀에서는 덱·리프트가 함께 키네마틱으로 움직여 영향이 없다.
 
 그래프 `/World/CellGraph`:
 

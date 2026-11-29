@@ -5,7 +5,7 @@ Isaac PC의 저장소 복제본에서 한 번 실행한다 (local PC에서는 am
 
 만드는 파일 (scene/ 아래, wheel_cell.usda는 그대로):
     cell_overlay.usda   덧씌움 레이어: AMR·행거·Fitted 휠/너트·그래프 /World/CellGraph,
-                        체결 로봇 2대·너트 매거진(wheel_fasten_sim/wheel_fasten.usda 참조), 물리 장면 /World/Live/Physics
+                        체결 로봇 2대·너트 매거진(wheel_fasten_sim/wheel_fasten_compact.usda 소형 헤드 참조), 물리 장면 /World/Live/Physics
     cell_scene.usda     여는 파일: subLayers = [cell_overlay.usda, wheel_cell.usda]
     장착 셀·차·AMR 물리 설비(physics.Cell)는 장면에 저장하지 않는다. Play 뒤 런타임이 만든다(cell_runtime/plant.py).
     cell_runtime.json   Runtime 설정: 경로(ROUTE)·로봇 칸·발행 노드 목록
@@ -78,7 +78,8 @@ FAKE_ROBOT_S = {"default": float(os.environ.get("CN7_FAKE_ROBOT_S", "2.0"))}   #
 # 실제 로봇 칸(MountSide·FastenController). CN7_FAKE_ROBOTS=1이면 모두 가짜 로봇(경로·토픽만 시험)
 REAL_ROBOTS = () if os.environ.get("CN7_FAKE_ROBOTS") == "1" else tuple(ROBOTS)
 PLANT_SEED = int(os.environ.get("CN7_SEED", "1"))
-FASTEN_SCENE = os.path.join(REPO, "wheel_fasten_sim", "wheel_fasten.usda")
+# 체결 장면: 소형 5축 헤드(TCP 144 mm, jsy0605 2026-11-29 기본값). wheel_fasten.usda 위의 덧씌우기 레이어다.
+FASTEN_SCENE = os.path.join(REPO, "wheel_fasten_sim", "wheel_fasten_compact.usda")
 FASTEN_PARTS = [f"/World/{side}{kind}" for side in ("Left", "Right") for kind in ("FastenRobot", "NutMagazine")]
 # 공장 장면의 보이기용 체결 로봇·매거진 (참조한 물리 로봇으로 대신함)
 FACTORY_FASTEN = [f"/World/Factory/{side}{kind}" for side in ("Left", "Right")
@@ -192,6 +193,10 @@ def make_layers():
     fps = meta.timeCodesPerSecond or 24.
     wrapper.subLayerPaths = ["./" + OVERLAY, "./" + BASE]
     wrapper.defaultPrim = "World"
+    # fastening.py는 최상위 레이어의 fastenNutAsset으로 재장전 너트를 고른다(소형 헤드는 CompactFastenNut)
+    nut = Sdf.Layer.FindOrOpen(FASTEN_SCENE).customLayerData.get("fastenNutAsset")
+    if nut:
+        wrapper.customLayerData = dict(wrapper.customLayerData, fastenNutAsset=nut)
     wrapper.timeCodesPerSecond = wrapper.framesPerSecond = fps
     wrapper.startTimeCode, wrapper.endTimeCode = 0., END_TIME_S * fps
     root = wrapper.pseudoRoot
