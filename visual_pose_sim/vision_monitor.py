@@ -3,6 +3,7 @@
 import argparse
 from collections import OrderedDict
 from time import monotonic
+import zlib
 
 import cv2
 import message_filters
@@ -14,7 +15,7 @@ from rclpy.duration import Duration
 from rclpy.parameter import Parameter
 from rclpy.time import Time
 from scipy.spatial.transform import Rotation
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 from tf2_ros import Buffer, TransformException, TransformListener
 
 import config as cfg
@@ -38,6 +39,21 @@ def decode(image, dtype, channels):
     shape = (image.height, image.width, channels)
     return np.ndarray(shape, np.dtype(dtype).newbyteorder(endian), buffer=image.data,
                       strides=(image.step, itemsize * channels, itemsize))
+
+
+def decode_depth(image, shape):
+    if isinstance(image, Image):
+        if image.encoding != "32FC1":
+            raise ValueError("Expected 32FC1 Depth")
+        return decode(image, "f4", 1)[..., 0]
+    if image.format != cfg.DEPTH_FORMAT:
+        raise ValueError("Unsupported compressed Depth format")
+    size = shape[0] * shape[1] * 4
+    decoder = zlib.decompressobj()
+    data = decoder.decompress(image.data, size + 1)
+    if len(data) != size or not decoder.eof or decoder.unused_data:
+        raise ValueError("Compressed Depth does not match the RGB grid")
+    return np.frombuffer(data, "<f4").reshape(shape)
 
 
 def label(panel, value, point, color=WHITE, size=.48):
@@ -108,7 +124,7 @@ def dashboard(record, mode, stale, stats, display_size):
         canvas[header:header+height, x:x+width] = cv2.resize(image, (width, height))
     y = header + height + 23
     world, comparison = record["world"], record["comparison"]
-    state_text = "Stopped or no fresh RGB-D frames" if stale else record["reason"]
+    state_text = "Showing last RGB-D frame" if stale else record["reason"]
     label(canvas, f"World pose  |  {state_text or 'Capture-time TF OK'}", (margin, y))
     pos = world.position_xyz if world.valid and not stale else None
     truth = comparison.get("center") if not stale else None
@@ -146,7 +162,7 @@ def dashboard(record, mode, stale, stats, display_size):
 
 
 class Monitor:
-    def __init__(self, node, mode):
+    def __init__(self, node, mode, raw_depth=False):
         self.mode = mode
         self.tf = Buffer()
         self.listener = TransformListener(self.tf, node, spin_thread=False)
@@ -159,7 +175,12 @@ class Monitor:
         self.previous = self.count.copy()
         self.stats = dict(rgb=0., depth=0., vision=0., sync=0., dropped=0, tf_fail=0, tf_ms=0.)
         qos = cfg.image_qos()
-        self.subs = [message_filters.Subscriber(node, Image, topic, qos_profile=qos) for topic in (cfg.RGB, cfg.DEPTH)]
+        depth_type, depth_topic = ((Image, cfg.DEPTH) if raw_depth
+                                   else (CompressedImage, cfg.COMPRESSED_DEPTH))
+        self.subs = [
+            message_filters.Subscriber(node, Image, cfg.RGB, qos_profile=qos),
+            message_filters.Subscriber(node, depth_type, depth_topic, qos_profile=qos),
+        ]
         for name, sub in zip(("rgb", "depth"), self.subs):
             sub.registerCallback(self.count_image, name)
         self.sync = message_filters.TimeSynchronizer(self.subs, queue_size=3)
@@ -174,7 +195,9 @@ class Monitor:
         self.count[name] += 1
 
     def on_clock_reset(self, _jump):
-        self.latest = self.record = None
+        self.latest = None
+        if self.record is not None:
+            self.record["arrival"] = float("-inf")
         self.last_pair = -1
         self.info.clear()
         self.truth.clear()
@@ -201,7 +224,7 @@ class Monitor:
 
     def update(self, now):
         if self.latest is None:
-            return
+            return False
         stamp, rgb_msg, depth_msg, arrived = self.latest
         age = now - arrived
         calibration = self.info.get(stamp)
@@ -216,7 +239,7 @@ class Monitor:
                 pass
         # Never wait in a callback. Retry this pending frame until the next GUI iteration.
         if age < .18 and (transform is None or calibration is None or ground_truth is None):
-            return
+            return False
         self.latest = None
         self.count["vision"] += 1
         if transform is not None:
@@ -227,14 +250,13 @@ class Monitor:
         comparison, truth_camera = {}, None
 
         try:
-            if rgb_msg.encoding != "rgb8" or depth_msg.encoding != "32FC1":
-                raise ValueError("Expected rgb8 / 32FC1")
+            if rgb_msg.encoding != "rgb8":
+                raise ValueError("Expected rgb8")
             rgb = decode(rgb_msg, "u1", 3)
-            depth = decode(depth_msg, "f4", 1)[..., 0]
-        except ValueError:
+            depth = decode_depth(depth_msg, rgb.shape[:2])
+        except (ValueError, zlib.error):
             self.count["dropped"] += 1
-            self.record = None
-            return
+            return True
 
         k = np.eye(3)
         calibrated = False
@@ -271,6 +293,7 @@ class Monitor:
         self.record = dict(world=world, optical=optical, comparison=comparison, reason=reason,
                            source_size=f"{rgb_msg.width}x{rgb_msg.height}",
                            arrival=arrived, images=annotate(rgb, depth, optical, k, truth_camera))
+        return True
 
     def rates(self, now):
         elapsed = now - self.window_start
@@ -288,6 +311,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=[mode.value for mode in cfg.ObservationMode], default=cfg.ObservationMode.FASTEN.value)
     parser.add_argument("--vision-hz", type=float, default=cfg.DEFAULT_HZ)
+    parser.add_argument("--raw-depth", action="store_true", help="Subscribe to standard uncompressed 32FC1 Depth.")
     args = parser.parse_args()
     if not 0 < args.vision_hz <= 15:
         parser.error("Vision rate must be within (0, 15] Hz.")
@@ -295,7 +319,7 @@ def main():
     rclpy.init()
     node = rclpy.create_node("cn7_vision_monitor", parameter_overrides=[Parameter("use_sim_time", value=True)])
     try:
-        monitor = Monitor(node, mode)
+        monitor = Monitor(node, mode, raw_depth=args.raw_depth)
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(WINDOW, 1080, 705)
         next_display = 0.
@@ -303,14 +327,10 @@ def main():
         while rclpy.ok():
             rclpy.spin_once(node, timeout_sec=0.)
             now = monotonic()
-            if now >= next_vision:
-                monitor.update(now)
-                if monitor.latest is None:
-                    next_vision = now + 1. / args.vision_hz
+            if now >= next_vision and monitor.update(now):
+                next_vision = now + 1. / args.vision_hz
             if now >= next_display:
                 stale = monitor.record is None or now - monitor.record["arrival"] > max(1., 3. / args.vision_hz)
-                if stale:
-                    monitor.record = None
                 cv2.imshow(WINDOW, dashboard(monitor.record, mode, stale, monitor.rates(now), (518, 389)))
                 next_display = now + 1. / args.vision_hz
             if cv2.waitKey(5) & 0xff in (27, ord("q")) or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:

@@ -105,14 +105,28 @@ def sample_cap(ellipse, depth, k, settings):
     return Feature(ellipse, distance * ray, pixels[keep], rmse)
 
 
-def detect(rgb, depth, k, settings):
+def rgb_edges(rgb):
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     gray = cv2.GaussianBlur(gray, (3, 3), 0)
     lo, hi = np.percentile(gray[::4, ::4], (15, 95))
     contrast = max(25., hi - lo)
-    edges = cv2.Canny(gray, .19 * contrast, .45 * contrast)
-    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
-    max_axis = 1.6 * max(k[0, 0], k[1, 1]) * (cfg.FACE_DIAMETER + settings.diameter_tolerance) / settings.minimum_depth
+    return cv2.Canny(gray, .19 * contrast, .45 * contrast)
+
+
+def depth_cap_regions(depth, settings):
+    # A stud tip sits closer than the surface surrounding its opening. Closing
+    # fills those small depressions in the depth image without using the GT projection.
+    valid = np.isfinite(depth) & (depth >= settings.minimum_depth) & (depth <= settings.maximum_depth)
+    surface = np.where(valid, depth, settings.maximum_depth).astype(np.float32, copy=False)
+    size = settings.depth_neighborhood_px
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    background = cv2.morphologyEx(surface, cv2.MORPH_CLOSE, kernel)
+    return (valid & (background - surface >= settings.depth_cap_relief)).astype(np.uint8)
+
+
+def ellipse_candidates(contour_image, k, settings, diameter):
+    contours, _ = cv2.findContours(contour_image, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    max_axis = 1.6 * max(k[0, 0], k[1, 1]) * diameter / settings.minimum_depth
     candidates = []
     for contour in contours:
         if len(contour) < 8:
@@ -124,8 +138,12 @@ def detect(rgb, depth, k, settings):
         fill = cv2.contourArea(contour) / (np.pi * a * b / 4)
         if .65 <= fill <= 1.25:
             candidates.append((abs(fill - 1.), ellipse))
+    return [ellipse for _, ellipse in sorted(candidates, key=lambda entry: entry[0])]
+
+
+def sample_candidates(ellipses, depth, k, settings):
     features = []
-    for _, ellipse in sorted(candidates, key=lambda entry: entry[0])[:settings.max_candidates * 4]:
+    for ellipse in ellipses[:settings.max_candidates * 4]:
         if any(np.linalg.norm(np.subtract(ellipse[0], f.ellipse[0])) < 2. for f in features):
             continue
         feature = sample_cap(ellipse, depth, k, settings)
@@ -134,6 +152,39 @@ def detect(rgb, depth, k, settings):
         if len(features) == settings.max_candidates:
             break
     return tuple(features)
+
+
+def cap_from_opening(ellipse, depth, k, settings):
+    """Use an RGB opening to bound a local search for the nearer depth surface."""
+    (u, v), axes, angle = ellipse
+    radius = int(np.ceil(max(axes) / 2)) + 1
+    x0, y0 = max(0, int(u)-radius), max(0, int(v)-radius)
+    patch = depth[y0:int(v)+radius+1, x0:int(u)+radius+1]
+    if patch.size == 0:
+        return None
+    inside = np.zeros(patch.shape, np.uint8)
+    cv2.ellipse(inside, ((u-x0, v-y0), axes, angle), 1, -1)
+    valid = (inside != 0) & np.isfinite(patch) & (patch >= settings.minimum_depth) & (patch <= settings.maximum_depth)
+    if np.count_nonzero(valid) < 12:
+        return None
+    nearest = float(np.percentile(patch[valid], 15))
+    opening = max(axes) * nearest / min(k[0, 0], k[1, 1])
+    if not cfg.FACE_DIAMETER <= opening <= cfg.SEAT_MOUTH_DIAMETER + settings.diameter_tolerance:
+        return None
+    band = settings.depth_cap_relief
+    front = (valid & (patch >= nearest - band) & (patch <= nearest + band)).astype(np.uint8)
+    contours, _ = cv2.findContours(front, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        return None
+    cap = max(contours, key=cv2.contourArea)
+    if len(cap) < 8:
+        return None
+    (x, y), cap_axes, cap_angle = cv2.fitEllipse(cap)
+    if min(cap_axes) < settings.minimum_minor_axis_px or min(cap_axes) / max(cap_axes) < .4:
+        return None
+    if np.hypot(x+x0-u, y+y0-v) > .35 * min(axes):
+        return None
+    return ((x+x0, y+y0), cap_axes, cap_angle)
 
 
 def fit_pattern(points, outward_hint):
@@ -194,11 +245,31 @@ def estimate(mode, rgb, depth, k, timestamp, settings=cfg.DetectionSettings()):
     if mode != cfg.ObservationMode.FASTEN:
         result.failure_reason = f"{mode.value} unsupported"
     else:
-        result.features = detect(rgb, depth, k, settings)
-        result.detected_feature_count = len(result.features)
-        match = select_pattern(result.features, settings)
+        rgb_ellipses = ellipse_candidates(rgb_edges(rgb), k, settings, cfg.SEAT_MOUTH_DIAMETER)
+        rgb_features = sample_candidates(rgb_ellipses, depth, k, settings)
+        result.features = rgb_features
+        match = select_pattern(rgb_features, settings)
+        depth_count = 0
         if match is None:
-            result.failure_reason = "Fewer than five cap candidates" if len(result.features) < cfg.COUNT else "No valid 3D stud pattern"
+            depth_ellipses = ellipse_candidates(depth_cap_regions(depth, settings), k, settings,
+                                                cfg.FACE_DIAMETER + settings.diameter_tolerance)
+            refined = [cap for ellipse in rgb_ellipses[:settings.max_candidates * 4]
+                       if (cap := cap_from_opening(ellipse, depth, k, settings)) is not None]
+            depth_features = sample_candidates(refined + depth_ellipses, depth, k, settings)
+            depth_count = len(depth_features)
+            result.features = depth_features
+            match = select_pattern(result.features, settings)
+            if match is None:
+                result.features += tuple(
+                    feature for feature in rgb_features
+                    if all(np.linalg.norm(feature.point - depth_feature.point) >= .002
+                           for depth_feature in depth_features)
+                )
+                match = select_pattern(result.features, settings)
+        result.detected_feature_count = len(result.features)
+        if match is None:
+            reason = "Fewer than five cap candidates" if len(result.features) < cfg.COUNT else "No valid 3D stud pattern"
+            result.failure_reason = f"{reason} (RGB {len(rgb_features)}, Depth {depth_count})"
         else:
             (center, rotation, order, fitted, diameter, plane_rmse, pattern_rmse), indices = match
             result.features = tuple(result.features[i] for i in indices[order])

@@ -5,6 +5,7 @@ from array import array
 from collections import Counter
 from pathlib import Path
 from time import perf_counter
+import zlib
 
 import config as cfg
 
@@ -13,6 +14,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", nargs=2, type=int, default=cfg.RESOLUTION, metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--camera-hz", type=float, default=cfg.DEFAULT_HZ)
+    parser.add_argument("--raw-depth", action="store_true", help="Publish standard uncompressed 32FC1 Depth.")
+    parser.add_argument("--observation-distance", type=float, choices=tuple(cfg.OBSERVATION_JOINT_DEG),
+                        default=cfg.DEFAULT_OBSERVATION_DISTANCE, help="Initial lens-to-stud distance in metres.")
     parser.add_argument("--vehicle-offset", nargs=3, type=float, default=(0., 0., 0.), metavar=("X", "Y", "Z"))
     args = parser.parse_args()
     if min(args.resolution) <= 0 or not 0 < args.camera_hz <= cfg.VIEWPORT_HZ:
@@ -27,7 +31,7 @@ def main():
         app.close()
 
 
-def setup_scene(stage, offset):
+def setup_scene(stage, offset, observation_distance):
     from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics
 
     live = stage.GetPrimAtPath("/World/Live")
@@ -35,7 +39,7 @@ def setup_scene(stage, offset):
 
     # Initialize the articulation and its drive targets together before the first physics step.
     # These settings are only authored into the vision experiment's session layer.
-    for index, angle in enumerate(cfg.START_JOINT_DEG, start=1):
+    for index, angle in enumerate(cfg.OBSERVATION_JOINT_DEG[observation_distance], start=1):
         path = f"{cfg.ROBOT}/Joints/joint_{index}"
         joint = UsdPhysics.RevoluteJoint.Get(stage, path)
         if not joint or not joint.GetLowerLimitAttr().Get() <= angle <= joint.GetUpperLimitAttr().Get():
@@ -124,7 +128,7 @@ def run(app, args):
     prim = stage.GetPrimAtPath(cfg.CAMERA)
     if not prim.IsA(UsdGeom.Camera) or UsdGeom.GetStageMetersPerUnit(stage) != 1.:
         raise RuntimeError("Expected the D455 Camera prim in a metre-based stage.")
-    setup_scene(stage, args.vehicle_offset)
+    setup_scene(stage, args.vehicle_offset, args.observation_distance)
     tips = tip_geometry(stage)
     hz = PhysxSchema.PhysxSceneAPI.Get(stage, "/World/Physics").GetTimeStepsPerSecondAttr().Get()
     world = World(physics_dt=1 / hz, rendering_dt=1 / cfg.VIEWPORT_HZ,
@@ -207,10 +211,12 @@ def stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node
     from geometry_msgs.msg import Pose, PoseArray, TransformStamped
     from rosgraph_msgs.msg import Clock
     from scipy.spatial.transform import Rotation
-    from sensor_msgs.msg import CameraInfo, Image
+    from sensor_msgs.msg import CameraInfo, CompressedImage, Image
     from tf2_ros import TransformBroadcaster
 
-    rgb_pub, depth_pub = [node.create_publisher(Image, topic, cfg.image_qos()) for topic in (cfg.RGB, cfg.DEPTH)]
+    rgb_pub = node.create_publisher(Image, cfg.RGB, cfg.image_qos())
+    depth_pub = (node.create_publisher(Image, cfg.DEPTH, cfg.image_qos()) if args.raw_depth
+                 else node.create_publisher(CompressedImage, cfg.COMPRESSED_DEPTH, cfg.image_qos()))
     info_pub = node.create_publisher(CameraInfo, cfg.INFO, cfg.image_qos())
     truth_pub = node.create_publisher(PoseArray, cfg.TRUTH, cfg.image_qos())
     clock_pub = node.create_publisher(Clock, "/clock", cfg.image_qos())
@@ -327,16 +333,23 @@ def stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node
                 info.header.stamp = stamp
                 info_pub.publish(info)
 
-                for publisher, encoding, step, pixels in (
-                    (rgb_pub, "rgb8", 3 * width, rgb[..., :3]),
-                    (depth_pub, "32FC1", 4 * width, depth),
-                ):
-                    msg = Image(width=width, height=height, encoding=encoding, step=step)
-                    msg.header = info.header
+                rgb_msg = Image(width=width, height=height, encoding="rgb8", step=3*width,
+                                header=info.header)
+                rgb_data = array("B")
+                rgb_data.frombytes(np.ascontiguousarray(rgb[..., :3]))
+                rgb_msg.data = rgb_data
+                depth_bytes = np.ascontiguousarray(depth)
+                if args.raw_depth:
+                    depth_msg = Image(width=width, height=height, encoding="32FC1", step=4*width,
+                                      header=info.header)
                     data = array("B")
-                    data.frombytes(np.ascontiguousarray(pixels).view(np.uint8))
-                    msg.data = data
-                    publisher.publish(msg)
+                    data.frombytes(depth_bytes)
+                else:
+                    depth_msg = CompressedImage(header=info.header, format=cfg.DEPTH_FORMAT)
+                    data = array("B", zlib.compress(depth_bytes, level=1))
+                depth_msg.data = data
+                rgb_pub.publish(rgb_msg)
+                depth_pub.publish(depth_msg)
                 captured += 1
             profile["publish"] += perf_counter() - tic
 

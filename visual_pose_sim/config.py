@@ -7,8 +7,12 @@ import numpy as np
 
 CAMERA = "/World/LeftFastenRobot/link_6/WristD455Mount/D455/ColorOptics"
 ROBOT = "/World/LeftFastenRobot"
-# RS080N observation pose for the authored FL wheel location. Degrees in joint_1–6 order.
-START_JOINT_DEG = (-58.31861, 36.03237, -82.38145, -99.73275, -59.03042, -60.79824)
+# Lens-to-stud-center distance in metres, with RS080N joint_1–6 angles in degrees.
+OBSERVATION_JOINT_DEG = {
+    0.26: (-50.25191, 47.98902, -65.91373, -102.52281, -51.62335, -63.71938),
+    0.19: (-48.66953, 50.64298, -61.02063, -99.11379, -48.92799, -67.76998),
+}
+DEFAULT_OBSERVATION_DISTANCE = 0.26
 OPTICAL = "cn7_left_wrist_d455_optical"
 WORLD = "world"
 OBJECT = "FL"
@@ -16,10 +20,13 @@ ROOT = "/World/Live/FL"
 PREFIX = "/vision"
 RGB = PREFIX + "/camera/rgb"
 DEPTH = PREFIX + "/camera/depth"
+COMPRESSED_DEPTH = DEPTH + "/compressed"
+DEPTH_FORMAT = "32FC1; zlib little-endian"
 INFO = PREFIX + "/camera/camera_info"
 TRUTH = PREFIX + "/ground_truth_features"
 PCD = .1143
 FACE_DIAMETER = .0094  # checked against the tip-cap mesh on startup
+SEAT_MOUTH_DIAMETER = .0224
 COUNT = 5
 PERIOD_DEG = 360 / COUNT
 ANGLES = np.arange(COUNT) * 2 * np.pi / COUNT
@@ -53,6 +60,8 @@ class DetectionSettings:
     cap_plane_rmse_limit: float = .001
     roi_fraction: float = .62
     max_candidates: int = 36
+    depth_cap_relief: float = .0025
+    depth_neighborhood_px: int = 25
 
 
 def image_qos():

@@ -23,9 +23,9 @@ ros_set
 /usr/bin/python3 -B visual_pose_sim/vision_monitor.py --mode FASTEN_MODE --vision-hz 5
 ```
 
-1. Isaac Sim에서 `/World/LeftFastenRobot`을 선택하고 Physics Inspector의 관절 드라이브 목표각을 조절한다. Viewport는 시작 시 **ColorOptics**로 열리고, 기본 차량 위치에서 왼쪽 로봇은 FL 휠을 약 0.55 m에서 바라보도록 설정한 초기 관절 자세로 시작한다. 차량 오프셋을 적용하면 Inspector에서 관측 자세를 조절한다. 외부에서 로봇을 보려면 **Cameras → Perspective**로 전환한다.
+1. Isaac Sim에서 `/World/LeftFastenRobot`을 선택하고 Physics Inspector의 관절 드라이브 목표각을 조절한다. Viewport는 시작 시 **ColorOptics**로 열리고, 기본 차량 위치에서 왼쪽 로봇은 D455 렌즈가 FL 스터드 배열 중심을 약 0.26 m에서 바라보는 관절 자세로 시작한다. 더 가까이 보려면 터미널 1 명령에 `--observation-distance 0.19`를 붙인다. 두 자세는 스터드 영역을 우선하며 휠 전체가 화면에 들어오지 않을 수 있다. 차량 오프셋을 적용하면 Inspector에서 관측 자세를 조절한다. 외부에서 로봇을 보려면 **Cameras → Perspective**로 전환한다.
 2. 뷰포트에서 카메라 시점을 선택한 상태로 카메라 이동 도구를 쓰면 실제 Camera Prim이 움직일 수 있다. 관측 거리와 각도는 로봇 관절이나 차량 오프셋으로 조절한다. 차량의 위치는 정지 상태에서 `/World/Live`의 Translate를 조절하거나 `--vehicle-offset`으로 다시 실행한다. 실행 중 개별 차체·휠 Prim을 이동하면 물리 제약과 충돌할 수 있다.
-3. Inspector에서 설정한 자세의 프레임을 받으려면 시뮬레이션을 **Play**한다. 정지하거나 영상이 끊기면 모니터는 **STALE**을 표시한다. **INVALID**이면 실패 사유와 후보 수를 확인한다. 모니터는 `q` 또는 `Esc`로 닫는다.
+3. Inspector에서 설정한 자세의 프레임을 받으려면 시뮬레이션을 **Play**한다. 정지하거나 영상이 끊기면 모니터는 마지막 RGB-D 영상을 유지하고 **STALE**을 표시한다. **INVALID**이면 실패 사유와 후보 수를 확인한다. 모니터는 `q` 또는 `Esc`로 닫는다.
 
 장면은 144 mm 소형 헤드와 Stop B의 기존 앞바퀴 가조립 상태를 불러온다. 세션 레이어에서 앞바퀴와 허브에 관절을 추가해 초기 상대 자세를 유지한다. 장착·체결 제어기는 만들거나 시작하지 않는다. 초기 관측 자세는 실험 세션에서 로봇 관절 상태와 드라이브 목표에만 적용된다. 카메라는 원래 손목 장착 자세로 로봇과 함께 움직인다. 렌더 종횡비에 맞는 수직 aperture는 세션 레이어에 설정한다.
 
@@ -62,18 +62,19 @@ FASTEN_MODE의 +Z는 스터드가 돌출되는 방향이다. 관측에서는 카
 |---|---|---|
 | `/clock` | `rosgraph_msgs/msg/Clock` | 루프 렌더 구간, 기본 15 Hz 시뮬레이션 시간 |
 | `/vision/camera/rgb` | `sensor_msgs/msg/Image` | 5 Hz, `rgb8`, 광학 프레임 |
-| `/vision/camera/depth` | `sensor_msgs/msg/Image` | 5 Hz, `32FC1` m, 광학 프레임 |
+| `/vision/camera/depth/compressed` | `sensor_msgs/msg/CompressedImage` | 기본 Depth, `32FC1` m를 zlib으로 무손실 압축 |
+| `/vision/camera/depth` | `sensor_msgs/msg/Image` | 양쪽에 `--raw-depth`를 지정할 때, `32FC1` m |
 | `/vision/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | 촬영마다 같은 stamp, 내참수는 시작 시 계산 |
 | `/tf` | `tf2_msgs/msg/TFMessage` | 촬영마다 `world → cn7_left_wrist_d455_optical` |
 | `/vision/ground_truth_features` | `geometry_msgs/msg/PoseArray` | 촬영마다 World 스터드 끝면 중심 5개, orientation은 허브 방향 |
 
 물리 설정은 원본 240 Hz, GUI 렌더 목표는 15 Hz, RGB-D는 640×480·5 Hz다. 카메라 Render Product는 세션 동안 하나를 유지하고, 예정된 GUI 렌더 시점 중 시뮬레이션 시간과 벽시계 기준 모두 5 Hz 이하로 프레임을 읽고 발행한다. 시뮬레이션이 실시간보다 빠를 때도 DDS에 초당 5장 넘게 보내지 않는다. 현재 Kit에서 Hydra texture 업데이트를 촬영마다 껐다 켜면 뷰포트가 반복 생성·삭제되어, 카메라 렌더 자체는 GUI 렌더 구간에서 유지한다. RGB와 광축 Depth(`distance_to_image_plane`)는 동일 Render Product의 프레임 이벤트에서 읽는다. 렌더 중에는 물리를 진행하지 않으며, 렌더 전후 카메라와 평가 점이 달라진 프레임은 폐기한다. 센서·TF·Ground Truth는 해당 물리 틱에서 계산한 ROS 시각을 공유한다.
 
-이미지 QoS는 Best Effort / Volatile / Keep Last 3이다. 모니터는 Exact Time으로 RGB-D를 묶고 같은 stamp의 CameraInfo와 GT를 찾는다. TF2도 촬영 시각으로 조회한다. 데이터 도착 순서가 늦으면 최신 대기 프레임 하나에 한해 최대 180 ms 동안 이벤트 루프에서 재확인한다. 시간 역행 시 동기화 큐, 대기 프레임, TF와 화면 결과를 비운다. 공정 제어에 사용하는 추정 포즈 토픽이나 별도 Joint State 발행은 이번 실험에 필요하지 않다.
+Depth는 기본적으로 부동소수점 바이트를 무손실 압축해 큰 UDP 메시지의 전송량을 줄인다. 기존 raw Depth 클라이언트를 사용하거나 A/B 비교할 때는 두 터미널 모두 `--raw-depth`를 사용한다. 이미지 QoS는 Best Effort / Volatile / Keep Last 3이다. 모니터는 Exact Time으로 RGB-D를 묶고 같은 stamp의 CameraInfo와 GT를 찾는다. TF2도 촬영 시각으로 조회한다. 데이터 도착 순서가 늦으면 최신 대기 프레임 하나에 한해 최대 180 ms 동안 이벤트 루프에서 재확인한다. 시간 역행 시 동기화 큐, 대기 프레임과 TF를 비우고 마지막 영상은 STALE로 유지한다. 공정 제어에 사용하는 추정 포즈 토픽이나 별도 Joint State 발행은 이번 실험에 필요하지 않다.
 
 ## 알고리즘과 화면
 
-Canny 윤곽에서 타원을 맞추고, 크기와 타원 면적 점유율을 검사한다. 안쪽 Depth ROI만 역투영해 평면을 적합하고 타원 중심 광선과의 교점으로 끝면 중심을 구한다. 모델 끝면 지름과 3D PCD 현 길이로 후보를 걸러 다섯 점을 찾는다. Kabsch 정합으로 중심, 축, 회전과 모델에 맞춘 점을 계산한다. 직접 측정점과 피팅점의 오차는 각각 표시한다. Ground Truth는 추정 이후 평가와 빨간 재투영 표시에만 사용한다.
+Canny RGB 윤곽에서 타원을 맞추고, 크기와 타원 면적 점유율을 검사한다. RGB만으로 다섯 점이 성립하지 않으면 휠 구멍 윤곽 내부에서 가까운 Depth 층을 찾고, 전체 영상의 국소 돌출 영역에서도 후보를 찾는다. 안쪽 Depth ROI만 역투영해 평면을 적합하고 타원 중심 광선과의 교점으로 끝면 중심을 구한다. 모델 끝면 지름과 3D PCD 현 길이로 후보를 걸러 다섯 점을 찾는다. Kabsch 정합으로 중심, 축, 회전과 모델에 맞춘 점을 계산한다. 직접 측정점과 피팅점의 오차는 각각 표시한다. Ground Truth는 추정 이후 평가와 빨간 재투영 표시에만 사용한다.
 
 창 왼쪽은 RGB와 검출 타원·번호(초록), PCD·중심(노랑), Depth ROI(파랑) 및 추정 축을 표시한다. 오른쪽은 Depth 컬러맵과 유효 ROI다. 하단에 World XYZ·Quaternion, 축과 위상 오차, 점별 오차, PCD·평면 및 패턴 RMSE, 시각·수신률·동기화율·처리시간·폐기 횟수를 표시한다. Isaac Sim 터미널에는 물리, 렌더, 캡처·발행 구간별 누적 시간, RTF 및 캡처 폐기 사유를 출력한다.
 
