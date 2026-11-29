@@ -12,7 +12,7 @@ standalone 검증(`wheel_mount_sim/mount_control.py --fasten`)과 같은 제어�
     Stop               Runtime이 live 레이어를 떼어내면 설비가 사라진다. 다음 Play에 다시 만든다.
 
 레일 셀(config["rail"], 기본): 차는 B에 한 번 도킹하고 움직이지 않는다. 좌우 캐리지 하나에 장착 로봇(캐리지 원점)과
-체결 로봇(+2.60 m)·매거진이 실려 레일로 움직인다. 캐리지 위치 P+ = 전륜 장착, P0 = 후륜 장착 ‖ 전륜 체결·재장전,
+체결 로봇(+2.60 m)이 실려 레일로 움직인다. 너트 매거진은 P0 체결 로봇 옆 레일 바깥쪽에 고정돼 있다(재장전은 P0). 캐리지 위치 P+ = 전륜 장착, P0 = 후륜 장착 ‖ 전륜 체결·재장전,
 P- = 후륜 체결. P0의 로봇–허브 배치는 고정 셀 B 정차와 같다(검증된 배치). 캐리지 이동은 rail_move()(로봇 칸 rail_*).
 캐리지는 그 쪽 두 로봇이 쉬고 있고 팔이 차 옆을 벗어나 있을 때만 움직인다(can_move_rail).
 
@@ -103,6 +103,7 @@ class CellPlant:
                                   out=out, dock_x=process.INDEX_X if self.rail_cfg else None)
             if self.rail_cfg:
                 self._mount_on_carriages()
+                self._drop_unused_stops()
             # physics.Cell(start="gate")가 입고 칸 1의 차를 끈다 — 그 차는 보이는 AMR이 실어 온다
             waiting = self.stage.GetPrimAtPath(self.config["buffer_car"])
             if waiting:
@@ -117,6 +118,14 @@ class CellPlant:
         self.state = "built"
         carb.log_warn("[CellGraph] 물리 설비 생성 (장착 로봇 %d, 스테이션 %d)"
                       % (len(self.env.cell.mount_arms), len(self.env.cell.stations)))
+
+    def _drop_unused_stops(self):
+        """레일 셀은 B에만 도킹한다: A(DockClamp_*)·C(FinalDockClamp_*) 바닥 클램프를 끈다(물리 파싱 전)."""
+        live = self.stage.GetPrimAtPath(self.env.ROOT)
+        off = [c for c in live.GetChildren() if c.GetName().startswith(("DockClamp_", "FinalDockClamp_"))]
+        for prim in off:
+            prim.SetActive(False)
+        carb.log_warn("[CellGraph] 레일 셀: A·C 도크 클램프 %d개 끔" % len(off))
 
     def _mount_on_carriages(self):
         """장착 로봇 root_joint(World 고정)를 캐리지에 붙인다. 물리 파싱 전(만든 직후)에 한다.
@@ -192,7 +201,7 @@ class CellPlant:
                     side, float(np.linalg.norm(p6 - pk)) * 1000))
         if self.rail_cfg:
             for side in ("L", "R"):
-                paths = [self.rail_cfg["carriages"][side], self.rail_cfg["magazines"][side]]
+                paths = [self.rail_cfg["carriages"][side]]      # 매거진은 레일 바깥 고정
                 self.rail[side] = {"pos": "P0", "x": 0., "gen": None,
                                    "view": env.sim_view.create_rigid_body_view(paths)}
         self.state = "bound"

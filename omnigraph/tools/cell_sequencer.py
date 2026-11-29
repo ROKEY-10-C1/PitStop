@@ -50,10 +50,12 @@ def rail_stages(side):
 
 
 class Sequencer(Node):
-    def __init__(self, timeout, rail=True):
+    def __init__(self, timeout, rail=True, loop=False):
         super().__init__("cell_sequencer", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.timeout = timeout
         self.rail = rail
+        self.loop = loop                       # GUI용: 끝나거나 실패해도 종료하지 않고 다음 Play를 기다림
+        self.last_t = 0.
         self.pubs, self.queues, self.waiting = {}, {}, {}
         for name in ROBOTS + (RAILS if rail else []):
             kind, side = name.split("_")
@@ -66,16 +68,23 @@ class Sequencer(Node):
         self.release_pub = self.create_publisher(String, "/wheel_cell/amr_release", LATCHED)
         self.create_subscription(String, "/amr/work_station", self.on_station, LATCHED)
         self.create_subscription(String, "/amr/state", self.on_amr, LATCHED)
+        self.result = None
+        self.log = []
+        self.reset_cycle()
+        self.create_timer(.05, self.tick)
+        self.say("시작: /amr/work_station 대기")
+
+    def reset_cycle(self):
+        """한 사이클 처음 상태. 시뮬레이션이 Stop → Play로 다시 시작하면(/clock이 뒤로 감) 여기서부터 다시 한다."""
         self.station = None                    # 최신 work_station JSON
         self.phase = "wait_A"
         self.done = set()                      # 끝난 cmd 문자열
         self.sent = set()                      # 보낸 cmd 문자열
-        self.result = None
-        self.log = []
-        self.stages = {side: rail_stages(side) for side in ("left", "right")} if rail else {}
+        for name in self.queues:
+            self.queues[name].clear()
+            self.waiting[name] = None
+        self.stages = {side: rail_stages(side) for side in ("left", "right")} if self.rail else {}
         self.stage_i = {side: -1 for side in self.stages}
-        self.create_timer(.05, self.tick)
-        self.say("시작: /amr/work_station 대기")
 
     # ---- 기록 ----
     def now(self):
@@ -174,7 +183,12 @@ class Sequencer(Node):
             self.phase = "out"
 
     def tick(self):
-        if self.result is not None:
+        t = self.now()
+        if t + 1. < self.last_t:
+            self.say("시뮬레이션 재시작 감지 (%.1f → %.1f s): 사이클을 처음부터" % (self.last_t, t))
+            self.reset_cycle()
+        self.last_t = t
+        if self.result is not None or self.phase == "halted":
             return
         self.pump()
         if self.rail:
@@ -206,6 +220,11 @@ class Sequencer(Node):
             self.phase = "out"
 
     def finish(self, code, why):
+        if self.loop:
+            if self.phase != "halted":
+                self.phase = "halted"
+                self.say("끝: %s (code %d) — 다음 Play를 기다림" % (why, code))
+            return
         if self.result is None:
             self.result = code
             self.say("끝: %s (code %d)" % (why, code))
@@ -215,9 +234,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--timeout", type=float, default=120., help="명령 하나의 응답 제한(시뮬레이션 s)")
     ap.add_argument("--fixed", action="store_true", help="고정 셀(AMR A→B→C, 레일 없음)")
+    ap.add_argument("--loop", action="store_true", help="GUI용: 끝나거나 실패해도 종료하지 않고 Stop → Play마다 다시 진행")
     args = ap.parse_args()
     rclpy.init()
-    node = Sequencer(args.timeout, rail=not args.fixed)
+    node = Sequencer(args.timeout, rail=not args.fixed, loop=args.loop)
     try:
         while rclpy.ok() and node.result is None:
             rclpy.spin_once(node, timeout_sec=.1)
