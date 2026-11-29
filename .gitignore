@@ -25,3 +25,6 @@ log/
 .idea/
 *.swp
 .DS_Store
+
+# 로컬 DB 비밀번호 — 커밋하지 않음
+.env
