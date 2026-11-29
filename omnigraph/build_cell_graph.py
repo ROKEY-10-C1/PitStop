@@ -94,10 +94,10 @@ LATCHED_QOS = '{"history":"keepLast","depth":10,"reliability":"reliable","durabi
 
 
 def load_route_config():
-    """wheel_cell/process.py 값을 그래프 ScriptNode에 그대로 주입한다."""
-    sys.path.insert(0, os.path.join(REPO, "wheel_cell"))
-    import process as cell_process
-    from physical_data import AMR_ACCELERATION, AMR_LIFT_SPEED, AMR_SPEED_X, AMR_SPEED_Y
+    """cn7_common.cell.process 값을 그래프 ScriptNode에 그대로 주입한다."""
+    sys.path.insert(0, REPO)
+    from cn7_common.cell import process as cell_process
+    from cn7_common.cell.physical_data import AMR_ACCELERATION, AMR_LIFT_SPEED, AMR_SPEED_X, AMR_SPEED_Y
 
     offset = -cell_process.AMR_LIFT_ENTRY       # URDF lift_joint = 행거 높이 - entry
     route = {

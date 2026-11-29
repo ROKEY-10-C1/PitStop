@@ -1,6 +1,6 @@
 """Standalone mount bench (fixed cell, our part only): the entry point that used to be mount_control.main().
 
-mount_control.py is the control library (CellEnv plant side, MountSide robot); the OmniGraph rail cell
+cn7_common/mount/mount_control.py is the control library (CellEnv plant side, MountSide robot); the OmniGraph rail cell
 (omnigraph/cell_runtime) imports it directly. This file only runs it standalone for precision regression:
     ~/isaacsim/python.sh wheel_mount_sim/mount_bench.py [--seed N] [--car] [--car-dynamic] [--fasten] [--no-video]
 (`python.sh wheel_mount_sim/mount_control.py ...` still works and calls this.)
@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import mount_control as MC  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from cn7_common.mount import mount_control as MC  # noqa: E402
 
 
 class StopProcess(Exception):
@@ -77,7 +77,7 @@ def main():
     env.warmup()
     FC = {}                                 # side letter -> FastenController (--fasten)
     if args.fasten:
-        from fastening import FastenController, FastenTask
+        from cn7_common.fasten import FastenController, FastenTask
         for side in ("L", "R"):
             FC[side] = FastenController(FastenTask(env.stage, "F"+side), autostart=False, return_to_park=False)
 

@@ -74,7 +74,7 @@ Isaac Sim에서 **File → Open**으로 열어 형상·충돌체·관절·재질
 | `docs/troubleshooting/` | 트러블슈팅 기록과 이미지(노션 「트러블슈팅 → 장착로봇팔」 원본) |
 | `cell_mount.py`, `cell_check.py/.sh` | 조립 셀 라이브 물리에 장착로봇·장착 물리를 넣는 모듈과 셀 안 대기 검사 ([`docs/CELL_INTEGRATION.md`](docs/CELL_INTEGRATION.md)) |
 | `cell_mount_run.py` | 조립 셀 맵에서 우리 부분만(AMR 이송 제외): 좌우 장착로봇이 벨트 끝 타이어를 집어 앞 허브에 끼움 |
-| `mount_control.py` | **장착 제어 라이브러리**: `CellEnv`(셀·PhysX·기록, OmniGraph용 붙이기 모드 포함)와 `MountSide`(로봇 1대, 단계별 동작). OmniGraph 레일 셀(`omnigraph/cell_runtime`)이 이 모듈을 직접 쓴다. 분리 직후 1단계와 이벤트까지 같음을 확인했고(TS-22), 그 뒤 집기·걸림 복구·레이저 정렬 수정이 들어감 |
+| `mount_control.py` | **장착 제어 라이브러리**(코드는 `cn7_common/mount/`로 옮김, 이 파일은 호환용 연결. `cell_mount`, `cell_layout`, `params`, `scene`, `geom`도 같음. 티칭·설정·출력은 이 폴더에 남음): `CellEnv`(셀·PhysX·기록, OmniGraph용 붙이기 모드 포함)와 `MountSide`(로봇 1대, 단계별 동작). OmniGraph 레일 셀(`omnigraph/cell_runtime`)이 이 모듈을 직접 쓴다. 분리 직후 1단계와 이벤트까지 같음을 확인했고(TS-22), 그 뒤 집기·걸림 복구·레이저 정렬 수정이 들어감 |
 | `mount_bench.py` | 장착 단독 시험 실행기(예전 `mount_control.main()`): `--car`(A 앞바퀴 → 차량 이동 → B 뒷바퀴), `--car-dynamic`, `--fasten`, `--replay-video`. `python.sh mount_control.py ...`도 이 파일을 부른다 |
 | `cell_mount_ros2.py`, `cell_mount_ros2.sh` | 2단계: Isaac Sim 쪽 로봇 제어기(서보·240 Hz 힘 제어·그리퍼)와 가짜 AMR. ROS 2로 단계 명령을 받고 `/Parking`을 보냄 |
 | `ros2_nodes/mount_sequencer.py` | ROS 2 순서 노드(시스템 Jazzy): `/Parking`을 받으면 바퀴마다 단계를 명령하고 `/Mount`로 결과를 냄 |

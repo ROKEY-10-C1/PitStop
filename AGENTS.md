@@ -10,5 +10,6 @@
 - 리플레이는 입고 차량 3대와 빈 출고 칸으로 시작한다. 각 차량이 1 → 2 → 3번 순으로 입고 칸을 비우고 휠·너트를 단 채 같은 번호의 출고 받침대에 남는다.
 - 이동 전에 완료·안전·적재 유지 조건을 확인한다. 캐리지는 그 쪽 두 로봇이 쉬고 팔이 차 옆을 벗어나 있을 때만 움직인다. 가조립 휠과 체결 너트는 차량과 함께 이동한다. 통합 공정은 공통 PhysX 스텝을 쓰고, 실제 물리와 키프레임·Joint 모사를 구분한다.
 - 공통 시나리오가 바뀌면 이 파일의 요약과 [공정 시나리오](docs/PROCESS_SCENARIO.md)를 함께 갱신한다. 상태·인터록은 공정 문서, 통합 체결 STEP·실행법은 [통합 체결 README](wheel_fasten_sim/README.md)에 두고, 초기 실험은 [단독 시험 README](map_fasten/README.md)를 참고한다. 과거 시험 결과는 [진행 기록](docs/PROGRESS.md)을 참고한다.
+- 공용 제어·설비 코드는 `cn7_common/`(`cell` 물리 셀, `mount` 장착 제어, `fasten` 체결 연결)에 두고, 통합 공정과 단독 시험이 이를 import한다. 원래 폴더의 같은 이름 파일은 호환용 연결이고 데이터(티칭·설정·자산)는 원래 폴더에 남는다. 체결 코드(`wheel_fasten_sim/fastening.py`)는 담당자 폴더에 그대로 둔다.
 - 시스템 아키텍처(ROS2 분산 구조, 제어 로직 단일화), 실행 모드, 데이터 수집은 [시스템 아키텍처와 실행 방식](docs/RUNTIME_STRATEGY.md)를 따른다.
 - 실행과 실행 안내에는 로컬 Bash의 수업용 설정을 우선 활용한다. 시스템 ROS 2 Jazzy는 `ros_set`, 기본 Isaac Sim GUI는 `isaac`, Standalone Python은 `isaac_python`, 내장 Jazzy 라이브러리 경로 설정은 `isaac_ros`를 사용한다. 프로젝트 런처가 해당 환경을 준비하면 런처를 사용한다. 시스템 ROS와 Isaac Sim 내장 ROS는 별도 터미널에서 사용하고, ROS 통신에는 도메인·RMW·Fast DDS 설정은 기존 Bash 환경에서 상속한다.

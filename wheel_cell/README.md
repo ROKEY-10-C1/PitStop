@@ -16,7 +16,7 @@ HMGICS 셀 생산 방식을 참고한 Isaac Sim 5.1 물리 환경입니다. 환�
 
 | 구분 | 파일 | 용도 |
 |---|---|---|
-| 물리 셀 라이브러리 | `physics`, `cell`, `carrier`, `conveyor`, `station`, `handling`, `gripper`, `corner`, `wheel`, `vehicle`, `layout`, `process`, `physical_data`, `fitment`, `robot`, `sim_util`, `live_params`, `live_robot`, `cell_config` | 레일 셀이 Play 뒤 장착 셀(타이어 공급·픽업·허브·차체·AMR 리프트)을 만들 때 쓴다 |
+| 물리 셀 라이브러리 → **`cn7_common/cell/`로 옮김** | `physics`, `cell`, `carrier`, `conveyor`, `station`, `handling`, `gripper`, `corner`, `wheel`, `vehicle`, `layout`, `process`, `physical_data`, `fitment`, `robot`, `sim_util`, `live_params`, `live_robot`, `cell_config` | 레일 셀이 Play 뒤 장착 셀(타이어 공급·픽업·허브·차체·AMR 리프트)을 만들 때 쓴다. 이 폴더의 같은 이름 파일은 호환용 연결이라 `import process`도 그대로 된다. 데이터(`assets/`, `calibration.json`)는 이 폴더에 남는다 |
 | 장면(맵) 생성기 | `build`, `split_scene`, `visuals`, `wheel_geometry`, `cell_motion`, `kmp1500_urdf` | `scene/*.usdc`를 만든다. 실행 중에는 쓰지 않는다. 리플레이 키프레임은 아직 A·B·C 정차 기준이다 |
 | 예전 단독 실행·도구 | `play`, `launch`, `run.sh`, `record`, `regress`, `check_physics`, `perf`, `calibrate`, `capture`, `handover` | 이 폴더 단독 시험(키프레임 리플레이, 라이브 셀, 회귀·물리 검사, 녹화). 레일 셀은 쓰지 않는다 |
 

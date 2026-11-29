@@ -34,13 +34,11 @@ STATION = "B"                         # 차가 도킹하는 유일한 정차점
 def _imports():
     os.environ.setdefault("MOUNT_FIXED", "1")              # 고정 셀(티칭 + 레이저), 검증된 구성
     os.environ.setdefault("CELL_CONFIG", os.path.join(REPO, "wheel_mount_sim", "config", "fixed.json"))
-    for sub in ("wheel_mount_sim", "wheel_cell", "wheel_fasten_sim"):
-        path = os.path.join(REPO, sub)
-        if path not in sys.path:
-            sys.path.insert(0, path)
-    import mount_control
-    import fastening
-    return mount_control, fastening
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    from cn7_common import fasten
+    from cn7_common.mount import mount_control
+    return mount_control, fasten
 
 
 class CellPlant:
@@ -84,7 +82,7 @@ class CellPlant:
     def build(self):
         from pxr import Sdf, Usd, UsdGeom
         MC, _ = _imports()
-        import process                                     # wheel_cell (MC.process는 CellEnv 안에서 import된다)
+        from cn7_common.cell import process                # 셀 치수 (MC.process와 같은 모듈)
         self.MC, self.UsdGeom = MC, UsdGeom
         session = self.stage.GetSessionLayer()
         self.layer = Sdf.Layer.CreateAnonymous("cn7_cell_plant.usda")
