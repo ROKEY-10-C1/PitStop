@@ -22,10 +22,12 @@ from wheel import collision_web
 
 
 class Cell:
-    def __init__(self, stage, seed, robots=True, branch_side=1, *, manual=True, start="buffer", slot=0):
+    def __init__(self, stage, seed, robots=True, branch_side=1, *, manual=True, start="buffer", slot=0,
+                 hub_reports=True):
         """start="buffer": the AMR fetches the car from inbound buffer slot `slot` and brings it to
         the gate, then docks (the whole order). start="gate": the AMR starts at the gate with the
-        car already loaded (the cell part only)."""
+        car already loaded (the cell part only). hub_reports=False: no contact reports between the
+        wheels and the hubs (see _limit_wheel_reports); tools that read wheel-hub contacts keep True."""
         import omni.physx
 
         self.stage=stage
@@ -35,6 +37,7 @@ class Cell:
         self.timer=None                    # perf.StepTimer, set by the caller to profile each step
         self._collider_paths={}
         self._robot_by_collider={}
+        self._quiet_pairs=set()
         self.dock_ready_time=None
         datums=stage.GetPrimAtPath("/World/LayoutDatums")
         self.amr_stops=tuple(datums.GetAttribute("cell:amrStopsX").Get()) if datums else LAYOUT.stops
@@ -170,6 +173,8 @@ class Cell:
             waiting=stage.GetPrimAtPath(f"/World/Factory/LeftVehicleBuffer/Vehicle_{k}")
             if waiting and waiting.IsActive():
                 UsdGeom.Imageable(waiting).MakeVisible()
+        if not hub_reports:
+            self._limit_wheel_reports(stage)
         self.stage_id=None
         if manual:
             self.stage_id=UsdUtils.StageCache.Get().Insert(stage)
@@ -227,6 +232,41 @@ class Cell:
         if path is None:
             path=self._collider_paths[encoded]=str(PhysicsSchemaTools.intToSdfPath(encoded))
         return path
+
+    def _limit_wheel_reports(self,stage):
+        """Wheel and tire report only their contacts with the conveyor parts _finish_step reads (guides, rollers,
+        transfer bed, stopper); the hubs report none. With four wheels hung on the hubs the face-to-web pairs were
+        ~1,400 headers per step built by get_contact_report and walked in Python. Robots, zone bodies, the AMR
+        deck and the car keep their own reports, so their checks are unchanged."""
+        stoppers=tuple(station.stopper+"/" for station in self.stations)
+        def conveyor(path):
+            return (("/Conveyor/" in path and "Guide_" in path) or path.startswith(stoppers)
+                    or "roller" in path.lower() or "/TransferBed/" in path)
+        targets=[prim.GetPath() for prim in stage.Traverse()
+                 if prim.HasAPI(UsdPhysics.CollisionAPI) and conveyor(str(prim.GetPath())+"/")]
+        for station in self.stations:
+            hub=stage.GetPrimAtPath(station.hub_path)
+            if hub.HasAPI(PhysxSchema.PhysxContactReportAPI):
+                hub.RemoveAPI(PhysxSchema.PhysxContactReportAPI)
+            for path in (station.wheel,station.tire):
+                PhysxSchema.PhysxContactReportAPI(stage.GetPrimAtPath(path)).CreateReportPairsRel().SetTargets(targets)
+        self.pending.append((0.,"AMR",f"wheel_reports_limited_{len(targets)}"))
+
+    def _is_quiet(self,collider0,collider1):
+        """True for a collider pair that no check below reads (the hanging wheels' web against the hub face:
+        ~1,400 pairs per step with four wheels on the hubs, ~4 ms of Python per step). Paths only, so cached."""
+        if self._robot_of(collider0) or self._robot_of(collider1):
+            return False
+        for face,other in ((collider0,collider1),(collider1,collider0)):
+            if face.startswith((self.carrier.path+"/Support_",ROOT+"/DockClamp_")):
+                return False
+            if any(face.startswith(z+"/") for z in self.zone_bodies):
+                return False
+            unit=self.by_wheel.get(other.rsplit("/",1)[0])
+            if unit and (("/Conveyor/" in face and "Guide_" in face) or face.startswith(unit.stopper+"/")
+                         or "roller" in face.lower() or "/TransferBed/" in face):
+                return False
+        return True
 
     def _robot_of(self,path):
         robot=self._robot_by_collider.get(path,False)
@@ -303,11 +343,19 @@ class Cell:
         buffer_pairs=[]
         self.carrier.grounded=False
         self.carrier.clamp_contacts.clear()
+        quiet=self._quiet_pairs
+        buffering=self.buffer_active          # property: read once per step, not per contact header
         for header in headers:
             if not header.num_contact_data:
                 continue
+            key=(header.collider0,header.collider1)
+            if not buffering and key in quiet:
+                continue
             collider0,collider1=self._collider(header.collider0),self._collider(header.collider1)
-            if self.buffer_active:
+            if not buffering and self._is_quiet(collider0,collider1):
+                quiet.add(key)
+                continue
+            if buffering:
                 first=header.contact_data_offset
                 deep=min(contacts[k].separation for k in range(first,first+header.num_contact_data))<=-.0002
                 buffer_pairs.append((collider0,collider1,deep))
@@ -329,10 +377,6 @@ class Cell:
                     self.carrier.grounded=True
                 if face.startswith(ROOT+"/DockClamp_") and face.endswith("/Pad") and other==self.carrier.path+"/Collision":
                     self.carrier.clamp_contacts.add(face)
-                station=self.by_contact_face.get(face)
-                if station and other.startswith(station.wheel+"/Web_"):
-                    station.face_contact=True
-                    station.face_contact_now=True
                 zone=next((z for z in self.zone_bodies if face.startswith(z+"/")),None)
                 if zone and not other.startswith(zone.rsplit("/",1)[0]+"/Wheel") \
                         and not other.startswith(zone.rsplit("/",1)[0]+"/Tire"):

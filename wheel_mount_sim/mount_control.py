@@ -173,7 +173,9 @@ class CellEnv:
             stage = ctx.get_stage()
             stage.SetEditTarget(stage.GetSessionLayer())
         self.stage = stage
-        self.cell = cell = physics.Cell(stage, seed, True, start="gate", manual=not self.attached)
+        # diag reads wheel/tire contacts with the hubs and grippers: keep every report then
+        self.cell = cell = physics.Cell(stage, seed, True, start="gate", manual=not self.attached,
+                                        hub_reports=diag)
         assert L.active(stage), "cell_layout did not switch on: no belt end stop in the scene"
         self._park_car_at_dock()
         self.fasten = fasten
@@ -1419,7 +1421,9 @@ class MountSide:
         if os.environ.get("MOUNT_DIAG_INSERT") == "1":
             # contact reports from insertion start only (switching them on from the start changed the outcome)
             for path in (st.wheel, st.tire):
-                PhysxSchema.PhysxContactReportAPI.Apply(self.env.stage.GetPrimAtPath(path)).CreateThresholdAttr(0.)
+                api = PhysxSchema.PhysxContactReportAPI.Apply(self.env.stage.GetPrimAtPath(path))
+                api.CreateThresholdAttr(0.)
+                api.CreateReportPairsRel().ClearTargets(True)   # all pairs again (Cell hub_reports=False limits them)
             self.env.diag = True
             self.ins_log = []
         self.pilot_offset(PILOT_CO_INSERT)               # 0.1 mm while inserting, 0.35 mm again once seated
