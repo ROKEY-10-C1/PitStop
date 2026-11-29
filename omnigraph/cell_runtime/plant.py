@@ -69,6 +69,7 @@ class CellPlant:
         self.rail_cfg = config.get("rail")
         self.rail = {}                    # "L"/"R" → {"pos", "x", "gen", "view"}
         self.mount_last = {"L": None, "R": None}   # 장착 로봇이 마지막으로 끝낸 단계
+        self.mount_job = {"L": None, "R": None}    # 장착 로봇이 지금 하는 단계 (judge 중에는 캐리지를 옮길 수 있다)
         self.mount_offset = {}            # 캐리지 원점 → 장착 로봇 베이스(World 축)
 
     # ---- 만들기 (물리 스텝 밖) ----
@@ -313,8 +314,8 @@ class CellPlant:
             return False, "not_ready"
         if self.rail[side]["gen"] is not None:
             return False, "moving"
-        if self.units[side].busy():
-            return False, "mount_busy"
+        if self.units[side].busy() and self.mount_job[side] != "judge":
+            return False, "mount_busy"                 # judge는 놓고 접은 뒤 휠만 지켜보므로 이동과 겹친다
         if self.mount_last[side] not in (None, "prepare", "wait_tire", "pick", "home", "judge"):
             return False, "mount_at_hub"
         f = self.fasten[side]

@@ -53,7 +53,13 @@ class MountRobot(RobotSlot):
             unit.result, unit.fail_reason = "incomplete", None
         self.outcome = None
         unit.load(self._program(unit, wheel, step))
+        plant.mount_job[self.side] = step
         return None
+
+    def finish(self, result):
+        if self.plant is not None and self.plant.ready:
+            self.plant.mount_job[self.side] = None
+        return super().finish(result)
 
     def _program(self, u, wheel, step):
         MC = self.plant.MC

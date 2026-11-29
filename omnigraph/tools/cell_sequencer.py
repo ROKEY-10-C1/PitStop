@@ -37,13 +37,14 @@ RAILS = [f"rail_{side}" for side in ("left", "right")]
 def rail_stages(side):
     f, r = ("FL", "RL") if side == "left" else ("FR", "RR")
     m, n, c = f"mount_{side}", f"fasten_{side}", f"rail_{side}"
+    # judge(놓고 접은 뒤 2 s 관찰)는 다음 캐리지 이동과 겹친다 (plant.can_move_rail이 judge 중 이동을 허용)
     return [
         {m: [f"{f}:prepare", f"{f}:wait_tire", f"{f}:pick"]},
         {c: ["P+:move"]},
-        {m: [f"{f}:{s}" for s in ("transfer", "align", "insert", "release", "home", "judge")]},
-        {c: ["P0:move"]},
-        {m: [f"{r}:{s}" for s in MOUNT_STEPS], n: [f"{f}:tighten", f"{f}:reload"]},
-        {c: ["P-:move"]},
+        {m: [f"{f}:{s}" for s in ("transfer", "align", "insert", "release", "home")]},
+        {m: [f"{f}:judge"], c: ["P0:move"]},
+        {m: [f"{r}:{s}" for s in MOUNT_STEPS if s != "judge"], n: [f"{f}:tighten", f"{f}:reload"]},
+        {m: [f"{r}:judge"], c: ["P-:move"]},
         {n: [f"{r}:tighten"]},
         {c: ["P0:move"]},
     ]
