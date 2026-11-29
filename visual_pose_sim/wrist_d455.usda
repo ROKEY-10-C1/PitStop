@@ -1,0 +1,31 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Z"
+    subLayers = [
+        @../wheel_fasten_sim/wheel_fasten_compact.usda@
+    ]
+)
+
+over "World"
+{
+    over "LeftFastenRobot"
+    {
+        over "link_6"
+        {
+            def Xform "WristD455Mount"
+            {
+                # Initial side offset in the flange frame, in metres.
+                double3 xformOp:translate = (0, 0.117, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+
+                def Xform "D455" (
+                    prepend references = @../assets/tools/RealSense_D455.usd@</D455>
+                )
+                {
+                }
+            }
+        }
+    }
+}
