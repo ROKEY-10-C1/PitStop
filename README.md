@@ -14,6 +14,7 @@ Isaac Sim에서 CN7 차체 이송, 휠 장착, 너트 체결을 개발하고 검
 | [`scene/`](scene/README.md) | 전체 조립 셀의 USD 시작 장면과 공장·재질·주문별 레이어 |
 | [`assets/`](assets/README.md) | 차체, 휠, AMR, 카메라 공용 USD 모델 (RS080N은 `map_fasten/assets/`) |
 | [`docs/`](docs/PROGRESS.md) | 공정 검증 기록과 참고 이미지 |
+| [`docs/RUNTIME_STRATEGY.md`](docs/RUNTIME_STRATEGY.md) | 시스템 아키텍처, 실행 모드, ROS2·데이터 수집 구조 |
 
 ## Isaac Sim 실행
 
