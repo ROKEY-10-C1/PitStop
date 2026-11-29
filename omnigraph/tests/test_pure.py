@@ -69,3 +69,15 @@ def test_rail_plan():
     assert [s["wait"] for s in plan if "wait" in s] == ["B"]
     assert [s["report"] for s in plan if "report" in s] == ["picked", "docked", "undocked", "placed"]
     assert len(plan) == 20
+
+
+def test_lane_following():
+    """고정 레인 추종: 연속한 두 목표 사이에 x와 y가 동시에 바뀌지 않는다(대각선 이동 없음)."""
+    for rail in (False, True):
+        plan = make_plan({**ROUTE, "rail": rail})
+        start = (ROUTE["gate_x"], ROUTE["bay_y"])
+        prev = start
+        for s in plan:
+            x, y, _ = s["target"]
+            assert abs(x - prev[0]) < 1e-9 or abs(y - prev[1]) < 1e-9, (s["name"], prev, (x, y))
+            prev = (x, y)

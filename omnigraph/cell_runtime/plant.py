@@ -54,6 +54,7 @@ class CellPlant:
     def __init__(self, stage, config):
         self.stage, self.config = stage, config
         self.layer = None
+        self.prev_edit_target = None
         self.env = None
         self.units = {}                   # "L"/"R" → MountSide
         self.fasten = {}                  # "L"/"R" → FastenController
@@ -108,6 +109,11 @@ class CellPlant:
                 waiting.SetActive(True)
         with Usd.EditContext(self.stage, session):          # 앱 업데이트 콜백이라 편집 대상이 root일 수 있다
             self._show(False)
+        # PhysX는 매 스텝 몸체 자세를 stage의 편집 대상에 쓴다(updateToUsd). 기본 편집 대상(root)은 설비를 만든
+        # live 레이어보다 약해서, 써도 live 레이어의 처음 자세에 가려 GUI에서 로봇 팔이 멈춰 보였다(2026-11-29).
+        # → 설비가 있는 동안 편집 대상을 live 레이어로 둔다. Runtime.clear_plant()가 되돌린다.
+        self.prev_edit_target = self.stage.GetEditTarget()
+        self.stage.SetEditTarget(Usd.EditTarget(self.layer))
         self.state = "built"
         carb.log_warn("[CellGraph] 물리 설비 생성 (장착 로봇 %d, 스테이션 %d)"
                       % (len(self.env.cell.mount_arms), len(self.env.cell.stations)))

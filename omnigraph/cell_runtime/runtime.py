@@ -70,6 +70,10 @@ class Runtime:
         from .fasten import SESSION_ROOTS
         layer = self.stage.GetSessionLayer()
         if self.plant is not None and self.plant.layer is not None:
+            if self.plant.prev_edit_target is not None:
+                self.stage.SetEditTarget(self.plant.prev_edit_target)
+            elif self.stage.GetEditTarget().GetLayer() == self.plant.layer:
+                self.stage.SetEditTarget(Usd.EditTarget(self.stage.GetRootLayer()))
             ident = self.plant.layer.identifier
             paths = list(layer.subLayerPaths)
             if ident in paths:

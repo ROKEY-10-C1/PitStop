@@ -12,7 +12,9 @@ def clamp(value, limit):
 
 def make_plan(r):
     """mission.py의 bring+discharge 계획을 그래프용 단순 단계로 옮긴 것."""
-    gate = (r["gate_x"], r["bay_y"], 0.)
+    # 게이트는 셀 라인(y=0) 위다. 입고 통로 (gate_x, bay_y) → 통로를 따라 (gate_x, 0) → +x로 정차점
+    # (wheel_cell/layout.py 레인). 예전에는 (gate_x, bay_y)라 게이트→정차점이 맵을 대각선으로 가로질렀다.
+    gate = (r["gate_x"], 0., 0.)
     aisle = (r["gate_x"], r["bay_y"], r["yaw"]["in"])
     aisle_fwd = (r["gate_x"], r["bay_y"], 0.)
     slot = (r["slot_x"][0], r["bay_y"], r["yaw"]["in"])
