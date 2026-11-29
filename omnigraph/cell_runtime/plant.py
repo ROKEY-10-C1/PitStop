@@ -94,7 +94,6 @@ class CellPlant:
             self.env = MC.CellEnv(None, int(self.config.get("seed", 1)), stage=self.stage, car_dynamic=True,
                                   out=out, dock_x=process.INDEX_X)
             self._mount_on_carriages()
-            self._drop_unused_stops()
             # physics.Cell(start="gate")가 입고 칸 1의 차를 끈다 — 그 차는 보이는 AMR이 실어 온다
             waiting = self.stage.GetPrimAtPath(self.config["buffer_car"])
             if waiting:
@@ -109,14 +108,6 @@ class CellPlant:
         self.state = "built"
         carb.log_warn("[CellGraph] 물리 설비 생성 (장착 로봇 %d, 스테이션 %d)"
                       % (len(self.env.cell.mount_arms), len(self.env.cell.stations)))
-
-    def _drop_unused_stops(self):
-        """레일 셀은 B에만 도킹한다: A(DockClamp_*)·C(FinalDockClamp_*) 바닥 클램프를 끈다(물리 파싱 전)."""
-        live = self.stage.GetPrimAtPath(self.env.ROOT)
-        off = [c for c in live.GetChildren() if c.GetName().startswith(("DockClamp_", "FinalDockClamp_"))]
-        for prim in off:
-            prim.SetActive(False)
-        carb.log_warn("[CellGraph] 레일 셀: A·C 도크 클램프 %d개 끔" % len(off))
 
     def _mount_on_carriages(self):
         """장착 로봇 root_joint(World 고정)를 캐리지에 붙인다. 물리 파싱 전(만든 직후)에 한다.

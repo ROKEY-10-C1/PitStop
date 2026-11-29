@@ -106,7 +106,6 @@ def check_layout(stage, seed):
         return False
     print("PASS layout clearance",flush=True)
     cell=Cell(stage,seed,robots=False,start="gate")
-    completions=({"front_mounted"}, {"front_fastened","rear_mounted"}, {"rear_fastened"})
     reported=set()
     try:
         # 70 s: B·C floor clamps add ~9 s (close 2.4 s, release wait 1 s, twice); the exit is at ~58 s.
@@ -128,12 +127,12 @@ def check_layout(stage, seed):
                 x=cell.api.get_rigidbody_transformation(cell.carrier.path)["position"][0]
                 car_x=cell.api.get_rigidbody_transformation(cell.car_path)["position"][0]
                 print("AMR_STOP",stop,"deck_x",round(x,4),"car_x",round(car_x,4),flush=True)
-                if abs(x-LAYOUT.stops[stop])>.01 or abs(car_x-x)>.05:
+                if abs(x-cell.amr_stops[stop])>.01 or abs(car_x-x)>.05:
                     return False
-                if stop==3:
-                    print("PASS AMR force-driven stops and forward exit",flush=True)
+                if stop==len(cell.amr_stops)-1:
+                    print("PASS AMR force-driven B dock and forward exit",flush=True)
                     return True
-                completed=completions[stop]
+                completed={"front_mounted","rear_mounted","front_fastened","rear_fastened"}   # B dock: all four
                 # Probe-only completion signals. Production must provide real verification.
                 if (cell.advance_amr(completed=set(),robots_clear=True,load_secured=True) or
                     cell.advance_amr(completed=completed,robots_clear=False,load_secured=True) or

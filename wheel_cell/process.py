@@ -35,6 +35,10 @@ AMR_GATE_LIFT = -.12
 AMR_DOCKED = 8.                    # order start (at the gate) -> docked
 AMR_LIFTED = AMR_DOCKED+3.
 DOCK_X, INDEX_X, FINAL_X, EXIT_X = LAYOUT.stops
+# Rail cell (2026-11-29): the AMR docks once at B and the robots travel on rails. DOCK_X (A) stays the frame the
+# fixed-cell mount bench is taught in (wheel_mount_sim); the carrier docks at CELL_DOCK_X.
+CELL_DOCK_X = INDEX_X
+CELL_STOPS = (CELL_DOCK_X, EXIT_X)  # AMR: dock -> forward exit (no A/C index moves)
 AMR_OUT_GATE = max(6., (EXIT_X-FINAL_X)/.8)  # stop C -> forward exit
 # Forward exit -> east return aisle (straight), then crab -y to the outbound lane head as on the
 # west aisle (AMR_AT_GATE). The car no longer backs through the cell to the gate.

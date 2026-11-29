@@ -12,7 +12,7 @@ from physical_data import AMR_SPEED_X, AMR_SPEED_Y, AMR_TRACTION_COEFFICIENT, AM
 from physical_data import DOCK_CLAMP_CLOSED, DOCK_CLAMP_FORCE, DOCK_CLAMP_OPEN, DOCK_CLAMP_SPEED, DOCK_CLAMP_STIFFNESS
 from sim_util import body, constrain, cube, drive, mass_properties, material, pose, reference, vec
 from live_params import ROOT
-from process import DOCK_X
+from process import CELL_DOCK_X
 
 LOCATOR_STROKE = .06
 
@@ -24,7 +24,7 @@ class Carrier:
         self.path=str(deck.GetPath())
         self.lift_path=str(lift.GetPath())
         self.start=Gf.Vec3d(UsdGeom.Xformable(deck).GetOrderedXformOps()[0].Get())
-        self.waypoints=(Gf.Vec3d(self.start[0],0.,0.),Gf.Vec3d(DOCK_X,0.,0.))
+        self.waypoints=(Gf.Vec3d(self.start[0],0.,0.),Gf.Vec3d(CELL_DOCK_X,0.,0.))
         self.index_target=None
         self.index_arrived=False
         self.clamp_release_time=0.
@@ -36,7 +36,7 @@ class Carrier:
         self.lift_target=0.
         self.clamp_target=0.
         self.clamps=[]
-        self.stop_clamps={}             # index stop x -> clamps closed while the AMR works there (B, C)
+        self.stop_clamps={}             # index stop x -> clamps closed while the AMR works there (none in the rail cell)
         self.stop_clamp_target=0.
         self.locators=[]
         self.locator_root=ROOT+"/HangerLocator"
@@ -91,7 +91,7 @@ class Carrier:
             target.Set(0. if up else -LOCATOR_STROKE)
 
     def add_clamp(self,stage,path,source,stop_x=None):
-        """Floor dock clamp: the dock stop (A) when stop_x is None, else an index stop (B, C)."""
+        """Floor dock clamp: the dock stop (B, rail cell) when stop_x is None, else an index stop."""
         base=reference(stage,path+"/Base",source+"/Base")
         collider(base)
         start,orientation=pose(stage,source+"/Slide",0.)
@@ -208,7 +208,7 @@ class Carrier:
         rate=stage.GetTimeCodesPerSecond()
         begins=0.
         for axis,distance,speed in (("transY",-self.start[1],AMR_SPEED_Y),
-                                    ("transX",DOCK_X-self.start[0],AMR_SPEED_X)):
+                                    ("transX",CELL_DOCK_X-self.start[0],AMR_SPEED_X)):
             target=drive(joint,axis,0.,stiffness,damping,max_force)
             target.Set(0.,0.)
             target.Set(0.,rate*begins)

@@ -104,7 +104,7 @@ def load_route_config():
         "gate_x": cell_process.AMR_GATE_X,
         "bay_y": cell_process.AMR_BAY_Y,
         "slot_x": list(cell_process.BUFFER_SLOT_X),
-        "stops": {"A": cell_process.DOCK_X, "B": cell_process.INDEX_X, "C": cell_process.FINAL_X},
+        "stops": {"B": cell_process.CELL_DOCK_X},       # 레일 셀: B에 한 번 도킹
         "exit_x": cell_process.EXIT_X,
         "return_x": cell_process.RETURN_X,
         "lift": {"entry": 0., "carry": cell_process.AMR_LIFT_CARRY + offset,

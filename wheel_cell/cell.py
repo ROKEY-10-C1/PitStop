@@ -11,7 +11,7 @@ from physical_data import BODY_MASS, PAD_DYNAMIC_FRICTION, PAD_STATIC_FRICTION
 from physical_data import box_inertia
 from physical_data import GUIDE_DYNAMIC_FRICTION, GUIDE_STATIC_FRICTION
 from physical_data import AMR_LIFT_MASS, AMR_MASS, AMR_SIZE
-from process import AMR_BAY_Y, BUFFER_SLOT_X, STATIONS
+from process import AMR_BAY_Y, BUFFER_SLOT_X, CELL_STOPS, STATIONS
 from layout import LAYOUT
 from sim_util import body, cube, mass_properties, material, pose, reference, transform
 from live_params import HZ, INTERLOCK_FAULTS, MIN_RAIL_SPACING, REFERENCE, ROOT, TERMINAL_PHASES
@@ -19,6 +19,9 @@ from carrier import Carrier
 from live_robot import Robot
 from station import make_station
 from wheel import collision_web
+
+
+DOCK_CLAMP="/RearDockClamp_"   # B floor clamps (build.dock_clamps), the rail-cell dock
 
 
 class Cell:
@@ -40,9 +43,10 @@ class Cell:
         self._quiet_pairs=set()
         self.dock_ready_time=None
         datums=stage.GetPrimAtPath("/World/LayoutDatums")
-        self.amr_stops=tuple(datums.GetAttribute("cell:amrStopsX").Get()) if datums else LAYOUT.stops
-        if self.amr_stops != LAYOUT.stops:
+        if datums and tuple(datums.GetAttribute("cell:amrStopsX").Get()) != LAYOUT.stops:
             raise ValueError("Rebuild the stage or run with the CELL_LAYOUT_CONFIG used to build it")
+        # Rail cell: the AMR docks once at B and leaves forward (the robots travel on rails, no A/C stops)
+        self.amr_stops=CELL_STOPS
         self.amr_stop=0
         self.amr_index_pending=False
         self.pending=[]
@@ -72,15 +76,13 @@ class Cell:
         mass_properties(lift,(0.,0.,.58),box_inertia(AMR_LIFT_MASS,(3.52,.88,.66)))
         self.carrier=Carrier(stage,deck,lift)
         reference(stage,ROOT+"/DockedAMR/Visual",REFERENCE+"/Carrier/AMR")
+        # Dock clamps: the B floor clamps (build.dock_clamps "RearDockClamp") lock the AMR at the rail-cell dock.
+        # The A ("DockClamp") and C ("FinalDockClamp") clamps of the old A->B->C process are not built.
         for axle in range(2):
             for side in (0,2):
-                clamp=f"/DockClamp_{axle}_{side}"
-                self.carrier.add_clamp(stage,ROOT+clamp,REFERENCE+clamp)
-                # Index stops B and C have their own floor clamps (build.dock_clamps); closed while the robots work.
-                for prefix,stop in (("RearDockClamp",1),("FinalDockClamp",2)):
-                    clamp=f"/{prefix}_{axle}_{side}"
-                    if stage.GetPrimAtPath(REFERENCE+clamp):
-                        self.carrier.add_clamp(stage,ROOT+clamp,REFERENCE+clamp,self.amr_stops[stop])
+                clamp=f"{DOCK_CLAMP}{axle}_{side}"
+                if stage.GetPrimAtPath(REFERENCE+clamp):
+                    self.carrier.add_clamp(stage,ROOT+clamp,REFERENCE+clamp)
         car=body(stage,ROOT+"/CN7",car_start,None,BODY_MASS)
         PhysxSchema.PhysxContactReportAPI.Apply(car).CreateThresholdAttr(0.)
         # The replay hierarchy contains wheel/nut animation, not just the car shell.
@@ -258,7 +260,7 @@ class Cell:
         if self._robot_of(collider0) or self._robot_of(collider1):
             return False
         for face,other in ((collider0,collider1),(collider1,collider0)):
-            if face.startswith((self.carrier.path+"/Support_",ROOT+"/DockClamp_")):
+            if face.startswith((self.carrier.path+"/Support_",ROOT+DOCK_CLAMP)):
                 return False
             if any(face.startswith(z+"/") for z in self.zone_bodies):
                 return False
@@ -284,7 +286,7 @@ class Cell:
 
     def advance_amr(self, *, completed, robots_clear, load_secured):
         """Accept measured completion/safety from the process controller before moving."""
-        needed=({"front_mounted"}, {"front_fastened","rear_mounted"}, {"rear_fastened"})
+        needed=({"front_mounted","rear_mounted","front_fastened","rear_fastened"},)   # B dock -> exit
         if (self.amr_stop>=len(needed) or self.amr_index_pending or self.buffer_active or
             not robots_clear or not load_secured or self.interference or
             any(unit.phase in INTERLOCK_FAULTS for unit in self.stations) or
@@ -311,7 +313,7 @@ class Cell:
             if self.amr_index_pending and self.carrier.index_arrived:
                 self.amr_stop+=1
                 self.amr_index_pending=False
-                self.pending.append((self.seconds,"AMR",("park_a","index_b","index_c","exit")[self.amr_stop]))
+                self.pending.append((self.seconds,"AMR",("dock_b","exit")[self.amr_stop]))
         if self.carrier.ready and self.dock_ready_time is None:
             self.dock_ready_time=self.seconds
             self.pending.append((self.seconds,"AMR","docked"))
@@ -375,7 +377,7 @@ class Cell:
             for face,other in ((collider0,collider1),(collider1,collider0)):
                 if face.startswith(self.carrier.path+"/Support_") and other in (ROOT+"/Floor","/World/Factory/DockPlate"):
                     self.carrier.grounded=True
-                if face.startswith(ROOT+"/DockClamp_") and face.endswith("/Pad") and other==self.carrier.path+"/Collision":
+                if face.startswith(ROOT+DOCK_CLAMP) and face.endswith("/Pad") and other==self.carrier.path+"/Collision":
                     self.carrier.clamp_contacts.add(face)
                 zone=next((z for z in self.zone_bodies if face.startswith(z+"/")),None)
                 if zone and not other.startswith(zone.rsplit("/",1)[0]+"/Wheel") \
