@@ -1,9 +1,10 @@
 """체결 로봇 칸 — wheel_fasten_sim/fastening.py의 FastenController(설비 plant.CellPlant가 만들고 매 스텝 갱신).
 
 명령 "<corner>:<step>", side left = FL·RL, right = FR·RR:
-    tighten   전륜은 B, 후륜은 C에 정차해 있을 때. 후륜은 그 후륜의 이송 유지 관절을 풀고 시작한다.
-    reload    C에 정차해 있을 때(AGENTS.md: "2.720 m 추가 전진 → 재장전·후륜 체결"). 이동 중 재장전은
-              새 너트(강체·관절)를 만들어 PhysX가 낡은 차체 자세를 읽게 할 수 있다(mount_control --fasten 시험).
+    tighten   그 바퀴 작업 위치에서(plant.hub_ready): 레일 셀은 캐리지 P0(전륜)·P-(후륜), 고정 셀은 B(전륜)·C(후륜).
+              고정 셀 후륜은 그 후륜의 이송 유지 관절을 풀고 시작한다.
+    reload    레일 셀은 P0(매거진이 캐리지에 실려 있음), 고정 셀은 C. 차가 움직이는 동안 재장전하지 않는다:
+              새 너트(강체·관절)를 만들면 PhysX가 낡은 차체 자세를 읽을 수 있다(mount_control --fasten 시험).
 순서는 FL:tighten → FL:reload → RL:tighten.
 """
 import carb
@@ -52,8 +53,7 @@ class FastenRobot(RobotSlot):
             return self.finish("fail:not_ready")
         if plant.fault:
             return self.finish("fail:fault")
-        need = "C" if (step == "reload" or wheel.startswith("R")) else "B"
-        if not (plant.stationary and plant.phase == need):
+        if not plant.hub_ready("fasten", wheel, step):
             return self.finish("fail:not_docked")
         try:
             if step == "reload":

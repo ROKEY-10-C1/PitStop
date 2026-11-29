@@ -24,6 +24,19 @@ def make_plan(r):
     def step(name, target, lift, **extra):
         return {"name": name, "target": target, "lift": lift, **extra}
 
+    if r.get("rail"):
+        # 레일 셀: B에 한 번 도킹하고 로봇이 레일로 전륜·후륜을 오간다. A·C 정차와 2.720 m 전진이 없다.
+        cell = [step("B 정차", stops["B"], "work", report="docked"),
+                step("B 작업 대기", stops["B"], "work", wait="B"),
+                step("언도크", stops["B"], "carry", report="undocked")]
+    else:
+        cell = [step("A 정차", stops["A"], "work", report="docked"),
+                step("A 작업 대기", stops["A"], "work", wait="A"),
+                step("B 정차", stops["B"], "work", report="docked_b"),
+                step("B 작업 대기", stops["B"], "work", wait="B"),
+                step("C 정차", stops["C"], "work", report="docked_c"),
+                step("C 작업 대기", stops["C"], "work", wait="C"),
+                step("언도크", stops["C"], "carry", report="undocked")]
     return [
         step("입고 칸 진입", slot, "entry"),
         step("차 집기", slot, "stand", report="picked"),
@@ -31,13 +44,7 @@ def make_plan(r):
         step("입고 통로 복귀", aisle, "carry"),
         step("입고 통로 회전", aisle_fwd, "carry"),
         step("게이트", gate, "work"),
-        step("A 정차", stops["A"], "work", report="docked"),
-        step("A 작업 대기", stops["A"], "work", wait="A"),
-        step("B 정차", stops["B"], "work", report="docked_b"),
-        step("B 작업 대기", stops["B"], "work", wait="B"),
-        step("C 정차", stops["C"], "work", report="docked_c"),
-        step("C 작업 대기", stops["C"], "work", wait="C"),
-        step("언도크", stops["C"], "carry", report="undocked"),
+        *cell,
         step("전방 출차", (r["exit_x"], 0., 0.), "carry"),
         step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),
         step("출고 통로", out_aisle, "carry"),

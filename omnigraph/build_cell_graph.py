@@ -64,6 +64,15 @@ SIM_TIME = "isaacsim.core.nodes.IsaacReadSimulationTime"
 # 로봇 칸: 이름 → (cmd 토픽, state 토픽). 계약은 wheel_mount_sim/ros2_config.py, 체결은 같은 형식(제안).
 ROBOTS = {f"{kind}_{side}": (f"{kind}_robot/{side}/cmd", f"{kind}_robot/{side}/state")
           for kind in ("mount", "fasten") for side in ("left", "right")}
+# 레일 셀(기본): 차는 B에 한 번 도킹하고, 좌우 캐리지 하나에 장착·체결 로봇 2대(+매거진)가 실려 레일로 움직인다.
+# CN7_RAIL=0이면 이전 고정 로봇 + AMR A→B→C 이동 방식.
+RAIL = os.environ.get("CN7_RAIL", "1") != "0"
+if RAIL:
+    ROBOTS.update({f"rail_{side}": (f"rail/{side}/cmd", f"rail/{side}/state") for side in ("left", "right")})
+RAIL_Y = 2.50                                   # process.ROBOT_BASE_Y (로봇 베이스 줄)
+RAIL_X = (-4.2, 6.4)                            # 레일 길이(보이기)
+CARRIAGE_P0_X = -0.33                           # 캐리지 원점 = P0의 장착 로봇 베이스(process.MOUNT_BASE_X)
+CARRIAGES = {"L": "/World/RailLeft/Carriage", "R": "/World/RailRight/Carriage"}
 FAKE_ROBOT_S = {"default": float(os.environ.get("CN7_FAKE_ROBOT_S", "2.0"))}   # 가짜 로봇 단계별 시간(s)
 # 실제 로봇 칸(MountSide·FastenController). CN7_FAKE_ROBOTS=1이면 모두 가짜 로봇(경로·토픽만 시험)
 REAL_ROBOTS = () if os.environ.get("CN7_FAKE_ROBOTS") == "1" else tuple(ROBOTS)
@@ -104,6 +113,7 @@ def load_route_config():
                   "lift": AMR_LIFT_SPEED, "accel": AMR_ACCELERATION},
         "tol": {"pos": .005, "yaw": math.radians(.2)},
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
+        "rail": RAIL,
         "auto_release_s": AUTO_RELEASE_S,
     }
     route["start"] = (route["gate_x"], route["bay_y"], route["yaw"]["in"])
@@ -111,6 +121,7 @@ def load_route_config():
 
 
 ROUTE = load_route_config()
+ROUTE_WHEELBASE = 2.72                          # fitment.WHEELBASE (캐리지 P± 이동량)
 
 
 def node_script(role):
@@ -133,7 +144,8 @@ def write_config(tx_nodes):
                    for name, (cmd, state) in ROBOTS.items()},
         "tx_nodes": list(tx_nodes),
         "plant": {"seed": PLANT_SEED, "buffer_car": CARS[0],
-                  "out_dir": os.environ.get("CN7_OUT_DIR") or os.path.join(REPO, "omnigraph", "output")}
+                  "out_dir": os.environ.get("CN7_OUT_DIR") or os.path.join(REPO, "omnigraph", "output"),
+                  "rail": rail_config() if RAIL else None}
         if REAL_ROBOTS else None,
     }
     path = os.path.join(SCENE_DIR, CONFIG)
@@ -230,6 +242,8 @@ def author(stage):
         box(stage, AMR + f"/Hanger/Crossmember_{i}", (x, 0, .83), (.31, .88, .072), (.85, .55, .1))
 
     author_fasten(stage)
+    if RAIL:
+        author_rail(stage)
 
     end = UsdGeom.XformCache(Usd.TimeCode(stage.GetEndTimeCode()))
     fitted = 0
@@ -257,6 +271,49 @@ def author(stage):
                 UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
                 fitted += 1
     return bay_y, fitted
+
+
+def rail_config():
+    """캐리지 위치는 P0 기준 x 이동량. P+ = 전륜 장착, P0 = 후륜 장착 ‖ 전륜 체결, P- = 후륜 체결."""
+    return {"carriages": CARRIAGES, "p0_x": CARRIAGE_P0_X,
+            "magazines": {"L": "/World/LeftNutMagazine", "R": "/World/RightNutMagazine"},
+            "positions": {"P0": 0., "P+": ROUTE_WHEELBASE, "P-": -ROUTE_WHEELBASE},
+            "speed": .5, "accel_s": 1.0}
+
+
+def author_rail(stage):
+    """좌우 레일(보이기)과 캐리지(키네마틱 강체). 체결 로봇의 root_joint를 캐리지에 붙이고 매거진도 캐리지와 함께 움직인다.
+    장착 로봇은 런타임에 physics.Cell이 만들므로 그때 붙인다(cell_runtime/plant.py)."""
+    from pxr import PhysxSchema
+    cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+    for side, label in ((1, "Left"), (-1, "Right")):
+        y = side * RAIL_Y
+        root = f"/World/Rail{label}"
+        UsdGeom.Xform.Define(stage, root)
+        for k, dy in enumerate((-.32, .32)):
+            box(stage, f"{root}/Beam_{k}", ((RAIL_X[0] + RAIL_X[1]) / 2, y + dy, .03),
+                (RAIL_X[1] - RAIL_X[0], .12, .06), (.35, .36, .38))
+        car = CARRIAGES["L" if side > 0 else "R"]
+        xf = UsdGeom.Xform.Define(stage, car)
+        xf.AddTranslateOp().Set(Gf.Vec3d(CARRIAGE_P0_X, y, 0.))
+        rigid = UsdPhysics.RigidBodyAPI.Apply(xf.GetPrim())
+        rigid.CreateKinematicEnabledAttr(True)
+        # 캐리지 판(보이기): 장착 로봇(0) ~ 체결 로봇(+2.60) ~ 매거진(+3.5)을 덮는다
+        box(stage, car + "/Plate", (1.55, 0., .035), (4.3, .95, .05), (.85, .55, .10))
+        robot = f"/World/{label}FastenRobot"
+        joint = UsdPhysics.FixedJoint.Get(stage, robot + "/Joints/root_joint")
+        pos0 = joint.GetLocalPos0Attr().Get()
+        joint.CreateBody0Rel().SetTargets([car])
+        joint.CreateExcludeFromArticulationAttr(True)       # 키네마틱 캐리지 → 관절 묶음 밖 고정 관절(PhysX 제약)
+        joint.GetLocalPos0Attr().Set(Gf.Vec3f(pos0[0] - CARRIAGE_P0_X, pos0[1] - y, pos0[2]))
+        mag = stage.GetPrimAtPath(f"/World/{label}NutMagazine")
+        stage.OverridePrim(mag.GetPath()).SetTypeName("Xform")
+        mx = UsdGeom.Xformable(mag)
+        if not mx.GetOrderedXformOps():
+            mx.AddTranslateOp().Set(Gf.Vec3d(0., 0., 0.))
+        mrigid = UsdPhysics.RigidBodyAPI.Apply(mag)
+        mrigid.CreateKinematicEnabledAttr(True)
+    return list(CARRIAGES.values())
 
 
 def author_fasten(stage):

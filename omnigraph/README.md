@@ -2,7 +2,7 @@
 
 Isaac Sim에서 **USD를 열고 Play만 누르면** AMR이 공정 경로를 돌고 ROS2와 통신하는 그래프를 만든다. `scene/wheel_cell.usda`는 그대로 두고 덧씌움 레이어만 만든다. 같은 장면·그래프를 standalone 루프(`run.sh`)로도 띄울 수 있다(헤드리스 반복 시험). 두 방식 모두 ROS2 송수신은 그래프의 C++ 노드가 맡는다.
 
-현재: AMR 경로 + **실제 장착 로봇 2대**(`MountSide`, 고정 셀) + **실제 체결 로봇 2대**(`FastenController`). A 전륜 장착 → B 후륜 장착·전륜 체결 → C 재장전·후륜 체결. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`). 2026-11-29 시험: 외부 시퀀서 명령만으로 4바퀴 mounted, 너트 20개, 물리 275 s(실제 772 s).
+현재(**레일 셀**, 기본): AMR이 차를 B에 한 번 도킹하고, 좌우 레일의 캐리지 하나에 **실제 장착 로봇**(`MountSide`)·**실제 체결 로봇**(`FastenController`)·너트 매거진이 실려 전륜(P+)·후륜(P0/P-)을 오간다. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`). `CN7_RAIL=0`이면 이전 고정 로봇 + AMR A→B→C 이동 방식(2026-11-29 시험: 4바퀴 mounted, 너트 20개).
 설계: [런타임 구조](../docs/superpowers/specs/2026-11-28-omnigraph-runtime-design.md), [실제 체결 로봇](../docs/superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)
 
 ## 구조
@@ -19,6 +19,7 @@ cell_runtime/            Play 중에 도는 패키지 (ScriptNode가 import)
   amr.py                 Amr: 경로 이동·차 운반·장면 반영·발행 값 쓰기, A~C 물리 설비 교대
   plant.py               CellPlant: Play 뒤 physics.Cell(장착 셀·타이어 공급·AMR 위 차)을 만들고 인터록·이동·로봇 제어
   mount.py               MountRobot(장착 로봇 칸, mount_control.MountSide 단계)
+  rail.py                RailSlot(레일 캐리지 칸: P+/P0/P- 이동)
   fasten.py              FastenRobot(체결 로봇 칸)
   plan.py                경로 단계 make_plan()
   robots.py              RobotSlot(로봇 칸 틀), FakeRobot
@@ -70,20 +71,24 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 - **한 번에 시뮬레이터 하나만** 띄운다. 같은 domain에 둘이 뜨면 시퀀서가 다른 쪽의 latched 상태를 받는다.
 - Isaac PC(10.10.0.1)에서 쓸 때는 저장소를 그대로 복제해 같은 명령을 쓴다. `amr_part/tools/isaac_run.py`로 실행 중인 Isaac에 빌더만 보내는 방식은 브리지 lib 문제로 체결 장면에서 죽는다.
 
-## 공정
+## 공정 (레일 셀)
 
 ```text
-입고 칸 1(차 집기) → 게이트 → A → B → C → 전방 출차 → 동쪽 복귀 통로 → 출고 칸 1 → 빈 차 복귀
-                       └ A 도킹~C 언도크: 물리 설비로 교대 ┘
+입고 칸 1(차 집기) → 게이트 → B 도킹(물리 설비로 교대) → 작업 → 언도크 → 전방 출차 → 동쪽 복귀 통로 → 출고 칸 1 → 빈 차 복귀
+
+캐리지(좌우 각각)   장착 로봇 x   체결 로봇 x   작업
+  P+ (+2.720 m)        2.39          4.99       전륜 장착
+  P0                  -0.33          2.27       타이어 집기, 후륜 장착 ‖ 전륜 체결, 재장전
+  P- (-2.720 m)       -3.05         -0.45       후륜 체결
 ```
 
-- **A 도킹(`docked`)**: 보이는 AMR·차를 숨기고 A에 주차해 둔 물리 차·AMR을 보인다.
-- **A**: `mount_*`에 FL/FR 장착 단계. 허브 쪽 단계(`align`·`insert`·`release`)는 그 바퀴 정차점에서만 받는다.
-- **A 출발 인터록**: FL·FR mounted, 장착 로봇 대기, 휠-허브 10 mm 이하. 이동은 `car_move`(+2.720 m) + `car_align`.
-- **B**: RL/RR 장착 ‖ `fasten_*`에 `FL:tighten`/`FR:tighten`. **B 출발**: RL·RR mounted + 전륜 체결 완료. 후륜 이송 유지 관절을 걸고 C로.
-- **C**: `FL:reload`/`FR:reload`(C에서만) → `RL:tighten`/`RR:tighten`(그 후륜 유지 관절 해제). **C 출발**: 후륜 체결 완료(PARK 포함).
-- 언도크 때 물리 차를 숨기고 운동학 AMR로 돌아와 차의 휠·너트 4코너를 보인다. 설비 오류면 AMR이 멈추고 `/amr/state`에 `fault`.
-- **Stop**하면 live 레이어와 session 변경을 지우고, 다음 Play에 설비를 새로 만든다.
+- 시퀀서 순서(좌우 동시): P0 전륜 타이어 집기 → `P+:move` → 전륜 장착(transfer … judge) → `P0:move` → 후륜 장착 ‖ `FL:tighten`·`FL:reload` → `P-:move` → `RL:tighten` → `P0:move` → B 허가.
+- 캐리지: 키네마틱 강체. 로봇 `root_joint`를 캐리지에 붙이고(관절 묶음 밖 고정 관절, PhysX 제약), 장착 로봇은 관절 묶음 뿌리를 `world` 링크로 옮겨 DOF 순서(joint1~6)를 지킨다. 매거진도 같은 이동 목표로 움직인다. 이동은 quintic, 2.72 m에 약 10 s.
+- 집기 직후(벨트 위 50 mm)에 캐리지를 움직이면 먼저 250 mm 위로 들어 올린다(그대로 옆으로 가면 픽업 구역 가이드에 걸려 타이어가 빠졌다). 이동이 끝나면 장착 로봇 IK 기준(`set_base`)과 그 사이클의 World 점(`shift_world`)을 옮긴다.
+- 캐리지 이동 인터록: 그 쪽 두 로봇이 쉬고, 장착 로봇 마지막 단계가 집기·홈·판정, 체결 로봇이 대기·재장전 완료·PARK 복귀일 때만.
+- B 출발 인터록: 4바퀴 mounted, 4바퀴 체결 완료(PARK 포함), 양쪽 캐리지 P0.
+- 설비 준비 때 장착 로봇 베이스(1 mm)와 link6 실측-FK(5 mm)를 검사해 어긋나면 설비 오류로 멈춘다.
+- 이전 고정 셀(`CN7_RAIL=0`)은 A 도킹 교대, A→B·B→C `car_move` + `car_align`, 재장전은 C.
 
 ## 토픽
 
@@ -106,6 +111,8 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 - 체결: side left = FL·RL, right = FR·RR. 단계 `tighten`(전륜 B, 후륜 C), `reload`(C). 순서는 `FL:tighten` → `FL:reload` → `RL:tighten`.
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `state`(순서 위반), `fault`, 그리고 컨트롤러 실패 `timeout`·`ik`·`wheel`·`path`·`magazine`·`align`·`reload`·`nut`·`control`.
 - 허가 `/wheel_cell/amr_release`: `{"amr","order","cycle","station"}`이 `/amr/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
+- 레일(레일 셀): `/rail/<side>/cmd` `"P+:move"`·`"P0:move"`·`"P-:move"` → `/rail/<side>/state` `"<pos>:move:done|fail:<r>"`.
+  실패 사유: `not_ready`, `moving`, `mount_busy`, `mount_at_hub`, `fasten_not_clear`, `fault`. 허브 쪽 장착 단계(transfer·align·insert·release)는 FL·FR P+, RL·RR P0에서, 체결은 전륜·재장전 P0, 후륜 P-에서만 받는다.
 - 그 밖은 [`../wheel_part/INTERFACE.md`](../wheel_part/INTERFACE.md).
 
 ## 확인
@@ -122,7 +129,6 @@ ros2 topic pub --once /mount_robot/left/cmd std_msgs/msg/String "data: FL:pick" 
 
 ## 다음 단계
 
-1. 레일 방식(진행 중): 차는 B에 한 번 도킹하고 로봇이 레일로 전륜·후륜 위치를 오간다.
 2. 차 여러 대: 지금 물리 설비는 1사이클용이다. 2대째부터는 설비 초기화가 필요하다.
 3. 속도: 체결 중에는 실시간보다 느리다. 위치 발행을 솎고, 드문 구독은 렌더 틱으로 옮긴다.
 4. `amr_part/tools/isaac_amr_graph.py`, `isaac_live_ros.py`, `isaac_amr_bridge.py`를 deprecated로 표시한다. `mission.py`·`amr_task.py` 등 ROS 노드는 유지한다.

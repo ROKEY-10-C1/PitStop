@@ -62,3 +62,10 @@ def test_fake_robot_bad_cmd_and_reset():
     r.request("RL:tighten")
     r.reset()
     assert not r.busy and r.update(5.) is None
+
+
+def test_rail_plan():
+    plan = make_plan({**ROUTE, "rail": True})
+    assert [s["wait"] for s in plan if "wait" in s] == ["B"]
+    assert [s["report"] for s in plan if "report" in s] == ["picked", "docked", "undocked", "placed"]
+    assert len(plan) == 20

@@ -269,8 +269,8 @@ class Amr:
                     carb.log_warn("[CellGraph] %s 자동 허가 (%.1f s) — 셀 미연결 시험용" % (station, timeout))
                     self.auto_noted = True
                 done = True
-            if station == "A" and self.plant is not None and not self.physical and self.plant.ready \
-                    and self.plant.phase == "idle":
+            if self.plant is not None and station == self.plant.first_station and not self.physical \
+                    and self.plant.ready and self.plant.phase == "idle":
                 self.enter_plant()                 # 설비가 AMR 도착 뒤에 준비된 경우
             if done:
                 ok, why = self.gate(station)
@@ -305,12 +305,14 @@ class Amr:
             report = step.get("report")
             if report == "docked" and self.plant is not None and self.plant.ready:
                 self.enter_plant()
-            if step.get("wait") in ("A", "B") and self.physical:
+            final = self.plant.final_station if self.plant is not None else None
+            if step.get("wait") in ("A", "B") and self.physical and step["wait"] != final:
                 self.plant.begin_move(step["wait"])
-            if step.get("wait") == "C" and self.physical:
+            if step.get("wait") == final and self.physical:
                 self.leave_plant()
             if report and report.startswith("docked"):
-                station = "C" if report.endswith("_c") else ("B" if report.endswith("_b") else "A")
+                nxt = self.plan[self.index + 1] if self.index + 1 < len(self.plan) else {}
+                station = nxt.get("wait") or ("C" if report.endswith("_c") else ("B" if report.endswith("_b") else "A"))
                 self.publish_station(station)      # /amr/dock_pose를 /amr/state보다 먼저
             if report:
                 self.report(report)

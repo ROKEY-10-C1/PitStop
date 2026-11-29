@@ -3,15 +3,15 @@
 토픽 계약은 wheel_mount_sim/ros2_config.py: "<wheel>:<step>" → "<wheel>:<step>:done|fail:<reason>|busy".
 단계 매핑은 standalone ROS2 실행(wheel_mount_sim/cell_mount_ros2.py step_program)과 같다:
     prepare, wait_tire, pick(측정+집기), transfer, align, insert, release(놓고 후퇴), home, judge
-허브 쪽 단계(align, insert, release)는 차가 그 바퀴의 정차점에 서 있을 때만 받는다(FL·FR: A, RL·RR: B).
+허브 쪽 단계(transfer, align, insert, release)는 로봇이 그 바퀴 작업 위치에 있을 때만 받는다(plant.hub_ready):
+레일 셀은 캐리지 P+(FL·FR)·P0(RL·RR), 고정 셀은 차 정차점 A(FL·FR)·B(RL·RR).
 """
 import carb
 
 from .robots import RobotSlot
 
 STEPS = ("prepare", "wait_tire", "pick", "transfer", "align", "insert", "release", "home", "judge")
-AT_HUB = ("align", "insert", "release")
-STOP_OF = {"FL": "A", "FR": "A", "RL": "B", "RR": "B"}
+AT_HUB = ("transfer", "align", "insert", "release")
 
 
 class MountRobot(RobotSlot):
@@ -45,7 +45,7 @@ class MountRobot(RobotSlot):
             return self.finish("fail:fault")
         if unit.busy():
             return self.finish("busy")
-        if step in AT_HUB and not (plant.stationary and plant.phase == STOP_OF[wheel]):
+        if step in AT_HUB and not plant.hub_ready("mount", wheel, step):
             return self.finish("fail:not_docked")
         station = plant.stations[wheel]
         if unit.station is not station:
@@ -96,4 +96,6 @@ class MountRobot(RobotSlot):
         if step == "judge" and self.outcome == "done":
             carb.log_warn("[CellGraph] %s %s 장착 판정: %s" % (self.name, wheel, self.unit.result))
         outcome, self.outcome = self.outcome, None
+        if outcome == "done":
+            self.plant.mount_last[self.side] = step
         return self.finish(outcome)

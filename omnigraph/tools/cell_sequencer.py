@@ -1,6 +1,11 @@
 """검증용 셀 시퀀서 (시스템 ROS 2 Jazzy) — 공정 순서를 ROS2 토픽만으로 OmniGraph 셀에 지시한다.
 
-시뮬레이터 쪽 코드는 모른다. 토픽 계약만 쓴다(omnigraph/README.md). 1대 1사이클:
+시뮬레이터 쪽 코드는 모른다. 토픽 계약만 쓴다(omnigraph/README.md). 1대 1사이클.
+
+레일 셀(기본, --rail): 차는 B에 한 번 도킹. 좌우 각각(동시에), 캐리지 하나에 장착·체결 로봇이 실려 있다:
+    P0 FL 타이어 집기 → 캐리지 P+ → FL 장착 → 캐리지 P0 → RL 장착 ‖ FL 체결 → FL 재장전 → 캐리지 P- → RL 체결
+    → 캐리지 P0                                                            → 좌우 모두 끝나면 B 허가
+고정 셀(--fixed): AMR이 A→B→C로 옮긴다
     A  장착 좌·우: FL, FR 장착 단계                                       → A 허가
     B  체결 좌·우: FL, FR tighten  ‖  장착 좌·우: RL, RR 장착 단계          → B 허가
     C  FL, FR reload (이동 뒤 재장전, AGENTS.md) → RL, RR tighten          → C 허가
@@ -26,17 +31,35 @@ MOUNT_STEPS = ("prepare", "wait_tire", "pick", "transfer", "align", "insert", "r
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 FLAGS = ("work_complete", "robots_clear", "load_retained", "route_clear")
 ROBOTS = [f"{kind}_{side}" for kind in ("mount", "fasten") for side in ("left", "right")]
+RAILS = [f"rail_{side}" for side in ("left", "right")]
+
+
+def rail_stages(side):
+    f, r = ("FL", "RL") if side == "left" else ("FR", "RR")
+    m, n, c = f"mount_{side}", f"fasten_{side}", f"rail_{side}"
+    return [
+        {m: [f"{f}:prepare", f"{f}:wait_tire", f"{f}:pick"]},
+        {c: ["P+:move"]},
+        {m: [f"{f}:{s}" for s in ("transfer", "align", "insert", "release", "home", "judge")]},
+        {c: ["P0:move"]},
+        {m: [f"{r}:{s}" for s in MOUNT_STEPS], n: [f"{f}:tighten", f"{f}:reload"]},
+        {c: ["P-:move"]},
+        {n: [f"{r}:tighten"]},
+        {c: ["P0:move"]},
+    ]
 
 
 class Sequencer(Node):
-    def __init__(self, timeout):
+    def __init__(self, timeout, rail=True):
         super().__init__("cell_sequencer", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.timeout = timeout
+        self.rail = rail
         self.pubs, self.queues, self.waiting = {}, {}, {}
-        for name in ROBOTS:
+        for name in ROBOTS + (RAILS if rail else []):
             kind, side = name.split("_")
-            self.pubs[name] = self.create_publisher(String, f"/{kind}_robot/{side}/cmd", 10)
-            self.create_subscription(String, f"/{kind}_robot/{side}/state",
+            base = f"/rail/{side}" if kind == "rail" else f"/{kind}_robot/{side}"
+            self.pubs[name] = self.create_publisher(String, base + "/cmd", 10)
+            self.create_subscription(String, base + "/state",
                                      lambda msg, n=name: self.on_state(n, msg.data), 10)
             self.queues[name] = deque()
             self.waiting[name] = None          # (cmd, 보낸 시각)
@@ -49,6 +72,8 @@ class Sequencer(Node):
         self.sent = set()                      # 보낸 cmd 문자열
         self.result = None
         self.log = []
+        self.stages = {side: rail_stages(side) for side in ("left", "right")} if rail else {}
+        self.stage_i = {side: -1 for side in self.stages}
         self.create_timer(.05, self.tick)
         self.say("시작: /amr/work_station 대기")
 
@@ -126,10 +151,35 @@ class Sequencer(Node):
     def at(self, station):
         return self.station is not None and self.station.get("station") == station
 
+    def tick_rail(self):
+        if self.phase == "wait_A" and self.at("B"):
+            self.phase = "B"
+        if self.phase != "B":
+            return
+        for side, stages in self.stages.items():
+            i = self.stage_i[side]
+            if i >= len(stages):
+                continue                       # 이 쪽은 끝남 — 다른 쪽을 기다린다
+            names = list(stages[i]) if i >= 0 else []
+            if i < len(stages) and all(self.idle(n) for n in names):
+                if i + 1 < len(stages):
+                    self.stage_i[side] = i + 1
+                    for name, cmds in stages[i + 1].items():
+                        self.push(name, cmds)
+                    self.say("%s 단계 %d/%d" % (side, i + 2, len(stages)))
+                else:
+                    self.stage_i[side] = len(stages)
+        if all(i >= len(self.stages[s]) for s, i in self.stage_i.items()):
+            self.release("B")
+            self.phase = "out"
+
     def tick(self):
         if self.result is not None:
             return
         self.pump()
+        if self.rail:
+            self.tick_rail()
+            return
         p = self.phase
         if p == "wait_A" and self.at("A"):
             self.push("mount_left", ["FL:" + s for s in MOUNT_STEPS])
@@ -164,9 +214,10 @@ class Sequencer(Node):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--timeout", type=float, default=120., help="명령 하나의 응답 제한(시뮬레이션 s)")
+    ap.add_argument("--fixed", action="store_true", help="고정 셀(AMR A→B→C, 레일 없음)")
     args = ap.parse_args()
     rclpy.init()
-    node = Sequencer(args.timeout)
+    node = Sequencer(args.timeout, rail=not args.fixed)
     try:
         while rclpy.ok() and node.result is None:
             rclpy.spin_once(node, timeout_sec=.1)

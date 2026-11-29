@@ -133,7 +133,7 @@ def _quat_R(q):
 
 class CellEnv:
     def __init__(self, app, seed=42, gui=False, video=True, out=None, diag=False, diag_awake=False,
-                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, fasten=False, stage=None):
+                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, fasten=False, stage=None, dock_x=None):
         """stage=None: standalone (opens the cell scene, steps PhysX itself, cameras/video). stage given: attach mode
         for the OmniGraph cell (omnigraph/cell_runtime/mount.py) — build the cell into the stage's current edit
         target, the timeline steps PhysX (Cell manual=False), no cameras/Fabric; call bind() once PhysX has the
@@ -157,7 +157,10 @@ class CellEnv:
         self.teach_dirty = False
         print("PERCEPTION", PERCEPTION, "fixed" if FIXED else "random", f"teach points {len(self.teach)}", flush=True)
         self.units = []
-        self.car_dx = 0.                   # car shift from dock A (fake index move)
+        # dock_x: where the car is parked (default dock A). The rail cell parks it once at B: car_dx starts at
+        # B - A so the taught points of the car at B (keys ...:dx2.720) apply
+        self.dock_x = process.DOCK_X if dock_x is None else float(dock_x)
+        self.car_dx = self.dock_x-process.DOCK_X   # car shift from dock A (fake index moves)
         # car body dynamic on the lift pads (AMR deck and lift kinematic = held by the locked dock clamps,
         # assets/README.md 2026-11-28); default kinematic as phase 1
         self.car_dynamic = (os.environ.get("MOUNT_CAR_DYNAMIC", "0") == "1") if car_dynamic is None else car_dynamic
@@ -299,7 +302,7 @@ class CellEnv:
         before = xc.GetLocalToWorldTransform(car)
         movers = self._car_movers()
         worlds = {p: xc.GetLocalToWorldTransform(stage.GetPrimAtPath(p)) for p in movers}
-        UsdGeom.Xformable(car).GetOrderedXformOps()[0].Set(Gf.Vec3d(process.DOCK_X, 0., 0.))
+        UsdGeom.Xformable(car).GetOrderedXformOps()[0].Set(Gf.Vec3d(self.dock_x, 0., 0.))
         xc.Clear()
         moved = before.GetInverse()*xc.GetLocalToWorldTransform(car)
         for path, world in worlds.items():
@@ -312,7 +315,7 @@ class CellEnv:
                                                         else Gf.Quatd(w.ExtractRotationQuat()))
         deck = stage.GetPrimAtPath(ROOT+"/DockedAMR")
         t = deck.GetAttribute("xformOp:translate").Get()
-        deck.GetAttribute("xformOp:translate").Set(Gf.Vec3d(process.DOCK_X, t[1], t[2]))
+        deck.GetAttribute("xformOp:translate").Set(Gf.Vec3d(self.dock_x, t[1], t[2]))
         for path in ((ROOT+"/DockedAMR", ROOT+"/DockLift") if self.car_dynamic else
                      (ROOT+"/CN7", ROOT+"/DockedAMR", ROOT+"/DockLift")):
             UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(path)).GetKinematicEnabledAttr().Set(True)
@@ -417,7 +420,7 @@ class CellEnv:
         r = self.cell.api.get_rigidbody_transformation(self.ROOT+"/CN7")
         p = np.array(r["position"], float)
         if not hasattr(self, "_car0"):
-            self._car0 = p.copy()
+            self._car0 = p-np.array([self.car_dx, 0., 0.])   # the car as it stood at dock A
         d = (p-self._car0-np.array([self.car_dx, 0., 0.]))*1000
         R = _quat_R(r["rotation"])
         return [round(float(v), 4) for v in d], round(float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))), 5)
@@ -668,9 +671,8 @@ class MountSide:
         self.jaw_v = 0.
         self.ik = LulaKinematicsSolver(robot_description_path=str(K_DIR/"rmpflow/rs080n_robot_description.yaml"),
                                        urdf_path=str(K_DIR/"rs080n_onrobot_rg2.urdf"))
-        self.base = np.asarray(info["base"], float)
-        self.ik.set_robot_base_pose(robot_position=self.base,
-                                    robot_orientation=np.array(S.quat(S.rot((0, 0, 1), info["yaw"]))))
+        self.yaw_deg = info["yaw"]
+        self.set_base(info["base"])
         self.bias = dict(R=np.eye(3), p=np.zeros(3))
         self.rng = np.random.default_rng([env.seed, self.side+2])
         self.phase = "wait_tire"
@@ -683,6 +685,20 @@ class MountSide:
         self.IDX0 = np.array([0], dtype=np.int32)
         self._prog = None
         env.units.append(self)
+
+    def shift_world(self, d):
+        """The rail carriage moved the robot (and the held wheel) by d (World): the World points the current cycle
+        stored (pick: above/clear/up, transfer: pre) move with it."""
+        d = np.asarray(d, float)
+        for name in ("above", "clear", "up", "pre"):
+            if getattr(self, name, None) is not None:
+                setattr(self, name, np.asarray(getattr(self, name), float)+d)
+
+    def set_base(self, base):
+        """Robot base in World (the rail cell moves it with its carriage; IK and the swing tuck follow)."""
+        self.base = np.asarray(base, float)
+        self.ik.set_robot_base_pose(robot_position=self.base,
+                                    robot_orientation=np.array(S.quat(S.rot((0, 0, 1), self.yaw_deg))))
 
     @property
     def contact(self):

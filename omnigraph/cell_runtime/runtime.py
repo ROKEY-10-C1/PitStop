@@ -37,7 +37,11 @@ class Runtime:
         self.real = []
         for name, spec in config["robots"].items():
             side = "L" if name.endswith("left") else "R"
-            if spec.get("real") and self.plant_cfg and name.startswith("mount"):
+            if spec.get("real") and self.plant_cfg and name.startswith("rail"):
+                from .rail import RailSlot
+                robot = RailSlot(name, side)
+                self.real.append(robot)
+            elif spec.get("real") and self.plant_cfg and name.startswith("mount"):
                 from .mount import MountRobot
                 robot = MountRobot(name, side)
                 self.real.append(robot)
