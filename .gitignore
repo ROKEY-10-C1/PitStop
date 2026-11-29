@@ -30,3 +30,6 @@ log/
 scene/cell_overlay.usda
 scene/cell_scene.usda
 scene/cell_runtime.json
+
+# 로컬 DB 비밀번호 — 커밋하지 않음
+.env

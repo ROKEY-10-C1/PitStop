@@ -759,15 +759,17 @@ class FastenController:
             batch += 1
         root = f"{prefix}/Batch_{batch}"
         nuts, holds = [], []
+        asset = stage.GetRootLayer().customLayerData.get("fastenNutAsset", "FastenNut.usda")
         try:
             for i, (rotor, offset) in enumerate(zip(obs.rotors, task.hold_offsets)):
                 path = f"{root}/Nut_{i}"
                 nut = UsdGeom.Xform.Define(stage, path).GetPrim()
-                nut.GetReferences().AddReference(str(ASSETS / "FastenNut.usda"), "/Nut")
+                nut.GetReferences().AddReference(str(ASSETS / asset), "/Nut")
                 set_initial_pose(nut, rotor.point(offset), rotor.rotation)
                 for part, material in (("Hex", "Zinc"), ("Cone", "MachinedAlloy")):
-                    stage.GetPrimAtPath(f"{path}/Visual/{part}").CreateRelationship("material:binding").SetTargets(
-                        [f"/Looks/{material}"])
+                    mesh = stage.GetPrimAtPath(f"{path}/Visual/{part}")
+                    if mesh:
+                        mesh.CreateRelationship("material:binding").SetTargets([f"/Looks/{material}"])
                 joint = UsdPhysics.FixedJoint.Define(stage, f"{root}/Retention_{i}")
                 joint.CreateBody0Rel().SetTargets([task.rotors[i]])
                 joint.CreateBody1Rel().SetTargets([path])

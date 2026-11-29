@@ -24,40 +24,42 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--through", choices=("FL", "FR", "front", "reload", "move", "full"), default="full")
-    parser.add_argument("--fabric", action="store_true")
+    parser.add_argument("--fabric", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--compact-head", action=argparse.BooleanOptionalAction, default=True,
+                        help="Use the compact five-axis head USD (default)")
     args = parser.parse_args()
 
     from isaacsim import SimulationApp
     app = SimulationApp({"headless": args.headless, "multi_gpu": False})
     try:
-        return run(app, args.headless, args.through, args.fabric)
+        return run(app, args.headless, args.through, args.fabric, compact_head=args.compact_head)
     finally:
         app.close()
 
 
-def run(app, headless, through, fabric=False):
+def run(app, headless, through, fabric=False, *, compact_head=False):
     import omni.usd
-    from isaacsim.core.api import World
     sys.path.insert(0, str(HERE.parent / "wheel_cell"))
 
     context = omni.usd.get_context()
+    stage_name = "wheel_fasten_compact.usda" if compact_head else "wheel_fasten.usda"
     wait_for_play = False
     while True:
         code, restart = run_session(
-            app, headless, through, context, wait_for_play, fabric
+            app, headless, through, context, wait_for_play, fabric, stage_name
         )
         if not restart:
             return code
-        World.clear_instance()
-        context.close_stage()
         # SimulationApp.is_running()는 스테이지가 닫힌 동안 False다.
         # 다음 루프에서 먼저 원본을 열고, 새 스테이지에서 Play를 기다린다.
         wait_for_play = True
 
 
-def run_session(app, headless, through, context, wait_for_play, fabric=False):
+def run_session(app, headless, through, context, wait_for_play, fabric=False, stage_name="wheel_fasten.usda"):
     import carb
     import omni.kit.app
+    import omni.timeline
+    from isaacsim.core.api import World
     from isaacsim.core.simulation_manager import SimulationManager
 
     settings = carb.settings.get_settings()
@@ -65,17 +67,29 @@ def run_session(app, headless, through, context, wait_for_play, fabric=False):
     manager = omni.kit.app.get_app().get_extension_manager()
     fabric_before = manager.is_extension_enabled("omni.physx.fabric")
     try:
-        return _run_session(app, headless, through, context, wait_for_play, fabric)
+        return _run_session(app, headless, through, context, wait_for_play, fabric, stage_name)
     finally:
-        SimulationManager.enable_fabric(fabric_before)
-        for key, value in before.items():
-            if value is None:
-                settings.destroy_item(key)
-            else:
-                settings.set_bool(key, value)
+        try:
+            timeline = omni.timeline.get_timeline_interface()
+            if not timeline.is_stopped():
+                timeline.stop()
+            World.clear_instance()
+            if context.get_stage():
+                context.close_stage()
+        finally:
+            SimulationManager.enable_fabric(fabric_before)
+            for key, value in before.items():
+                restore_bool_setting(settings, key, value)
 
 
-def _run_session(app, headless, through, context, wait_for_play, fabric):
+def restore_bool_setting(settings, key, value):
+    if value is None:
+        settings.destroy_item(key)
+    else:
+        settings.set_bool(key, value)
+
+
+def _run_session(app, headless, through, context, wait_for_play, fabric, stage_name):
     import carb
     import omni.timeline
     from isaacsim.core.api import World
@@ -83,8 +97,8 @@ def _run_session(app, headless, through, context, wait_for_play, fabric):
     from pxr import PhysxSchema
     from fastening import FastenCell, FastenController, FastenTask
 
-    if not context.open_stage(str(HERE / "wheel_fasten.usda")):
-        raise RuntimeError("Could not load wheel_fasten.usda")
+    if not context.open_stage(str(HERE / stage_name)):
+        raise RuntimeError(f"Could not load {stage_name}")
     while context.get_stage_loading_status()[2]:
         app.update()
     stage = context.get_stage()
@@ -93,12 +107,14 @@ def _run_session(app, headless, through, context, wait_for_play, fabric):
     if wait_for_play:
         print("READY_FOR_PLAY", flush=True)
         player = carb.settings.get_settings()
-        player.set_bool("/app/player/playSimulations", False)
+        play_setting = "/app/player/playSimulations"
+        play_before = player.get(play_setting)
+        player.set_bool(play_setting, False)
         try:
             while app.is_running() and not timeline.is_playing():
                 app.update()
         finally:
-            player.set_bool("/app/player/playSimulations", True)
+            restore_bool_setting(player, play_setting, play_before)
         if not app.is_running():
             return 1, False
     scene = PhysxSchema.PhysxSceneAPI(stage.GetPrimAtPath("/World/Physics"))
@@ -135,6 +151,16 @@ def _run_session(app, headless, through, context, wait_for_play, fabric):
         )
     controller = (FastenController(FastenTask(stage, through)) if through in ("FL", "FR")
                   else FastenCell(stage, through))
+    stop_requested = False
+
+    def on_stop(_event):
+        nonlocal stop_requested
+        stop_requested = True
+
+    # World.reset() 자체도 Stop을 발생시킬 수 있으므로 초기화 후 구독한다.
+    stop_subscription = timeline.get_timeline_event_stream().create_subscription_to_pop_by_type(
+        int(omni.timeline.TimelineEventType.STOP), on_stop
+    )
     previous = None
     frame = 0
 
@@ -146,7 +172,7 @@ def _run_session(app, headless, through, context, wait_for_play, fabric):
         "render": 0.0
     }
 
-    while app.is_running():
+    while app.is_running() and not stop_requested:
         if not world.is_playing():
             if headless or world.is_stopped():
                 break
@@ -192,7 +218,7 @@ def _run_session(app, headless, through, context, wait_for_play, fabric):
                 flush=True
             )
 
-    stopped = world.is_stopped()
+    stopped = stop_requested or world.is_stopped()
     terminal = controller.state in ("DONE", "FAILED")
     sim_time = frame * dt
     wall_time = time.perf_counter() - wall_start
@@ -220,8 +246,8 @@ def _run_session(app, headless, through, context, wait_for_play, fabric):
     print("RESULT", json.dumps(result, ensure_ascii=False), flush=True)
     if not headless:
         while app.is_running():
-            if stopped or world.is_stopped():
-
+            if stopped or stop_requested or world.is_stopped():
+                del stop_subscription
                 return int(controller.state != "DONE"), True
             if world.is_playing():
                 world.pause()
