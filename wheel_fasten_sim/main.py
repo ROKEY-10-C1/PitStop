@@ -24,8 +24,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--through", choices=("FL", "FR", "front", "reload", "move", "full"), default="full")
-    parser.add_argument("--fabric", action="store_true")
-    parser.add_argument("--compact-head", action="store_true", help="Use the compact five-axis head USD")
+    parser.add_argument("--fabric", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--compact-head", action=argparse.BooleanOptionalAction, default=True,
+                        help="Use the compact five-axis head USD (default)")
     args = parser.parse_args()
 
     from isaacsim import SimulationApp
