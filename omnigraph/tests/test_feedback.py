@@ -12,17 +12,17 @@ NAMES = ("mount_left", "fasten_right", "rail_left")
 
 
 def make(hz=10., joint_hz=50.):
-    config = {"feedback": {"hz": hz, "joint_hz": joint_hz},
+    config = {"feedback": {"hz": hz, "joint_hz": joint_hz, "amr_node": "Fb_amr"},
               "robots": {n: {"cmd_node": "Cmd_" + n, "fb_node": "Fb_" + n,
                              "joint_node": None if n.startswith("rail") else "JS_" + n} for n in NAMES}}
     robots = {"Cmd_" + n: (FakeRobot(n, {"default": 1.}), "State_" + n) for n in NAMES}
     return Feedback("/Graph", None, config, robots), robots
 
 
-def run(fb, seconds, plant=None, dt=1. / 240):
+def run(fb, seconds, plant=None, dt=1. / 240, amrs=()):
     out, fired = [], 0
     for _ in range(round(seconds / dt)):
-        fired += bool(fb.step(dt, plant, lambda node, text: out.append((node, json.loads(text)))))
+        fired += bool(fb.step(dt, plant, lambda node, text: out.append((node, json.loads(text))), amrs))
     return out, fired
 
 
@@ -47,3 +47,20 @@ def test_zero_hz_turns_off():
     fb, _ = make(hz=0., joint_hz=0.)
     out, fired = run(fb, 1.)
     assert out == [] and fired == 0
+
+
+class _Amr:
+    plan = [{"name": "입고 칸 진입"}, {"name": "B 정차"}, {"name": "B 작업 대기"}]
+    index, pose, lift, vel, physical = 1, [1.5, 0., 0.], .3, (.3, .4, 0.), False
+    work = {"amr": "amr_1", "order": "SIM-1", "cycle": "1"}
+
+
+def test_amr_feedback_lists_each_amr():
+    fb, _ = make()
+    second = _Amr()
+    second.work, second.index = {}, 3
+    out, _ = run(fb, .2, amrs=(_Amr(), second, None))
+    amrs = [d for n, d in out if n == "Fb_amr"][-1]["amrs"]
+    assert [(a["amr"], a["step"], a["index"], a["total"]) for a in amrs] == [
+        ("amr_1", "B 정차", 1, 3), ("amr_2", "끝", 3, 3)]
+    assert amrs[0]["speed"] == .5 and amrs[0]["order"] == "SIM-1" and amrs[1]["done"]

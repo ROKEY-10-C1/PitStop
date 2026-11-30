@@ -5,6 +5,7 @@
     <kind>_robot/<side>/joint_states   그래프 ROS2PublishJointState(장착·체결 4대). 관절각·속도·힘을 Isaac이 채운다
     <kind>_robot/<side>/feedback       칸마다 JSON(장착·체결·레일 6칸): 지금 단계, 제어 상태, 측정값, 캐리지 위치
     rail/<side>/feedback
+    amr/feedback                       AMR들(JSON 목록): 몇 번 AMR이 어느 과정(경로 단계)에 있는지, 위치·속도·리프트·안전
 
 joint_states 노드의 targetPrim은 설비가 만들어진 뒤(bind) 정해진다: 장착 로봇은 캐리지에 붙이며 뿌리 링크가
 바뀐다(plant._mount_on_carriages). 그래서 빌드 때가 아니라 여기서 관계를 건다.
@@ -35,6 +36,7 @@ class Feedback:
         self.slots = [(name, robots[spec["cmd_node"]][0], spec.get("fb_node"), spec.get("joint_node"))
                       for name, spec in config["robots"].items()]
         self.joint_nodes = [j for _, _, _, j in self.slots if j]
+        self.amr_node = cfg.get("amr_node")
         self.reset()
 
     def reset(self):
@@ -106,7 +108,28 @@ class Feedback:
                              "moving": fr.get("gen") is not None}
         return d
 
-    def step(self, dt, plant, queue):
+    def _amr(self, amr, default_id):
+        """AMR 한 대의 진행. Amr(cell_runtime/amr.py)와 보이기용 Amr2 모두 plan·index·pose·lift를 가진다."""
+        plan = getattr(amr, "plan", None) or []
+        index = int(getattr(amr, "index", 0))
+        work = getattr(amr, "work", None) or {}
+        pose = list(getattr(amr, "pose", (0., 0., 0.)))[:3]
+        vel = getattr(amr, "vel", None) or (0., 0., 0.)
+        safety = getattr(amr, "safety", None)
+        d = {"amr": work.get("amr", default_id), "order": work.get("order"), "cycle": work.get("cycle"),
+             "index": index, "total": len(plan), "done": index >= len(plan),
+             "step": plan[index]["name"] if index < len(plan) else "끝",
+             "x": round(float(pose[0]), 3), "y": round(float(pose[1]), 3), "yaw": round(float(pose[2]), 3),
+             "lift": round(float(getattr(amr, "lift", 0.)), 4),
+             "speed": round(float((vel[0] ** 2 + vel[1] ** 2) ** .5), 3),
+             "in_cell": bool(getattr(amr, "physical", False))}
+        if safety is not None:
+            d["safety"] = getattr(safety, "state", None)
+        if hasattr(amr, "carried"):
+            d["carrying"] = amr.carried is not None
+        return d
+
+    def step(self, dt, plant, queue, amrs=()):
         """이번 스텝에 발행할 joint_states 노드 이름 집합. feedback JSON은 queue(node, text)로 넣는다."""
         fire = set()
         if dt <= 0.:
@@ -128,4 +151,8 @@ class Feedback:
                     if node:
                         queue(node, json.dumps(self._payload(name, robot, plant), ensure_ascii=False,
                                                default=_plain))
+                if self.amr_node and amrs:
+                    rows = [self._amr(a, "amr_%d" % (i + 1)) for i, a in enumerate(amrs) if a is not None]
+                    queue(self.amr_node, json.dumps({"t": round(self.t, 4), "amrs": rows}, ensure_ascii=False,
+                                                    default=_plain))
         return fire

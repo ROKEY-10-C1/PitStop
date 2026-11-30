@@ -53,7 +53,7 @@ from isaacsim.core.utils.extensions import enable_extension  # noqa: E402
 lib = os.path.join("isaacsim.ros2.bridge", "jazzy", "lib")
 if lib not in os.environ.get("LD_LIBRARY_PATH", ""):
     carb.log_warn("LD_LIBRARY_PATH에 ROS2 브리지 lib가 없음 → omnigraph/run.sh로 실행하세요")
-for name in ("isaacsim.ros2.bridge", "omni.graph.scriptnode"):
+for name in ("isaacsim.ros2.bridge", "omni.graph.scriptnode", "isaacsim.sensors.physx"):   # 마지막: 안전 라이다
     enable_extension(name)
 carb.settings.get_settings().set("/app/omni.graph.scriptnode/opt_in", True)
 app.update()

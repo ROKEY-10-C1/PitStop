@@ -33,19 +33,21 @@ def make_plan(r):
     out_slot = (r["slot_x"][0], -r["bay_y"], r["yaw"]["out"])
     charge = r["charge"]                        # 충전 칸 (x, y): AMR은 -x를 보고 선다(wheel_cell/build.charging_bays)
 
-    def step(name, target, lift, **extra):
-        return {"name": name, "target": target, "lift": lift, **extra}
+    def step(name, target, lift, field="full", **extra):
+        # field: 안전 라이다 구역 세트(safety.py). near = 차 밑·도크 근접 작업(경고 구역 없음), idle = 서서 판정 쉼
+        return {"name": name, "target": target, "lift": lift, "field": field, **extra}
 
     # 레일 셀: B에 한 번 도킹하고 로봇이 레일로 전륜·후륜을 오간다.
-    cell = [step("B 정차", stops["B"], "work", report="docked"),
-            step("B 작업 대기", stops["B"], "work", wait="B"),
+    cell = [step("B 정차", stops["B"], "work", report="docked", field="near"),
+            step("B 작업 대기", stops["B"], "work", wait="B", field="idle"),
             # 받침대가 없으니 내리면서 바로 출발(work → carry는 다음 이동 중에 마저)
-            step("언도크", stops["B"], "carry", report="undocked", lift_tol=lift_gap(r, "work", "carry", 0.))]
+            step("언도크", stops["B"], "carry", report="undocked", field="near",
+                 lift_tol=lift_gap(r, "work", "carry", 0.))]
     full = [
-        step("입고 칸 진입", slot, "entry"),
-        step("차 집기", slot, "stand", report="picked"),
+        step("입고 칸 진입", slot, "entry", field="near"),
+        step("차 집기", slot, "stand", report="picked", field="near"),
         # 차가 받침대 위로 2 cm 넘게 뜨면 출발(나머지는 이동하면서 올림, 2026-11-30)
-        step("이송 높이", slot, "carry", lift_tol=lift_gap(r, "carry", "stand", .02)),
+        step("이송 높이", slot, "carry", field="near", lift_tol=lift_gap(r, "carry", "stand", .02)),
         step("입고 통로 복귀", aisle, "carry"),
         step("입고 통로 회전", aisle_fwd, "carry"),
         step("게이트", gate, "work"),
@@ -54,10 +56,10 @@ def make_plan(r):
         step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),
         step("출고 통로", out_aisle, "carry"),
         step("출고 통로 회전", out_turn, "carry"),
-        step("출고 칸 진입", out_slot, "carry"),
-        step("차 내려놓기", out_slot, "stand", report="placed"),
+        step("출고 칸 진입", out_slot, "carry", field="near"),
+        step("차 내려놓기", out_slot, "stand", report="placed", field="near"),
         # 행거가 차 밑에서 3 cm 내려가면 빠져나간다(나머지는 이동하면서 내림)
-        step("행거 내림", out_slot, "entry", lift_tol=lift_gap(r, "stand", "entry", .03)),
+        step("행거 내림", out_slot, "entry", field="near", lift_tol=lift_gap(r, "stand", "entry", .03)),
         # 차를 두고 바로 서쪽 통로 끝으로(동쪽 출고 통로 머리로 되돌아가지 않는다, 2026-11-30)
         step("서쪽 통로", (r["gate_x"], -r["bay_y"], r["yaw"]["out"]), "entry"),
         # 끝: 서쪽 통로 끝에서 -x로 돌아 충전 칸 줄에 맞춘 뒤 곧게 들어가 충전기 앞에 선다(2026-11-30)

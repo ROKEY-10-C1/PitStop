@@ -83,6 +83,8 @@ class FastenRobot(RobotSlot):
         if robot is None or not self.busy:
             return None
         if getattr(self, "pending", None):
+            if self.held:
+                return None                              # 외부 일시정지: 기다린 시간도 세지 않고, 캐리지도 옮기지 않는다
             wheel, step, waited = self.pending
             self.plant.fasten_prepare(self.side, wheel, step)
             if not self.plant.hub_ready("fasten", wheel, step):

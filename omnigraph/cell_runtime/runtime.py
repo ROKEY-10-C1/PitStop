@@ -7,8 +7,14 @@
 나머지(real=False)는 가짜 로봇. 실제 로봇이 쓰는 물리 설비(plant.CellPlant: 장착 셀·차·체결 컨트롤러)는
 첫 물리 스텝에 만들기를 예약하고(물리 스텝 밖에서 만든다), Stop하면 그 레이어와 session 변경을 지운다.
 매 스텝 순서: 받은 메시지 → AMR → 설비(이동·로봇 제어·셀) → 로봇 칸 상태 → 발행.
+
+외부 일시정지(/cell/hold, std_msgs/Bool): true면 하던 동작(로봇 한 단계·캐리지 이동)은 끝까지 하고 새 동작은 시작하지
+않는다. 그동안 들어온 로봇 명령은 받아 두었다가(busy로 돌려보내지 않음) false가 오면 받은 순서대로 넘긴다. AMR은 안전
+정지와 같은 감속으로 서고 다음 단계로 넘어가지 않는다. 상태는 /cell/hold_state(latched String):
+run | holding(아직 끝내는 동작이 있음) | held(모두 섬, 안전하게 손댈 수 있음).
 이 스텝의 USD 변경(관절·너트·drive 목표·보이기)은 모두 session 레이어에 쓴다.
 """
+import json
 import time
 from collections import deque
 
@@ -62,6 +68,9 @@ class Runtime:
         self.outq = {}
         self.cost = self.cost_sim = 0.
         self.cmd = self.lift_cmd = None        # 받아 두기만 함(AMR은 정해진 경로를 따름)
+        self.hold = False                      # 외부 일시정지
+        self.deferred = []                     # 일시정지 중에 받은 로봇 명령 (cmd 노드, 문자열)
+        self.hold_state = None
         tl = omni.timeline.get_timeline_interface()
         tl.set_looping(False)
         self.stop_sub = tl.get_timeline_event_stream().create_subscription_to_pop_by_type(
@@ -98,6 +107,10 @@ class Runtime:
         self.inbox.clear()
         self.outq.clear()
         self.cmd = self.lift_cmd = None
+        self.hold = False
+        self.deferred.clear()
+        self.hold_state = None
+        self.io.set("HoldPub", "inputs:data", "")
         if self.plant_cfg:
             self.clear_plant()                 # 설비·체결 관절·장전 너트·drive 목표·보이기를 원래대로
         self.plant = None                      # 다음 Play의 첫 물리 스텝에 새로 만든다
@@ -111,6 +124,34 @@ class Runtime:
         for robot in self.real:
             robot.plant = None
         self.feedback.reset()
+
+    def set_hold(self, on):
+        if on != self.hold:
+            carb.log_warn("[CellGraph] 외부 일시정지 %s" % ("시작(/cell/hold true)" if on else
+                                                    "해제(/cell/hold false) — 받아 둔 명령 %d개" % len(self.deferred)))
+        self.hold = on
+
+    def active(self):
+        """일시정지 중에도 아직 끝내고 있는 동작(AMR 감속, 로봇 한 단계, 캐리지 이동) 이름."""
+        names = []
+        amr = self.amr
+        if amr.safety.scale > 0. and amr.index < len(amr.plan) and not amr.physical:
+            names.append("amr")
+        for robot, _ in self.robots.values():
+            if robot.busy and not getattr(robot, "pending", None):
+                names.append(robot.name)
+        return names
+
+    def publish_hold(self):
+        if not self.hold:
+            state, busy = "run", []
+        else:
+            busy = self.active()
+            state = "holding" if busy else "held"
+        if state != self.hold_state:
+            self.hold_state = state
+            carb.log_warn("[CellGraph] 일시정지 상태 %s%s" % (state, (" (끝내는 중: %s)" % ", ".join(busy)) if busy else ""))
+            self.queue("HoldPub", json.dumps({"state": state, "active": busy, "deferred": len(self.deferred)}))
 
     def ensure_plant(self):
         if self.plant is not None or not self.plant_cfg:
@@ -159,9 +200,23 @@ class Runtime:
                 self.cmd = value
             elif name == "LiftCmd":
                 self.lift_cmd = value
+            elif name == "Hold":
+                self.set_hold(bool(value))
             elif name in self.robots:
+                if self.hold:
+                    self.deferred.append((name, value))
+                    carb.log_warn("[CellGraph] 일시정지 중 받아 둠: %s %s" % (name, value))
+                    continue
                 robot, state_node = self.robots[name]
                 self.queue(state_node, robot.request(value))
+        if not self.hold and self.deferred:
+            pending, self.deferred = self.deferred, []
+            for name, value in pending:            # 받은 순서대로
+                robot, state_node = self.robots[name]
+                self.queue(state_node, robot.request(value))
+        self.amr.hold = self.hold
+        for robot, _ in self.robots.values():
+            robot.held = self.hold
 
         # 발행 노드 준비(처음 두 스텝) 동안은 AMR을 진행하지 않는다: B에서 바로 시작하면(CN7_START=B) 첫 스텝의
         # docked·work_station이 준비 전 발행 노드로 가서 사라졌다(시퀀서가 B 도착을 못 받음, 2026-11-29)
@@ -173,8 +228,10 @@ class Runtime:
                 self.plant.step(dt)
             for robot, state_node in self.robots.values():
                 self.queue(state_node, robot.update(dt))
-        joints = set() if self.prime_left else self.feedback.step(dt, self.plant, self.queue)
+        joints = set() if self.prime_left else self.feedback.step(dt, self.plant, self.queue, (self.amr, self.amr2))
 
+        if not self.prime_left:
+            self.publish_hold()                    # 발행 노드 준비가 끝난 뒤(준비 실행 중 보낸 값은 사라진다)
         fire = set(self.amr.dirty) | joints
         self.amr.dirty.clear()
         if self.prime_left and 0. < dt <= .1:

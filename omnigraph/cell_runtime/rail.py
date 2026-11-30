@@ -55,6 +55,8 @@ class RailSlot(RobotSlot):
         if self.plant.fault:
             return self.finish("fail:fault")
         if getattr(self, "pending", False):
+            if self.held:
+                return None                          # 외부 일시정지: 새 이동은 풀린 뒤에 시작
             ok, why = self.plant.can_move_rail(self.side)
             if ok and not self.plant.gap_ok(self.side, mount_to=self.job[0]):
                 ok, why = False, "spacing"

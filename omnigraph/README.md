@@ -21,12 +21,14 @@ cell_runtime/            Play 중에 도는 패키지 (ScriptNode가 import)
   mount.py               MountRobot(장착 로봇 칸, mount_control.MountSide 단계)
   rail.py                RailSlot(레일 캐리지 칸: P+/P0/P- 이동)
   fasten.py              FastenRobot(체결 로봇 칸)
-  plan.py                경로 단계 make_plan()
+  plan.py                경로 단계 make_plan() (단계마다 안전 구역 세트 field: full·near·idle)
+  safety.py              안전 라이다 판정(순수): 진행 방향 경고·보호 구역, 감속·정지·1 s 뒤 재출발
+  lidar.py               PhysX 라이다 2개 읽기 → AMR 기준 점
   robots.py              RobotSlot(로봇 칸 틀), FakeRobot
   session_xform.py       한 스텝의 xformOp 쓰기를 모아 Sdf.ChangeBlock 한 번으로 씀
   graph_io.py            그래프 노드 attribute 읽기·쓰기(핸들 캐시)
 tools/cell_sequencer.py  검증용 셀 시퀀서 (시스템 ROS 2 Jazzy, 토픽만 사용)
-tests/test_pure.py       plan·robots 순수 시험
+tests/test_pure.py       plan·robots·safety 순수 시험
 scene/cell_overlay.usda  생성됨(저장소 scene/): AMR·행거·Fitted 휠/너트·그래프, 체결 장면 정리
 scene/cell_scene.usda    생성됨: 열어서 Play할 파일
 scene/cell_runtime.json  생성됨: 경로·로봇 칸·발행 노드 목록
@@ -52,7 +54,7 @@ Tick(OnPhysicsStep) ─┬→ Clock
 
 ## 실행
 
-ROS2 브리지 lib(`exts/isaacsim.ros2.bridge/jazzy/lib`)를 **Isaac을 띄우기 전에** `LD_LIBRARY_PATH`에 넣어야 한다. 실행 중에 `ros_env.py`로 미리 올리면 체결 장면을 렌더하는 첫 프레임에 Isaac이 죽는다. `run.sh`가 이 환경을 맞춘다. 둘 다 domain 102.
+ROS2 브리지 lib(`exts/isaacsim.ros2.bridge/jazzy/lib`)를 **Isaac을 띄우기 전에** `LD_LIBRARY_PATH`에 넣어야 한다. 실행 중에 `ros_env.py`로 미리 올리면 체결 장면을 렌더하는 첫 프레임에 Isaac이 죽는다. `run.sh`가 이 환경을 맞춘다. 둘 다 domain 177.
 
 ```bash
 # 터미널 1: 시뮬레이터 (처음이거나 코드를 고쳤으면 --build)
@@ -66,7 +68,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 
 - `CN7_AUTO_RELEASE`: A/B/C 자동 허가 시간(s, 기본 2.0), `none`이면 `/wheel_cell/amr_release`만 기다린다. 빌드 때 정해진다.
 - `CN7_START=B`: 차를 실은 AMR이 B에 도킹한 상태로 시작(입고 칸~게이트 생략, 시험용). 기본은 입고 칸 1에서 출발.
-- `CN7_ROS_DOMAIN`(기본 102): 그래프 ROS2 domain. 같은 LAN(10.10.0.x)에 다른 PC의 셀이 102로 떠 있으면 `/clock`·상태가 섞이므로 혼자 시험할 때 다른 값을 쓴다. 시퀀서(`cell_sequencer.sh`)도 같은 값을 따른다.
+- `CN7_ROS_DOMAIN`(기본 177): 그래프 ROS2 domain. 같은 LAN(10.10.0.x)에 다른 PC의 셀이 177로 떠 있으면 `/clock`·상태가 섞이므로 혼자 시험할 때 다른 값을 쓴다. 시퀀서(`cell_sequencer.sh`)도 같은 값을 따른다.
 - `CN7_RAIL_SPEED`(기본 1.0 m/s): 캐리지 최고 속도. 2.72 m에 약 6 s.
 - `CN7_SEED`(기본 1): 설비 시드. `CN7_FAKE_ROBOTS=1`: 설비 없이 모두 가짜 로봇(`CN7_FAKE_ROBOT_S` 단계 시간). 빌드 때 정해진다.
 - `run.sh`가 `MOUNT_FIXED=1`, `CELL_CONFIG=wheel_mount_sim/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘).
@@ -99,6 +101,15 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 - B 출발 인터록: 4바퀴 mounted, 4바퀴 체결 완료(PARK 포함), 장착 로봇 대기. 캐리지 P+ 복귀는 출차와 동시에 한다.
 - 설비 준비 때 장착 로봇 베이스(1 mm)와 link6 실측-FK(5 mm)를 검사해 어긋나면 설비 오류로 멈춘다.
 
+## 사람 감지 정지와 일시정지
+
+- 안전 라이다: AMR 앞 왼쪽·뒤 오른쪽 PhysX Lidar 2개(`LidarFL`·`LidarRR`, Gazebo AMR과 같은 SICK S300 사양 270°·0.5°·0.1~30 m). 충돌체만 본다. 장면 받침대·벽은 충돌체가 없어 안 보이고, 사람 모델 `/World/People/Person_0~2`(원기둥 충돌체, 처음엔 입고 통로 서쪽 3.5 m)를 GUI에서 끌어 경로에 놓아 시험한다.
+- 진행 방향(가려는 속도 방향, 게걸음이면 옆) 직사각형: 폭 = 외형(몸·행거 + 실은 차) + 양쪽 0.2 m. 보호 길이 = v·0.1 + v²/(2·0.25) + 0.3 m(1 m/s에서 2.4 m), 경고 = 보호 + 1.0 m. 제자리 동작(회전·리프트)은 외형 둘레 0.2 m.
+- 경고 구역 → 최고 속도 × 0.3, 보호 구역 → 0.25 m/s²로 감속해 정지, 두 구역이 1 s 비면 다시 가속. 정지 중에는 다음 단계로 넘어가지 않고, 치우면 그 자리에서 이어 간다.
+- 구역 세트(`plan.py`): `full` 통로 주행·게이트·출차, `near` 칸 진입·차 집기·내려놓기·B 정차·언도크(경고 구역 없음), `idle` B 작업 대기(물리 설비 교대 중, 판정 쉼). 구역을 완전히 끄는 단계는 없다.
+- 외부 일시정지 `/cell/hold`(std_msgs/Bool): `true`면 AMR은 같은 감속으로 서고, 로봇·캐리지는 하던 한 단계(이동)를 끝낸 뒤 멈춘다. 그동안 온 로봇 명령은 받아 두었다가 `false`가 오면 받은 순서대로 시작한다. 받아 두고 기다리던 명령(캐리지 대기 이동, 체결 대기)도 시작하지 않는다. 시퀀서는 일시정지 동안 응답 제한 시간을 세지 않는다.
+- 숫자(반응 시간·여유·감속 배율)는 추정값이다. SICK S300·KMP 1500 안전 구역 사양을 찾으면 출처와 함께 `cell_runtime/safety.py`를 바꾼다.
+
 ## 토픽
 
 내보내는 토픽:
@@ -112,10 +123,14 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 | `/amr/state` | std_msgs/String | `picked`, `docked*`, `undocked`, `placed`, `charging`(충전 칸 주차, 공정 끝), `fault` (바뀔 때 1번) |
 | `/amr/dock_pose` | geometry_msgs/PoseStamped | 도킹 확인 위치 |
 | `/mount_robot/<side>/state`, `/fasten_robot/<side>/state` | std_msgs/String | `<wheel>:<step>:done\|fail:<r>\|busy` |
+| `/amr/safety` | std_msgs/String | 안전 JSON (`amr`, `state` clear·slow·stop, `field` full·near·idle, `hold`, `nearest_m`, `stopped_s`), 바뀔 때 1번, latched |
+| `/cell/hold_state` | std_msgs/String | 일시정지 JSON (`state` run·holding·held, `active` 끝내는 중인 칸, `deferred` 받아 둔 명령 수), latched |
+| `/scan_front_left`, `/scan_rear_right` | sensor_msgs/LaserScan | 안전 라이다 (12.5 Hz, frame `LidarFL`·`LidarRR`) |
 | `/mount_robot/<side>/joint_states`, `/fasten_robot/<side>/joint_states` | sensor_msgs/JointState | 팔 관절각·속도·힘 (기본 50 Hz `CN7_JOINT_HZ`, 0이면 끔). 설비가 만들어진 뒤부터 |
 | `/mount_robot/<side>/feedback`, `/fasten_robot/<side>/feedback`, `/rail/<side>/feedback` | std_msgs/String | 진행 JSON (`t`, `job`, `busy`, `held`; 체결 `ctrl` 상태·측정값·`elapsed`; 레일 `pos`·`x`·`moving`). 기본 10 Hz `CN7_FEEDBACK_HZ` (`cell_runtime/feedback.py`) |
+| `/amr/feedback` | std_msgs/String | AMR 진행 JSON `{"t", "amrs": [{"amr", "order", "step"(경로 단계 이름), "index", "total", "x", "y", "yaw", "lift", "speed", "in_cell", "safety"?, "carrying"?}]}`, 10 Hz (`CN7_FEEDBACK_HZ`) |
 
-받는 토픽: `/cmd_vel`, `/amr/lift_cmd`(받아 두기만 함), `/wheel_cell/events`, `/wheel_cell/amr_release`, `/mount_robot/<side>/cmd`, `/fasten_robot/<side>/cmd` (`<wheel>:<step>`).
+받는 토픽: `/cmd_vel`, `/amr/lift_cmd`(받아 두기만 함), `/cell/hold`(std_msgs/Bool, true 일시정지·false 이어서), `/wheel_cell/events`, `/wheel_cell/amr_release`, `/mount_robot/<side>/cmd`, `/fasten_robot/<side>/cmd` (`<wheel>:<step>`).
 
 - 장착: `cn7_common/contract.py` 계약(단계 `prepare`, `wait_tire`, `pick`, `transfer`, `align`, `insert`, `release`, `home`, `judge`).
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `order`(같은 바퀴의 바로 앞 단계가 done이 아님, `prepare`는 바퀴 처음에만), `fault`, 그리고 장착 실패 사유(`pick`·`ik`·`jam`·`release`·`timeout`·`feed`).
@@ -130,12 +145,16 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=102
+export ROS_DOMAIN_ID=177
 ros2 topic echo /amr/state --qos-durability transient_local
 ros2 topic echo /fasten_robot/left/state
 ros2 topic hz /mount_robot/left/joint_states      # 약 50 Hz (Play 뒤 설비가 준비되면)
 ros2 topic echo /fasten_robot/left/feedback
 ros2 topic pub --once /mount_robot/left/cmd std_msgs/msg/String "data: FL:pick"   # 2초 뒤 FL:pick:done
+ros2 topic echo /amr/safety --qos-durability transient_local
+ros2 topic echo /cell/hold_state --qos-durability transient_local
+ros2 topic pub --once /cell/hold std_msgs/msg/Bool "data: true"    # 일시정지 → holding → held
+ros2 topic pub --once /cell/hold std_msgs/msg/Bool "data: false"   # 이어서 진행 → run
 ```
 
 `/amr/dock_pose`는 generic ROS2 Publisher의 중첩 필드 입력을 쓴다. Isaac 5.1 입력 이름은 `inputs:header:stamp:sec`처럼 `:`로 이어진다. 이름이 다르면 콘솔에 `DockPosePub... 입력 없음` 경고가 나오므로 `amr.py`의 `publish_station()`을 고친다.

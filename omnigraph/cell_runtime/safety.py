@@ -1,0 +1,167 @@
+"""AMR 안전 라이다 판정 — Isaac 없이 import 가능한 순수 코드.
+
+라이다 점(AMR 기준 x 앞, y 왼쪽)을 받아 진행 방향 경고·보호 구역을 보고 속도 배율(1 / 0.3 / 0)을 정한다.
+설계: docs/superpowers/specs/2026-11-30-amr-safety-lidar-design.md (5.3~5.5)
+
+    clear  두 구역이 비었다              → 배율 1
+    slow   경고 구역에 점                → 배율 SLOW_SCALE
+    stop   보호 구역에 점                → 배율 0 (AMR_ACCELERATION으로 감속해 선다)
+    stop·slow에서 두 구역이 CLEAR_S 연속 비면 clear로 돌아가 다시 가속한다.
+
+구역 세트(경로 단계마다, plan.py field):
+    full   진행 방향 직사각형. 보호 길이 = v·T_REACT + v²/(2a) + STOP_EXTRA, 경고 = 보호 + WARN_EXTRA
+    near   칸 진입·도킹 같은 근접 작업. 보호 구역만(경고 없음). 설계는 외형 앞 0.15 m였으나 그러면 1 m/s에서
+           제동 거리(2 m)를 못 덮는다 → 보호 길이는 full과 같게 둔다. 장면 구조물(받침대·벽)은 충돌체가 없어
+           라이다에 안 보이므로 근접 작업에서 구조물을 뺄 필요도 없다(2026-11-30 scene/에 PhysicsCollisionAPI 0개)
+    idle   AMR이 서 있는 작업 대기(B 물리 설비 교대 중). 판정 쉼
+제자리 동작(회전·리프트만)은 외형 둘레 RING 고리를 보호 구역으로 본다.
+숫자는 추정값이다(KMP 1500 안전 스캐너 SICK S300 구역 사양 미확인, 2026-11-30).
+"""
+import math
+
+SLOW_SCALE = .30                 # 경고 구역 최고 속도 배율 (설계 5.5)
+T_REACT = .10                    # 스캐너 응답 시간 s (추정, S300 응답 80 ms 근처)
+STOP_EXTRA = .30                 # 보호 구역 여유 m (추정)
+WARN_EXTRA = 1.0                 # 경고 = 보호 + 이 길이 m (추정)
+SIDE_MARGIN = .20                # 구역 폭 = 외형 폭 + 양쪽 이 값
+RING = .20                       # 제자리 동작 보호 고리 m
+SELF_EPS = .03                   # 외형 안쪽(자기 몸·실은 차) 점 거르기 여유 m
+CLEAR_S = 1.0                    # 두 구역이 이만큼 연속 비면 다시 출발 s
+SCAN_PERIOD = .08                # 스캔 주기 s (12.5 Hz, Gazebo·S300과 같음)
+MIN_SPEED = 1e-3                 # 이보다 느리면 제자리 동작으로 본다 (m/s)
+FIELDS = ("full", "near", "idle")
+SCALE = {"clear": 1., "slow": SLOW_SCALE, "stop": 0.}
+
+
+def rect_union(a, b):
+    """두 축 정렬 직사각형 (x0, x1, y0, y1)을 감싸는 직사각형."""
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return (min(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), max(a[3], b[3]))
+
+
+def transform_rect(rect, dx, dy, dyaw):
+    """rect(물체 좌표)를 (dx, dy, dyaw)만큼 옮겨 AMR 좌표의 축 정렬 직사각형으로 감싼다(실은 차 외형)."""
+    x0, x1, y0, y1 = rect
+    c, s = math.cos(dyaw), math.sin(dyaw)
+    xs, ys = [], []
+    for x, y in ((x0, y0), (x0, y1), (x1, y0), (x1, y1)):
+        xs.append(dx + c * x - s * y)
+        ys.append(dy + s * x + c * y)
+    return (min(xs), max(xs), min(ys), max(ys))
+
+
+def inside(rect, x, y, pad=0.):
+    return rect[0] - pad <= x <= rect[1] + pad and rect[2] - pad <= y <= rect[3] + pad
+
+
+def stop_length(speed, accel):
+    """보호 구역 길이(외형 앞부터): 반응 시간 동안 + 제동 거리 + 여유."""
+    return speed * T_REACT + speed * speed / (2. * max(accel, 1e-6)) + STOP_EXTRA
+
+
+def judge(points, rect, vel, accel, field):
+    """한 스캔의 판정. points: AMR 기준 (x, y) 목록, rect: 외형(실은 차 포함), vel: 가려는 속도 (vx, vy) AMR 기준.
+
+    돌려주는 값 (raw, nearest): raw는 "clear"|"slow"|"stop", nearest는 외형 밖 가장 가까운 점까지 거리(m, 없으면 None).
+    """
+    if field == "idle":
+        return "clear", None
+    vx, vy = vel
+    speed = math.hypot(vx, vy)
+    moving = speed >= MIN_SPEED
+    ux = uy = nx = ny = front = t0 = t1 = stop_len = warn_len = 0.
+    if moving:
+        ux, uy = vx / speed, vy / speed              # 진행 방향
+        nx, ny = -uy, ux                             # 옆 방향
+        corners = [(rect[i], rect[j]) for i in (0, 1) for j in (2, 3)]
+        front = max(cx * ux + cy * uy for cx, cy in corners)
+        side = [cx * nx + cy * ny for cx, cy in corners]
+        t0, t1 = min(side) - SIDE_MARGIN, max(side) + SIDE_MARGIN
+        stop_len = stop_length(speed, accel)
+        warn_len = stop_len + WARN_EXTRA if field == "full" else 0.
+    raw, nearest = "clear", None
+    for x, y in points:
+        if inside(rect, x, y, SELF_EPS):
+            continue                                 # 자기 몸·실은 차·행거
+        d = _rect_distance(rect, x, y)
+        nearest = d if nearest is None or d < nearest else nearest
+        if not moving:
+            if d <= RING:
+                raw = "stop"
+            continue
+        s = x * ux + y * uy - front                  # 외형 앞에서 진행 방향 거리
+        t = x * nx + y * ny
+        if s < 0. or not t0 <= t <= t1:
+            continue
+        if s <= stop_len:
+            raw = "stop"
+        elif s <= warn_len and raw == "clear":
+            raw = "slow"
+    return raw, nearest
+
+
+def _rect_distance(rect, x, y):
+    dx = max(rect[0] - x, 0., x - rect[1])
+    dy = max(rect[2] - y, 0., y - rect[3])
+    return math.hypot(dx, dy)
+
+
+class SafetyMonitor:
+    """판정 결과를 상태(clear/slow/stop)와 속도 배율로 바꾼다. 배율은 accel로 바뀐다(급정지·급출발 없음)."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.state = "clear"
+        self.scale = 1.
+        self.empty_t = 0.
+        self.scan_t = SCAN_PERIOD                    # 첫 스텝에 바로 스캔
+        self.nearest = None
+        self.stopped_s = 0.                          # 안전 정지·외부 정지로 선 시간 누적
+
+    def due(self, dt):
+        """이번 스텝에 스캔할 차례인가(12.5 Hz)."""
+        self.scan_t += dt
+        if self.scan_t >= SCAN_PERIOD - 1e-9:
+            self.scan_t = 0.
+            return True
+        return False
+
+    def observe(self, raw, nearest, dt_scan=SCAN_PERIOD):
+        """스캔 한 번의 판정을 상태에 반영한다. 상태가 바뀌면 True."""
+        self.nearest = nearest
+        before = self.state
+        if raw == "stop":
+            self.state, self.empty_t = "stop", 0.
+        elif raw == "slow":
+            self.empty_t = 0.
+            if self.state == "clear":
+                self.state = "slow"
+        else:
+            if self.state != "clear":
+                self.empty_t += dt_scan
+                if self.empty_t >= CLEAR_S - 1e-9:
+                    self.state, self.empty_t = "clear", 0.
+        return self.state != before
+
+    def idle(self):
+        """판정을 쉬는 단계(idle): 서 있으므로 상태를 비운다. 다음 단계가 처음 스캔에서 다시 본다."""
+        changed = self.state != "clear"
+        self.state, self.empty_t, self.nearest = "clear", 0., None
+        return changed
+
+    def ramp(self, dt, speed, accel, hold=False):
+        """배율을 목표(상태·외부 정지)로 옮긴다. speed는 지금 방향의 최고 속도 — 감속도가 accel이 되게 한다."""
+        target = 0. if hold else SCALE[self.state]
+        rate = accel / max(speed, .05) * dt
+        if self.scale > target:
+            self.scale = max(target, self.scale - rate)
+        else:
+            self.scale = min(target, self.scale + rate)
+        if self.scale <= 0. and target <= 0.:
+            self.stopped_s += dt
+        return self.scale

@@ -9,13 +9,17 @@ Isaac PC의 저장소 복제본에서 한 번 실행한다 (local PC에서는 am
     cell_scene.usda     여는 파일: subLayers = [cell_overlay.usda, wheel_cell.usda]
     장착 셀·차·AMR 물리 설비(physics.Cell)는 장면에 저장하지 않는다. Play 뒤 런타임이 만든다(cell_runtime/plant.py).
     cell_runtime.json   Runtime 설정: 경로(ROUTE)·로봇 칸·발행 노드 목록
+    안전 라이다: /World/RosAmr/LidarFL·LidarRR(PhysX Lidar), 사람 모델 /World/People/Person_0~2(GUI에서 끌어 옮김)
 
 그래프 /World/CellGraph (Play하면 물리 스텝마다 돈다):
     Tick(OnPhysicsStep, 없으면 OnPlaybackTick) → Clock, 구독 노드들, Runtime
     구독 노드 X의 execOut → Rx_X (ScriptNode): 받은 메시지를 cell_runtime.receive()로 넘김
     Runtime (ScriptNode): cell_runtime.tick() — AMR 경로 + 물리 설비 + 로봇 칸(장착 2대·체결 2대, 실제 로봇)
         execOut      → Truth, Odom, Tf (매 스텝)
-        tx_<발행 노드>(bool) → Gate_<노드>(Branch) → StationPub, StatePub, DockPosePub, State_<로봇> (바뀔 때만)
+        tx_<발행 노드>(bool) → Gate_<노드>(Branch) → StationPub, StatePub, DockPosePub, State_<로봇>,
+                                                    SafetyPub(/amr/safety), HoldPub(/cell/hold_state) (바뀔 때만)
+        tx_ScanFL/RR(12.5 Hz) → Gate → ScanFL/RR(IsaacReadLidarBeams) → LaserFL/RR(/scan_front_left·rear_right)
+    구독 Hold(/cell/hold, std_msgs/Bool): true 일시정지, false 이어서 진행(cell_runtime/runtime.py)
     ScriptNode 본문은 scripts/node.py 하나이고, 로직은 저장소의 cell_runtime 패키지에 있다.
     코드를 고치면 Isaac PC 복제본에 올린 뒤 이 빌더를 다시 실행한다(VERSION이 바뀌어 모듈을 새로 읽음).
 
@@ -53,15 +57,15 @@ OVERLAY = "cell_overlay.usda"
 WRAPPER = "cell_scene.usda"
 CONFIG = "cell_runtime.json"
 GRAPH = "/World/CellGraph"
-# 같은 LAN(FastDDS 허용 10.10.0.x)에 다른 PC의 셀이 domain 102로 떠 있으면 /clock·상태 토픽이 섞인다(2026-11-29).
+# 같은 LAN(FastDDS 허용 10.10.0.x)에 다른 PC의 셀이 domain 177로 떠 있으면 /clock·상태 토픽이 섞인다(2026-11-29).
 # 혼자 시험할 때는 CN7_ROS_DOMAIN으로 다른 domain을 쓴다(시퀀서도 같은 값: tools/cell_sequencer.sh).
-DOMAIN_ID = int(os.environ.get("CN7_ROS_DOMAIN", "102"))
+DOMAIN_ID = int(os.environ.get("CN7_ROS_DOMAIN", "177"))
 END_TIME_S = 1e6
 # None이면 실제 /wheel_cell/amr_release만 기다림. 환경 변수 CN7_AUTO_RELEASE(초 또는 none)로 바꿀 수 있다.
 # 자동 허가여도 시뮬레이터 내부 인터록(체결 완료·후륜 유지)은 그대로 확인한다.
 _auto = os.environ.get("CN7_AUTO_RELEASE", "2.0").strip().lower()
 AUTO_RELEASE_S = None if _auto in ("", "none", "off") else float(_auto)
-EXTENSIONS = ("isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "omni.graph.scriptnode")
+EXTENSIONS = ("isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "omni.graph.scriptnode", "isaacsim.sensors.physx")
 VERSION = str(time.time())                      # 그래프 재생성 시 cell_runtime 모듈 다시 읽기
 PHYSICS_TICK = "isaacsim.core.nodes.OnPhysicsStep"
 PLAYBACK_TICK = "omni.graph.action.OnPlaybackTick"
@@ -102,6 +106,13 @@ AMR2 = "/World/RosAmr2"                         # 두 번째 AMR(CN7_TWO_AMR=1, 
 AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
+# 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (amr_part/main_ref/wheel_cell/assets/kmp1500.urdf laser_front_left·
+# laser_rear_right 장착 자세, amr_part/tools/gz_robot.py 사양 270°·0.5°·0.1~30 m). 시험용 사람 모델 3명
+LIDARS = [("LidarFL", "scan_front_left", (.92, .32, .20), 45.), ("LidarRR", "scan_rear_right", (-.92, -.32, .20), -135.)]
+LIDAR_FOV, LIDAR_RES, LIDAR_RANGE = 270., .5, (.1, 30.)
+AMR_FOOTPRINT = (-1.80, 1.80, -.44, .44)        # AMR 몸(2.0 × 0.8, physical_data.AMR_SIZE)과 행거(3.60 × 0.88)를 감싼 외형
+PEOPLE = "/World/People"
+PERSON_R, PERSON_H = .30, 1.75
 
 # generic ROS2 노드의 QoS 문자열 (latched publisher/subscriber와 맞춤)
 LATCHED_QOS = '{"history":"keepLast","depth":10,"reliability":"reliable","durability":"transientLocal","deadline":0.0,"lifespan":0.0,"liveliness":"systemDefault","leaseDuration":0.0}'
@@ -145,6 +156,12 @@ def load_route_config():
         "auto_release_s": AUTO_RELEASE_S,
     }
     route["start"] = (route["gate_x"], route["bay_y"], route["yaw"]["in"])
+    route["safety"] = {
+        "body": AMR_FOOTPRINT,
+        "sensors": [{"path": f"{AMR}/{name}", "x": xyz[0], "y": xyz[1], "yaw": math.radians(yaw),
+                     "fov": math.radians(LIDAR_FOV), "min": LIDAR_RANGE[0], "max": LIDAR_RANGE[1]}
+                    for name, _, xyz, yaw in LIDARS],
+    }
     if route["amr2"]:
         route["start_at"] = "GATE"                  # 1번 AMR은 셀 입구에서 차를 싣고 시작
     return route
@@ -174,7 +191,7 @@ def write_config(tx_nodes):
                           "fb_node": "Fb_" + name if FEEDBACK_HZ > 0 else None,
                           "joint_node": "JS_" + name if JOINT_HZ > 0 and name in ARM_SLOTS else None}
                    for name, (cmd, state) in ROBOTS.items()},
-        "feedback": {"hz": FEEDBACK_HZ, "joint_hz": JOINT_HZ},
+        "feedback": {"hz": FEEDBACK_HZ, "joint_hz": JOINT_HZ, "amr_node": "Fb_amr" if FEEDBACK_HZ > 0 else None},
         "tx_nodes": list(tx_nodes),
         "plant": {"seed": PLANT_SEED, "buffer_car": CARS[0],
                   "out_dir": os.environ.get("CN7_OUT_DIR") or os.path.join(REPO, "omnigraph", "output"),
@@ -267,6 +284,7 @@ def author(stage):
     author_fasten(stage)
     author_rail(stage)
     author_flat_belt(stage)
+    author_safety(stage)
     author_lighting(stage)
 
     end = UsdGeom.XformCache(Usd.TimeCode(stage.GetEndTimeCode()))
@@ -298,6 +316,54 @@ def author(stage):
                 prim.SetInstanceable(False)
                 fitted += 1
     return bay_y, fitted
+
+
+def author_safety(stage):
+    """AMR 안전 라이다 2개(PhysX Lidar)와 시험용 사람 모델. 라이다는 AMR을 따라 움직이고 충돌체만 본다.
+    장면(wheel_cell.usda)의 받침대·벽에는 충돌체가 없어 안 보이고, 사람 모델(원기둥 충돌체)은 보인다."""
+    import omni.kit.commands
+    for name, _, (x, y, z), yaw in LIDARS:
+        path = f"{AMR}/{name}"
+        made = False
+        try:
+            made, _ = omni.kit.commands.execute(
+                "RangeSensorCreateLidar", path="/" + name, parent=AMR, min_range=LIDAR_RANGE[0],
+                max_range=LIDAR_RANGE[1], draw_points=False, draw_lines=False, horizontal_fov=LIDAR_FOV,
+                vertical_fov=1., horizontal_resolution=LIDAR_RES, vertical_resolution=1., rotation_rate=0.,
+                high_lod=False, yaw_offset=0., enable_semantics=False)
+        except Exception as error:
+            carb.log_warn("[CellGraph] RangeSensorCreateLidar 실패(%s) → Lidar prim을 직접 만든다" % error)
+        prim = stage.GetPrimAtPath(path)
+        if not made or not prim:
+            prim = stage.DefinePrim(path, "Lidar")
+            for attr, kind, value in (("minRange", "Float", LIDAR_RANGE[0]), ("maxRange", "Float", LIDAR_RANGE[1]),
+                                      ("horizontalFov", "Float", LIDAR_FOV), ("verticalFov", "Float", 1.),
+                                      ("horizontalResolution", "Float", LIDAR_RES),
+                                      ("verticalResolution", "Float", 1.), ("rotationRate", "Float", 0.),
+                                      ("yawOffset", "Float", 0.), ("drawPoints", "Bool", False),
+                                      ("drawLines", "Bool", False), ("highLod", "Bool", False),
+                                      ("enableSemantics", "Bool", False)):
+                prim.CreateAttribute(attr, getattr(Sdf.ValueTypeNames, kind)).Set(value)
+        UsdGeom.Xformable(prim).ClearXformOpOrder()          # 명령이 만든 자세 연산(orient 등) 대신 translate·rotate
+        api = UsdGeom.XformCommonAPI(prim)
+        api.SetTranslate(Gf.Vec3d(x, y, z))
+        api.SetRotate(Gf.Vec3f(0., 0., yaw))
+    UsdGeom.Xform.Define(stage, PEOPLE)
+    # 처음 자리: 입고 통로(x = gate_x) 서쪽 3.5 m, 경로 구역 밖. GUI에서 Person_k를 끌어 통로에 놓는다
+    for k in range(3):
+        root = UsdGeom.Xform.Define(stage, f"{PEOPLE}/Person_{k}")
+        root.AddTranslateOp().Set(Gf.Vec3d(ROUTE["gate_x"] - 3.5, 3. + k, 0.))
+        body = UsdGeom.Cylinder.Define(stage, f"{PEOPLE}/Person_{k}/Body")
+        body.CreateAxisAttr("Z")
+        body.CreateRadiusAttr(PERSON_R)
+        body.CreateHeightAttr(PERSON_H - .25)
+        body.AddTranslateOp().Set(Gf.Vec3d(0., 0., (PERSON_H - .25) / 2))
+        body.CreateDisplayColorAttr([Gf.Vec3f(.95, .45, .05)])
+        UsdPhysics.CollisionAPI.Apply(body.GetPrim())          # 정적 충돌체: 라이다가 본다(강체 아님)
+        head = UsdGeom.Sphere.Define(stage, f"{PEOPLE}/Person_{k}/Head")
+        head.CreateRadiusAttr(.12)
+        head.AddTranslateOp().Set(Gf.Vec3d(0., 0., PERSON_H - .12))
+        head.CreateDisplayColorAttr([Gf.Vec3f(.95, .8, .6)])
 
 
 def rail_config():
@@ -530,6 +596,7 @@ def graph():
 
     # 구독: (노드, 토픽, 메시지). CmdVel은 Twist 전용 노드.
     string_subs = [("LiftCmd", "amr/lift_cmd", "Float64"),
+                   ("Hold", "cell/hold", "Bool"),
                    ("WorkStation", "amr/work_station", "String"),
                    ("CellEvents", "wheel_cell/events", "String"),
                    ("Release", "wheel_cell/amr_release", "String"),
@@ -537,13 +604,15 @@ def graph():
     subscribers = ["CmdVel", *[name for name, _, _ in string_subs]]
     # 바뀔 때만 발행하는 String 노드
     string_pubs = [("StationPub", "amr/work_station"), ("StatePub", "amr/state"),
+                   ("SafetyPub", "amr/safety"), ("HoldPub", "cell/hold_state"),
                    *[("State_" + name, state) for name, (_, state) in ROBOTS.items()],
                    *[("Fb_" + name, feedback_topic(state)) for name, (_, state) in ROBOTS.items()
-                     if FEEDBACK_HZ > 0]]
+                     if FEEDBACK_HZ > 0],
+                   *([("Fb_amr", "amr/feedback")] if FEEDBACK_HZ > 0 else [])]
     tx_nodes = [*[name for name, _ in string_pubs], "DockPosePub"]
     pose_pubs = ("Truth", "Odom", "Tf")
     ros_nodes = ("Clock", *subscribers, *pose_pubs, *tx_nodes)
-    latched = {"Release", "StationPub", "StatePub", "DockPosePub"}
+    latched = {"Release", "StationPub", "StatePub", "DockPosePub", "SafetyPub", "HoldPub"}
 
     def message(name, package, folder, msg, topic):
         return [(f"{name}.inputs:messagePackage", package), (f"{name}.inputs:messageSubfolder", folder),
@@ -607,7 +676,7 @@ def graph():
             ],
         },
     )
-    return physics, tx_nodes + joint_graph(time_out)
+    return physics, tx_nodes + scan_graph(time_out) + joint_graph(time_out)
 
 
 def joint_graph(time_out):
@@ -642,6 +711,47 @@ def joint_graph(time_out):
         return []
 
 
+def scan_graph(time_out):
+    """라이다 점을 ROS LaserScan(/scan_front_left·/scan_rear_right)으로 발행한다(Runtime이 12.5 Hz로 켬).
+    판정(cell_runtime/lidar.py)은 이 노드와 상관없이 라이다를 직접 읽는다. 실패하면 발행만 빼고 경고한다."""
+    keys = og.Controller.Keys
+    reads = ["Scan" + name[-2:] for name, _, _, _ in LIDARS]
+    try:
+        og.Controller.edit(GRAPH, {
+            keys.CREATE_NODES: [*[(r, "isaacsim.sensors.physx.IsaacReadLidarBeams") for r in reads],
+                                *[("Laser" + r[-2:], "isaacsim.ros2.bridge.ROS2PublishLaserScan") for r in reads],
+                                *[("Gate_" + r, "omni.graph.action.Branch") for r in reads]],
+            keys.CREATE_ATTRIBUTES: [(f"{GRAPH}/Runtime.outputs:tx_{r}", "bool") for r in reads],   # 앞 edit의 노드는 전체 경로
+        })
+        connect, values = [], []
+        for r, (name, topic, _, _) in zip(reads, LIDARS):
+            pub = "Laser" + r[-2:]
+            outs = {a.get_name()[8:] for a in og.get_node_by_path(f"{GRAPH}/{r}").get_attributes()
+                    if a.get_name().startswith("outputs:") and a.get_name() != "outputs:execOut"}
+            ins = {a.get_name()[7:] for a in og.get_node_by_path(f"{GRAPH}/{pub}").get_attributes()
+                   if a.get_name().startswith("inputs:")}
+            connect += [(f"{GRAPH}/{r}.outputs:{n}", f"{GRAPH}/{pub}.inputs:{n}") for n in sorted(outs & ins)]
+            connect += [(f"{GRAPH}/Runtime.outputs:execOut", f"{GRAPH}/Gate_{r}.inputs:execIn"),
+                        (f"{GRAPH}/Runtime.outputs:tx_{r}", f"{GRAPH}/Gate_{r}.inputs:condition"),
+                        (f"{GRAPH}/Gate_{r}.outputs:execTrue", f"{GRAPH}/{r}.inputs:execIn"),
+                        (f"{GRAPH}/{r}.outputs:execOut", f"{GRAPH}/{pub}.inputs:execIn"),
+                        (f"{GRAPH}/Context.outputs:context", f"{GRAPH}/{pub}.inputs:context"),
+                        (time_out, f"{GRAPH}/{pub}.inputs:timeStamp")]
+            values += [(f"{GRAPH}/{pub}.inputs:topicName", topic), (f"{GRAPH}/{pub}.inputs:frameId", name)]
+        og.Controller.edit(GRAPH, {keys.CONNECT: connect, keys.SET_VALUES: values})
+        stage = omni.usd.get_context().get_stage()
+        for r, (name, _, _, _) in zip(reads, LIDARS):
+            rel = stage.GetPrimAtPath(f"{GRAPH}/{r}").GetRelationship("inputs:lidarPrim")
+            if not rel:
+                rel = stage.GetPrimAtPath(f"{GRAPH}/{r}").CreateRelationship("inputs:lidarPrim")
+            rel.SetTargets([Sdf.Path(f"{AMR}/{name}")])
+        print("laser scan", ", ".join(t for _, t, _, _ in LIDARS))
+        return reads
+    except Exception as error:
+        carb.log_warn("[CellGraph] LaserScan 발행 노드 실패(판정은 그대로): %s" % error)
+        return []
+
+
 def main():
     # Isaac을 ROS 환경 없이 띄웠어도 브리지 내장 라이브러리를 올려 켠다 (ros_env.py)
     sys.path.insert(0, HERE)
@@ -673,7 +783,7 @@ def main():
     print("saved", wrapper.identifier, overlay.identifier, config)
     print("graph", GRAPH, "domain", DOMAIN_ID, "bay_y", bay_y, "fitted parts", fitted)
     if "CN7_ROS_DOMAIN" not in os.environ:
-        # 2026-11-29: 같은 LAN의 다른 셀(102)·비전 시험(101)과 /clock·로봇 명령이 섞여 시퀀서가 멈추고 설비가 오류로 섰다
+        # 2026-11-29: 같은 LAN의 다른 셀(177)·비전 시험(101)과 /clock·로봇 명령이 섞여 시퀀서가 멈추고 설비가 오류로 섰다
         carb.log_warn("[CellGraph] ROS domain %d(기본값): 같은 LAN(10.10.0.x)에 다른 셀이 같은 domain으로 떠 있으면 "
                       "/clock·로봇 명령이 섞인다. 혼자 시험하면 CN7_ROS_DOMAIN으로 빈 domain을 쓴다(시퀀서도 같은 값)" % DOMAIN_ID)
     print("tick", PHYSICS_TICK if physics else PLAYBACK_TICK, "physics scene", scene)

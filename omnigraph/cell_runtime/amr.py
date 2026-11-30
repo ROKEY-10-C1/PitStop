@@ -4,6 +4,8 @@
 물리 설비(plant, plant.CellPlant)가 붙어 있으면 B 도킹~언도크 구간은 물리 설비로 교대한다:
 B에서 보이는 AMR·차를 숨기고 물리 차를 보이며, 언도크 때 다시 운동학 AMR로 돌아온다.
 B 출발은 외부 허가(또는 자동 허가)에 더해 설비 인터록(can_leave)도 만족해야 한다.
+안전 라이다(lidar.Lidars → safety.judge): 진행 방향 경고 구역에 사람이 있으면 감속, 보호 구역이면 정지, 1 s 비면 다시 출발.
+외부 일시정지(hold, /cell/hold): 같은 감속으로 서고 다음 단계로 넘어가지 않는다. 풀리면 그 자리에서 이어 간다.
 한 스텝의 xformOp 쓰기는 SessionXforms에 모았다가 write() 끝에서 한 번에 쓴다.
 발행 노드 입력은 GraphIO로 채우고, 이번 스텝에 바뀐 String/PoseStamped 발행 노드 이름을 `dirty`에 모은다.
 """
@@ -14,6 +16,7 @@ import time
 import carb
 from pxr import Sdf, Usd, UsdGeom
 
+from . import safety
 from .plan import clamp, make_plan, wrap
 from .session_xform import SessionXforms
 
@@ -22,6 +25,7 @@ CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 from cn7_common.contract import WHEELS as CORNERS
 LIFT_OFFSET = .16
 LOG_PERIOD = 2.
+SCAN_NODES = ("ScanFL", "ScanRR")         # 그래프 LaserScan 읽기 노드 (build_cell_graph.scan_graph)
 DIAG_PERIOD = 2.                           # 설비 진단 로그 주기(물리 시간 s)
 
 
@@ -48,6 +52,17 @@ class Amr:
             self.home[path] = [t[0], t[1], t[2], math.atan2(matrix[0][1], matrix[0][0])]
         self.dirty = set()
         self.plant = None                      # Runtime이 붙인다 (체결 설비가 없으면 None)
+        self.hold = False                      # 외부 일시정지 (Runtime이 정한다)
+        self.safety = safety.SafetyMonitor()
+        self.lidars = None
+        self.body_rect = self.car_rects = None
+        cfg = route.get("safety")
+        if cfg:
+            from .lidar import Lidars
+            self.lidars = Lidars(cfg["sensors"])
+            self.body_rect = tuple(cfg["body"])
+            self.car_rects = {path: _local_rect(stage, path) for path in CARS}
+            carb.log_warn("[CellGraph] 안전 라이다 %d개, 몸 %s" % (len(cfg["sensors"]), self.body_rect))
         self.xf = SessionXforms(stage)
         self.clear_session()
         self.reset()
@@ -83,9 +98,12 @@ class Amr:
         self.auto_noted = False
         self.diag_t = 0.
         self.faulted = False
+        self.safety.reset()
+        self.safety_pub = None                 # 마지막으로 발행한 (state, field, hold). 첫 진행 스텝에 발행한다
         self.cars = {path: list(value) for path, value in self.home.items()}
         self.io.set("StationPub", "inputs:data", "")
         self.io.set("StatePub", "inputs:data", "")
+        self.io.set("SafetyPub", "inputs:data", "")
         self.dirty.clear()
         start_at = self.route.get("start_at")
         if start_at == "GATE" and CARS[0] in self.cars:
@@ -142,6 +160,51 @@ class Amr:
         }
         if all([self.io.set("DockPosePub", "inputs:" + name, value) for name, value in fields.items()]):
             self.dirty.add("DockPosePub")
+
+    def publish_safety(self, field):
+        """/amr/safety: 상태·구역 세트·외부 정지가 바뀔 때만."""
+        key = (self.safety.state, field, self.hold)
+        if key == self.safety_pub:
+            return
+        self.safety_pub = key
+        near = self.safety.nearest
+        self.publish("SafetyPub", json.dumps({
+            "amr": self.work.get("amr", "amr_1"), "state": self.safety.state, "field": field, "hold": self.hold,
+            "nearest_m": None if near is None else round(near, 3), "stopped_s": round(self.safety.stopped_s, 2)}))
+
+    def footprint(self):
+        """AMR 기준 외형(몸·행거 + 실은 차)."""
+        rect = self.body_rect
+        if self.carried and self.car_rects and self.car_rects.get(self.carried[0]):
+            path, dx, dy, dyaw = self.carried
+            rect = safety.rect_union(rect, safety.transform_rect(self.car_rects[path], dx, dy, dyaw))
+        return rect
+
+    def guard(self, dt, step, want):
+        """안전 라이다·외부 정지로 이번 스텝 속도 배율을 정한다. want: 가려는 속도 (vx, vy) World."""
+        field = step.get("field", "full")
+        accel = self.route["speed"].get("accel", .25)
+        nominal = max(abs(want[0]) and self.route["speed"]["x"], abs(want[1]) and self.route["speed"]["y"], .05)
+        scan = self.lidars is not None and self.safety.due(dt)
+        if scan:
+            self.dirty.update(SCAN_NODES)               # /scan_* LaserScan 발행(12.5 Hz, 판정을 쉬어도)
+        if self.lidars is None:
+            pass
+        elif field == "idle" or self.physical:
+            if self.safety.idle():
+                carb.log_warn("[CellGraph] 안전 %s (판정 쉼: %s)" % (self.safety.state, step["name"]))
+        elif scan:
+            x, y, yaw = self.pose
+            c, s = math.cos(-yaw), math.sin(-yaw)
+            body_v = (c * want[0] - s * want[1], s * want[0] + c * want[1])
+            raw, near = safety.judge(self.lidars.read(), self.footprint(), body_v, accel, field)
+            if self.safety.observe(raw, near):
+                carb.log_warn("[CellGraph] 안전 %s @ %s (구역 %s, 가장 가까운 점 %s m, 정지 누적 %.1f s)"
+                              % (self.safety.state, step["name"], field,
+                                 "-" if near is None else "%.2f" % near, self.safety.stopped_s))
+        scale = self.safety.ramp(dt, nominal, accel, hold=self.hold)
+        self.publish_safety(field)
+        return scale
 
     def write(self):
         x, y, yaw = self.pose
@@ -306,6 +369,7 @@ class Amr:
             carb.log_warn("[CellGraph] 셀 입구: 물리 차·허브 물리 켬")
 
         if step.get("wait"):
+            scale = self.guard(dt, step, (0., 0.))
             station = step["wait"]
             done = self.release_ok(station)
             timeout = self.route["auto_release_s"]
@@ -321,6 +385,9 @@ class Amr:
                 if not ok:
                     self.note("%s 출발 대기: %s" % (station, why))
                 done = ok
+            if done and self.hold:
+                self.note("%s 출발 대기: hold" % station)
+                done = False
             self.vel = (0., 0., 0.)
         else:
             x, y, yaw = self.pose
@@ -334,14 +401,16 @@ class Amr:
             f = max(abs(bx) / (speed["x"] * dt), abs(by) / (speed["y"] * dt), 1.)
             mx_w, my_w = dx / f, dy / f
             mz = speed["yaw"] * dt
+            scale = self.guard(dt, step, (mx_w / dt, my_w / dt))   # 1 / 0.3 / 0 사이(감속·가속은 accel로)
+            mx_w, my_w, mz = mx_w * scale, my_w * scale, mz * scale
             self.pose[0] += mx_w
             self.pose[1] += my_w
             self.pose[2] = wrap(yaw + clamp(d_yaw, mz))
             self.vel = (mx_w / dt, my_w / dt, clamp(d_yaw, mz) / dt)
             done = (math.hypot(dx, dy) <= tol["pos"] and abs(d_yaw) <= tol["yaw"]
-                    and abs(lift - self.lift) <= step.get("lift_tol", 1e-3))
+                    and abs(lift - self.lift) <= step.get("lift_tol", 1e-3) and scale > 0.)
 
-        self.lift += clamp(lift - self.lift, self.route["speed"]["lift"] * dt)
+        self.lift += clamp(lift - self.lift, self.route["speed"]["lift"] * dt * scale)
         if step.get("wait"):
             done = done and abs(lift - self.lift) <= 1e-3
         self.carry()
@@ -354,6 +423,8 @@ class Amr:
             if report == "docked":
                 nxt = self.plan[self.index + 1] if self.index + 1 < len(self.plan) else {}
                 self.publish_station(nxt.get("wait", "B"))   # /amr/dock_pose를 /amr/state보다 먼저
+            if report == "charging" and self.lidars is not None:
+                carb.log_warn("[CellGraph] 안전 정지 누적 %.1f s (사람 감지·외부 정지)" % self.safety.stopped_s)
             if report:
                 self.report(report)
             self.index += 1
@@ -368,3 +439,16 @@ class Amr:
             carb.log_info("[CellGraph] %s pose=(%.3f, %.3f, %.1f deg) lift=%.3f carried=%s"
                           % (step["name"], self.pose[0], self.pose[1],
                              math.degrees(self.pose[2]), self.lift, bool(self.carried)))
+
+
+def _local_rect(stage, path):
+    """차 prim 자기 좌표의 바닥 외형 (x0, x1, y0, y1). 없으면 None."""
+    prim = stage.GetPrimAtPath(path)
+    if not prim:
+        return None
+    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+    box = cache.ComputeUntransformedBound(prim).ComputeAlignedRange()
+    if box.IsEmpty():
+        return None
+    lo, hi = box.GetMin(), box.GetMax()
+    return (float(lo[0]), float(hi[0]), float(lo[1]), float(hi[1]))

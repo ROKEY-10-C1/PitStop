@@ -22,7 +22,12 @@ def parse_cmd(text):
 
 
 class RobotSlot:
-    """한 번에 명령 하나. request()와 update()는 발행할 state 문자열(없으면 None)을 돌려준다."""
+    """한 번에 명령 하나. request()와 update()는 발행할 state 문자열(없으면 None)을 돌려준다.
+
+    held: 외부 일시정지 중(Runtime이 매 스텝 정한다). 받아 두고 기다리는 명령(pending)은 이때 시작하지 않는다.
+    """
+
+    held = False
 
     def __init__(self, name):
         self.name = name

@@ -94,3 +94,99 @@ def test_contract_names():
     assert set(C.MOUNT_AT_HUB) <= set(C.MOUNT_STEPS) and C.RAIL_POSITIONS == ("P+", "P0", "P-")
     assert robots.parse_cmd("RL:judge") == ("RL", "judge") and robots.parse_cmd("XX:judge") is None
     assert {w for ws in C.SIDE_WHEELS.values() for w in ws} == set(C.WHEELS)
+
+
+# ---- 안전 라이다 판정 (cell_runtime/safety.py) ----
+from cell_runtime import safety as S  # noqa: E402
+
+BODY = (-1.8, 1.8, -.44, .44)
+
+
+def test_stop_length_by_speed():
+    assert abs(S.stop_length(1., .25) - (.1 + 2. + .3)) < 1e-9
+    assert S.stop_length(.3, .25) < S.stop_length(.56, .25) < S.stop_length(1., .25)
+
+
+def test_judge_front_zones():
+    stop = S.stop_length(1., .25)                       # 2.4 m (외형 앞부터)
+    ahead = lambda d: [(1.8 + d, 0.)]                   # noqa: E731
+    assert S.judge(ahead(stop - .1), BODY, (1., 0.), .25, "full")[0] == "stop"
+    assert S.judge(ahead(stop + .5), BODY, (1., 0.), .25, "full")[0] == "slow"
+    assert S.judge(ahead(stop + S.WARN_EXTRA + .2), BODY, (1., 0.), .25, "full")[0] == "clear"
+    raw, near = S.judge(ahead(1.), BODY, (1., 0.), .25, "full")
+    assert raw == "stop" and abs(near - 1.) < 1e-9
+    assert S.judge(ahead(stop + .5), BODY, (1., 0.), .25, "near")[0] == "clear"     # near: 경고 구역 없음
+    assert S.judge(ahead(1.), BODY, (1., 0.), .25, "idle")[0] == "clear"
+
+
+def test_judge_direction_and_width():
+    """구역은 차체 방향이 아니라 가려는 속도 방향이다(옆으로 가는 게걸음). 뒤·옆 바깥 점은 안 본다."""
+    assert S.judge([(0., .44 + .5)], BODY, (0., .56), .25, "full")[0] == "stop"      # 왼쪽으로 가는데 왼쪽에 사람
+    assert S.judge([(0., .44 + .5)], BODY, (1., 0.), .25, "full")[0] == "clear"      # 앞으로 가면 옆은 구역 밖
+    assert S.judge([(-1.8 - .5, 0.)], BODY, (1., 0.), .25, "full")[0] == "clear"     # 뒤
+    edge = .44 + S.SIDE_MARGIN
+    assert S.judge([(2.5, edge - .02)], BODY, (1., 0.), .25, "full")[0] == "stop"
+    assert S.judge([(2.5, edge + .05)], BODY, (1., 0.), .25, "full")[0] == "clear"
+    d = math.sqrt(.5)
+    assert S.judge([(2.6, 2.6)], BODY, (d, d), .25, "full")[0] == "stop"             # 대각선으로 가면 대각선 앞
+
+
+def test_self_points_and_ring():
+    car = S.transform_rect((-2.3, 2.3, -.9, .9), 0., 0., 0.)
+    rect = S.rect_union(BODY, car)
+    assert rect == (-2.3, 2.3, -.9, .9)
+    assert S.judge([(2.0, .5), (0., 0.)], rect, (1., 0.), .25, "full") == ("clear", None)   # 실은 차·자기 몸
+    assert S.judge([(2.0, .5)], BODY, (1., 0.), .25, "full")[0] == "stop"                # 차가 없으면 사람
+    assert S.judge([(1.8 + .15, 0.)], BODY, (0., 0.), .25, "full")[0] == "stop"           # 제자리(회전·리프트): 고리
+    assert S.judge([(1.8 + .5, 0.)], BODY, (0., 0.), .25, "full")[0] == "clear"
+    r = S.transform_rect((-1., 1., -.5, .5), 1., 0., math.pi / 2)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(r, (.5, 1.5, -1., 1.)))
+
+
+def test_monitor_stop_and_restart_after_clear():
+    m = S.SafetyMonitor()
+    assert m.observe("stop", .5) and m.state == "stop"
+    t = 0.
+    while m.scale > 0. and t < 10.:
+        m.ramp(.01, 1., .25)
+        t += .01
+    assert abs(t - 4.) < .05                             # 1 m/s에서 0.25 m/s²: 4 s에 선다
+    for _ in range(12):                                  # 0.96 s
+        m.observe("clear", None)
+    assert m.state == "stop"                             # 1 s가 안 됐다
+    m.observe("slow", 1.)                                # 경고 구역에 점이 있으면 처음부터 다시 센다
+    for _ in range(12):
+        m.observe("clear", None)
+    assert m.state == "stop"
+    assert m.observe("clear", None) and m.state == "clear"   # 13번째(1.04 s)
+    m.ramp(1., 1., .25)
+    assert abs(m.scale - .25) < 1e-9                     # 다시 가속도 accel로
+    assert m.stopped_s > 0.
+
+
+def test_monitor_slow_and_hold():
+    m = S.SafetyMonitor()
+    m.observe("slow", 2.)
+    for _ in range(400):
+        m.ramp(.01, 1., .25)
+    assert abs(m.scale - S.SLOW_SCALE) < 1e-9
+    m.observe("clear", None)
+    for _ in range(400):
+        m.ramp(.01, 1., .25, hold=True)                  # 외부 정지: 상태와 상관없이 선다
+    assert m.scale == 0.
+    assert m.idle() and m.state == "clear"               # 판정 쉼(idle)이면 상태를 비운다
+
+
+def test_monitor_scan_period():
+    m = S.SafetyMonitor()
+    hits = sum(m.due(1. / 240) for _ in range(240))
+    assert 12 <= hits <= 13                              # 12.5 Hz
+
+
+def test_plan_fields():
+    plan = make_plan(ROUTE)
+    fields = {s["name"]: s["field"] for s in plan}
+    assert set(fields.values()) <= set(S.FIELDS)
+    assert fields["B 작업 대기"] == "idle" and [n for n, f in fields.items() if f == "idle"] == ["B 작업 대기"]
+    assert fields["게이트"] == fields["전방 출차"] == fields["출고 통로"] == "full"
+    assert fields["입고 칸 진입"] == fields["B 정차"] == "near"

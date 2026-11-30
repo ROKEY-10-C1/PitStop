@@ -13,6 +13,8 @@ R 2.27, 장착이 항상 -x 쪽, 간격 2.5 m 이상). 평벨트 정지점은 P+
 
     ./omnigraph/tools/cell_sequencer.sh [--timeout 120]
 시간은 /clock(시뮬레이션 시간) 기준이다.
+외부 일시정지(/cell/hold true)면 셀이 /cell/hold_state를 holding·held로 알린다. 그동안은 명령 응답 제한 시간을 세지
+않는다(일시정지가 길어도 timeout으로 끝나지 않음). 시퀀서는 명령을 그대로 보내고, 셀이 받아 두었다가 풀리면 시작한다.
 """
 import argparse
 import json
@@ -83,6 +85,7 @@ class Sequencer(Node):
             self.waiting[name] = None          # (cmd, 보낸 시각)
         self.release_pub = self.create_publisher(String, "/wheel_cell/amr_release", LATCHED)
         self.amr_subs = []
+        self.hold_state = "run"
         self.subscribe_amr()
         self.result = None
         self.log = []
@@ -96,7 +99,8 @@ class Sequencer(Node):
         for sub in self.amr_subs:
             self.destroy_subscription(sub)
         self.amr_subs = [self.create_subscription(String, "/amr/work_station", self.on_station, LATCHED),
-                         self.create_subscription(String, "/amr/state", self.on_amr, LATCHED)]
+                         self.create_subscription(String, "/amr/state", self.on_amr, LATCHED),
+                         self.create_subscription(String, "/cell/hold_state", self.on_hold, LATCHED)]
 
     def reset_cycle(self):
         """한 사이클 처음 상태. 시뮬레이션이 Stop → Play로 다시 시작하면(/clock이 뒤로 감) 여기서부터 다시 한다."""
@@ -133,6 +137,15 @@ class Sequencer(Node):
             self.finish(0, "charging")
         elif msg.data == "fault":
             self.finish(1, "amr fault")
+
+    def on_hold(self, msg):
+        try:
+            state = json.loads(msg.data).get("state", "run")
+        except (ValueError, AttributeError):
+            return
+        if state != self.hold_state:
+            self.hold_state = state
+            self.say("cell/hold_state %s" % msg.data)
 
     def on_state(self, name, text):
         waiting = self.waiting[name]
@@ -219,6 +232,10 @@ class Sequencer(Node):
             self.say("시뮬레이션 재시작 감지 (%.1f → %.1f s): 사이클을 처음부터" % (self.last_t, t))
             self.reset_cycle()
             self.subscribe_amr()
+        elif self.hold_state != "run" and t > self.last_t:
+            for name, waiting in self.waiting.items():   # 일시정지 동안은 응답 제한 시간을 세지 않는다
+                if waiting is not None:
+                    self.waiting[name] = (waiting[0], waiting[1] + t - self.last_t)
         self.last_t = t
         if self.result is not None or self.phase == "halted":
             return
