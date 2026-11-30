@@ -1,0 +1,156 @@
+"""MountSide 허브 정렬(교시·비전·레이저) 단계 (cn7_common/mount/mount_control.py에서 나눔, 2026-11-30).
+
+메서드는 MountSide(side.py)의 self 상태를 그대로 쓴다. 따로 쓰지 않는다.
+"""
+from .control_base import *  # noqa: F401,F403
+from .control_base import Rotation_vec, StopSide, register  # noqa: F401
+
+
+class AlignSteps:
+    def vision_target(self, gap):
+        """Vision at the hub: wheel pose relative to the hub (+ noise) -> grip-frame target that puts the measured
+        wheel on the hub axis, parallel, holes on studs, `gap` out from the seat. Also re-measures the flange bias."""
+        st = self.station
+        Rh, oh = self.pose(st.hub_path)
+        Rw, ow = self.pose(st.wheel)
+        ow = ow+self.rng.normal(0, CENTER_NOISE, 3)
+        Rw = Rw@S.rot(self.rng.normal(0, 1, 3), self.rng.normal(0, NOISE_DEG))
+        RG, oG = self.grip_frame()
+        R_GW, p_GW = RG.T@Rw, RG.T@(ow-oG)
+        x = Rh.T@Rw[:, 0]
+        phi = degrees(atan2(x[1], x[0]))
+        Rw_des = Rh@S.rot((0, 0, 1), phi-((phi+36.) % 72.-36.))
+        ow_des = oh+Rh@np.array([0, 0, gap])
+        RG_t = Rw_des@R_GW.T
+        Rf, of = self.pose(self.prefix+"/Arm/link6")
+        Rfk, pfk = self.fk(self.q[:6])
+        self.bias["p"] = of-pfk
+        self.bias["R"] = Rf@Rfk.T
+        return RG_t, ow_des-RG_t@p_GW
+
+    def align(self):
+        """Two vision passes at the hub (one left 0.064-0.074 mm and jammed at 9 mm in 2 of 4 runs)."""
+        FAST = self.prof.fast
+        st = self.station
+        self.phase = "align"
+        self.gap_pre = gap_pre = .12
+        RG_t, oG_t = self.R_mount, self.pre
+        key = f"{st.name}:align:dx{self.env.car_dx:.3f}"
+        if PERCEPTION == "teach" and key in self.env.teach and not TEACH_RECORD:
+            # no vision: go to the taught insertion start (taught with the robot calibration bias of that pose)
+            a = self.env.teach[key]
+            RG_t, oG_t = np.array(a["RG"]), np.array(a["oG"])
+            self.bias = dict(R=np.array(a["bR"]), p=np.array(a["bp"]))
+            yield from self.move_joints(self.solve(RG_t, oG_t, self.q[:6]), scale=.2 if FAST else .08)
+            yield from self.wait(.10 if FAST else .4)
+            rel, _ = self.seat()
+            self.event("aligned_taught", radial_mm=round(float(np.hypot(rel[0], rel[1]))*1000, 3))
+            passes = 0
+            if LASER:
+                self.RG_t, self.oG_t = RG_t, oG_t
+                yield from self.laser_align()
+                RG_t, oG_t = self.RG_t, self.oG_t
+        else:
+            passes = 2
+        noise = PERCEPTION == "vision"
+        for it in range(passes):
+            Rh, oh = self.pose(st.hub_path)
+            Rw, ow = self.pose(st.wheel)
+            if noise:
+                ow = ow+self.rng.normal(0, CENTER_NOISE, 3)
+                Rw = Rw@S.rot(self.rng.normal(0, 1, 3), self.rng.normal(0, NOISE_DEG))
+            RG, oG = self.grip_frame()
+            R_GW, p_GW = RG.T@Rw, RG.T@(ow-oG)
+            x = Rh.T@Rw[:, 0]
+            phi = degrees(atan2(x[1], x[0]))
+            Rw_des = Rh@S.rot((0, 0, 1), phi-((phi+36.) % 72.-36.))
+            ow_des = oh+Rh@np.array([0, 0, gap_pre])
+            RG_t = Rw_des@R_GW.T
+            oG_t = ow_des-RG_t@p_GW
+            Rf, of = self.pose(self.prefix+"/Arm/link6")
+            Rfk, pfk = self.fk(self.q[:6])
+            self.bias["p"] = of-pfk
+            self.bias["R"] = Rf@Rfk.T
+            yield from self.move_joints(self.solve(RG_t, oG_t, self.q[:6]), scale=.2 if FAST else .08)
+            yield from self.wait(.10 if FAST else .4)
+            rel, _ = self.seat()
+            self.event(f"aligned_{it}", radial_mm=round(float(np.hypot(rel[0], rel[1]))*1000, 3))
+        if passes and PERCEPTION == "teach":
+            self.env.teach[key] = dict(RG=RG_t.tolist(), oG=list(map(float, oG_t)), bR=self.bias["R"].tolist(),
+                                       bp=list(map(float, self.bias["p"])))
+            self.env.teach_dirty = True
+            self.event("taught", point=key)
+            if LASER:
+                # 새로 티칭한 위치(레일 셀 P+ 전륜 등)도 레이저 정렬을 한다. 시각 2회만으로는 0.4 mm가 남아
+                # 파일럿 끝 9 mm에서 걸렸다(2026-11-29 레일 셀 FL). 티칭된 위치는 위에서 이미 레이저 정렬을 한다.
+                self.RG_t, self.oG_t = RG_t, oG_t
+                yield from self.laser_align()
+                RG_t, oG_t = self.RG_t, self.oG_t
+        self.RG_t, self.oG_t = RG_t, oG_t
+        Rh, oh = self.pose(st.hub_path)
+        Rw, ow = self.pose(st.wheel)
+        holes = [Rh.T@(ow+Rw@np.array([P.PCD/2*cos(k*tau/5), P.PCD/2*sin(k*tau/5), 0])-oh) for k in range(5)]
+        studs = [self._stud_local(st, i) for i in range(5)]
+        self.event("hole_check", hole_to_stud_mm=[round(float(min(np.hypot(*(h[:2]-s[:2])) for s in studs))*1000, 3)
+                                                  for h in holes])
+
+    def laser_measure(self):
+        """Wheel pose in the grip frame from the gripper's laser displacement sensors (with sensor noise)."""
+        RG, oG = self.grip_frame()
+        Rw, ow = self.pose(self.station.wheel)
+        R_GW, p_GW = RG.T@Rw, RG.T@(ow-oG)
+        p_GW = p_GW+self.rng.normal(0, LASER_SIGMA_MM/1000, 3)*np.array([1., 1., .2])
+        R_GW = R_GW@S.rot(np.r_[self.rng.normal(0, 1, 2), 0.], self.rng.normal(0, LASER_SIGMA_DEG))
+        return R_GW, p_GW
+
+    def laser_align(self, passes=2, gap=None):
+        """No camera: taught hub + measured wheel-in-gripper -> grip target that puts the wheel on the hub axis,
+        holes on the studs (phase from the robot's own pose), `gap` out. The robot calibration bias stays the
+        taught one."""
+        FAST = self.prof.fast
+        gap = self.gap_pre if gap is None else gap
+        Rh, oh = self.hub_pose()
+        prev = None
+        # 기본 2회. 레이저가 잰 그리퍼 안 휠 위치가 직전과 LASER_STABLE_MM 넘게 다르면(휠이 아직 미끄러지는 중)
+        # LASER_MAX_PASSES까지 더 한다. 판단은 센서 값만 쓴다(2026-11-29 레일 셀: 이동 뒤 집게 안에서 2 mm 밀린 휠).
+        for it in range(max(passes, LASER_MAX_PASSES)):
+            R_GW, p_GW = self.laser_measure()
+            if it >= passes and prev is not None and np.linalg.norm(p_GW-prev) <= LASER_STABLE_MM/1000.:
+                break
+            prev = np.array(p_GW, float).copy()
+            RG, oG = self.grip_frame()
+            Rw = RG@R_GW
+            x = Rh.T@Rw[:, 0]
+            phi = degrees(atan2(x[1], x[0]))
+            Rw_des = Rh@S.rot((0, 0, 1), phi-((phi+36.) % 72.-36.))
+            RG_t = Rw_des@R_GW.T
+            oG_t = oh+Rh@np.array([0, 0, gap])-RG_t@p_GW
+            yield from self.move_joints(self.solve(RG_t, oG_t, self.q[:6]), scale=.2 if FAST else .08)
+            yield from self.wait(.10 if FAST else .3)
+            rel, _ = self.seat()
+            self.event(f"laser_aligned_{it}", radial_mm=round(float(np.hypot(rel[0], rel[1]))*1000, 3),
+                       **self._pose_diag(RG_t, oG_t))
+        self.RG_t, self.oG_t = RG_t, oG_t
+
+    def _pose_diag(self, RG_t, oG_t):
+        """Diagnostics only (no control effect): where the robot really is against where it was told to be.
+        grip_err_mm: gripper frame actual - commanded target (World); link6_err_mm: link6 actual - (FK + bias);
+        base_err_mm / base_tilt_mrad: base_link against the IK base (rail carriage compliance check);
+        jaws_mm: jaw positions across the tread; wheel_in_G_mm: wheel centre in the gripper frame."""
+        RG, oG = self.grip_frame()
+        Rf, of = self.pose(self.prefix+"/Arm/link6")
+        Rfk, pfk = self.fk(self.q[:6])
+        Rb, pb = self.pose(self.prefix+"/Arm/base_link")
+        Rn = S.rot((0, 0, 1), self.yaw_deg-90.)       # base_link yaw = robot yaw - 90 (world2base in the USD)
+        tilt = float(np.linalg.norm(Rotation_vec(Rn.T@Rb)))
+        _, ow = self.pose(self.station.wheel)
+        q = np.array(self.av.get_dof_positions()[0], float)
+        return dict(grip_err_mm=[round(float(v)*1000, 3) for v in (oG-oG_t)],
+                    link6_err_mm=[round(float(v)*1000, 3) for v in (of-(pfk+self.bias["p"]))],
+                    base_err_mm=[round(float(v)*1000, 3) for v in (pb-self.base)],
+                    base_tilt_mrad=round(tilt*1000, 4),
+                    jaws_mm=[round(float(q[self.JR])*1000, 3)],
+                    wheel_in_G_mm=[round(float(v)*1000, 3) for v in RG.T@(ow-oG)])
+
+
+register(globals())

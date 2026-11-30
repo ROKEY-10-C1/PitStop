@@ -1,0 +1,284 @@
+"""MountSide 힘 제어 압입·안착 판정·걸림 재시도 단계 (cn7_common/mount/mount_control.py에서 나눔, 2026-11-30).
+
+메서드는 MountSide(side.py)의 self 상태를 그대로 쓴다. 따로 쓰지 않는다.
+"""
+from .control_base import *  # noqa: F401,F403
+from .control_base import Rotation_vec, StopSide, register  # noqa: F401
+
+
+class InsertSteps:
+    def force_insert(self, R_G, o_start, axis, v, expect):
+        """Admittance insertion on the flange F/T sensor (145 N set point, 25 N/mm lateral, seat = >= 90 % force
+        and < 0.02 mm in 0.3 s, then the press force is ramped down). 240 Hz loop in the robot controller."""
+        FAST = self.prof.fast
+        c = getattr(self, "cfg", {})                       # per-robot overrides (benches run variants side by side)
+        Kl, Fset = c.get("Kl", P.LATERAL_COMPLIANCE), c.get("Fset", P.PRESS_FORCE)
+        z_slow, z_rate, z_dead = c.get("pilot_slow", PILOT_SLOW), c.get("pilot_lat_rate", PILOT_LAT_RATE), \
+            c.get("pilot_deadband", PILOT_DEADBAND)
+        lat_rate, lat_dead, lat_on = c.get("lat_rate", .0005), c.get("lat_deadband", 10.), c.get("lat_contact_n", LAT_CONTACT_N)
+        zone = c.get("pilot_zone", PILOT_ZONE)
+        v = v*c.get("v_scale", 1.)
+        st = dict(s=0., lat=np.zeros(3), Ff=np.zeros(3), f_ax=0., q_prev=self.q[:6].copy())
+        tare = self.ft_world()
+        sub_n = int(self.env.HZ/60)
+        still_n = int(P.SEAT_STILL[0]*60)
+        gaps, seated = [], False
+
+        def cycle(setpoint):
+            F = -(self.ft_world()-tare)
+            st["Ff"] = st["Ff"]+(F-st["Ff"])*.15
+            f_ax = float(st["Ff"]@axis)
+            st["f_ax"] = f_ax
+            f_lat = st["Ff"]-f_ax*axis
+            left = expect-st["s"]                          # travel to the seat known from vision
+            in_pilot = zone[0] < left < zone[1]
+            n_lat = np.linalg.norm(f_lat)
+            dead, rate = (z_dead, z_rate) if in_pilot else (lat_dead, lat_rate)
+            f_lat = f_lat*max(n_lat-dead, 0.)/n_lat if n_lat > 1e-9 else f_lat
+            slow = z_slow if in_pilot else 1.
+            st["s"] += v*slow/60*float(np.clip(1-f_ax/setpoint, -.5, 1.))
+            # lateral admittance only once the wheel is in contact: without contact the F/T read 4-11 N sideways
+            # (tare offset after the 100 mm/s approach) and moved the wheel 0.3 mm off the axis before the pilot,
+            # which jammed the bore chamfer on the pilot at 9 mm (fx_dins FR, contact Web_255MSCh | PilotTip)
+            if f_ax > lat_on:
+                goal = np.clip(f_lat/Kl, -.005, .005)
+                st["lat"] = st["lat"]+np.clip(goal-st["lat"], -rate/60, rate/60)
+            o = o_start-axis*st["s"]+st["lat"]
+            q_next = self.solve(R_G, o, st["q_prev"])
+            for j in range(1, sub_n+1):
+                self.q[:6] = st["q_prev"]+(q_next-st["q_prev"])*j/sub_n
+                self.command()
+                yield
+            st["q_prev"] = q_next
+            st["o"] = o
+            if hasattr(self, "ins_log"):
+                rel, tilt = self.seat()
+                top = sorted(getattr(self, "now_contacts", {}).items(), key=lambda kv: -kv[1][0])[:4]
+                self.ins_log.append(dict(t=round(self.env.t, 4), gap=round(float(rel[2])*1000, 3),
+                                         rad=round(float(np.hypot(rel[0], rel[1]))*1000, 3), tilt=round(float(tilt), 3),
+                                         f_ax=round(f_ax, 1), f_lat=[round(float(v), 1) for v in (st["Ff"]-f_ax*axis)],
+                                         lat=[round(float(v)*1000, 3) for v in st["lat"]], top=top))
+
+        for _ in range(int(15.*60)):
+            yield from cycle(Fset)
+            # flange position from the joint encoders (robot side), not the wheel gap
+            q_enc = np.asarray(self.av.get_dof_positions()[0][:6], float)
+            gaps.append(float(self.fk(q_enc)[1]@axis))
+            if (st["f_ax"] >= P.SEAT_FORCE_RATIO*Fset and len(gaps) > still_n
+                    and max(gaps[-still_n:])-min(gaps[-still_n:]) < P.SEAT_STILL[1]):
+                # stopping well short of the travel known from vision under full force is a jam, not a seat
+                seated = st["s"] >= expect-.003
+                break
+        top = sorted(getattr(self, "now_contacts", {}).items(), key=lambda kv: -kv[1][0])[:10]
+        self.event("force_insert_end", seated=seated, car_mm_yaw=self.env.car_offset_mm(), expected_mm=round(expect*1000, 2), contacts_N_sepmm=top,
+                   travel_mm=round(st["s"]*1000, 2), lateral_mm=[round(float(x)*1000, 3) for x in st["lat"]],
+                   f_axial_N=round(st["f_ax"], 1))
+        if seated:
+            for _ in range(int((.4 if FAST else .6)*60)):
+                yield from cycle(c.get("relief_N", max(RELEASE_PRESS, P.RELEASE_FORCE)))
+            self.event("press_relieved", f_axial_N=round(st["f_ax"], 1))
+        self.stopped_at = st["o"]
+        self.seated = seated
+        if hasattr(self, "ins_log"):
+            (self.env.out/f"insert_log_{self.station.name}.json").write_text(json.dumps(self.ins_log))
+
+    def hold_press(self, R_G, o_start, axis, force, seconds, v=.010, s_max=.002):
+        """Axial force control only (no lateral): keep pressing the wheel on the hub with `force` N for `seconds`
+        while something else happens (jaws opening). Travel limited to s_max past o_start, so once the shoes are
+        off the tire the flange cannot run on toward the car."""
+        st = dict(s=0., Ff=np.zeros(3), q_prev=self.q[:6].copy())
+        tare = getattr(self, "tare_free", None)
+        if tare is None:
+            tare = np.zeros(3)
+        sub_n = int(self.env.HZ/60)
+        f_log = []
+        for _ in range(int(seconds*60)):
+            F = -(self.ft_world()-tare)
+            st["Ff"] = st["Ff"]+(F-st["Ff"])*.15
+            f_ax = float(st["Ff"]@axis)
+            f_log.append(f_ax)
+            st["s"] = float(np.clip(st["s"]+v/60*float(np.clip(1-f_ax/force, -.5, 1.)), -.002, s_max))
+            o = o_start-axis*st["s"]
+            q_next = self.solve(R_G, o, st["q_prev"])
+            for j in range(1, sub_n+1):
+                self.q[:6] = st["q_prev"]+(q_next-st["q_prev"])*j/sub_n
+                self.command()
+                yield
+            st["q_prev"] = q_next
+        self.stopped_at = o_start-axis*st["s"]
+        self.hold_log = dict(f_first=round(f_log[0], 1) if f_log else 0., f_last=round(f_log[-1], 1) if f_log else 0.,
+                             travel_mm=round(st["s"]*1000, 2))
+
+    def spiral_search(self, R_G, o_jam, axis, force=None, r_max=None, step=None, dwell=None):
+        """Jam at the pilot without vision: relieve 0.5 mm, then keep `force` N axially while the flange moves on an
+        Archimedean spiral in the hub plane (0.03 -> r_max mm). The wheel drops into the pilot where the offset is
+        right: the flange (joint encoders) advances > 1 mm -> found. Returns the lateral offset found or None."""
+        c = getattr(self, "cfg", {})
+        force = force or c.get("search_force", 60.)
+        r_max = r_max or c.get("search_r_max", .0004)
+        step = step or c.get("search_pitch", .000045)
+        dwell = dwell or int(c.get("search_dwell", 4))
+        e1 = np.cross(axis, [0., 0., 1.])
+        e1 = e1/np.linalg.norm(e1)
+        e2 = np.cross(axis, e1)
+        tare = getattr(self, "tare_free", np.zeros(3))
+        o_base = np.asarray(o_jam)+axis*.0005
+        q_enc = np.asarray(self.av.get_dof_positions()[0][:6], float)
+        x0 = float(self.fk(q_enc)[1]@axis)
+        st = dict(s=0., Ff=np.zeros(3), q_prev=self.q[:6].copy())
+        sub_n = int(self.env.HZ/60)
+        th = 0.
+        while True:
+            r = .00003+step*th/(2*np.pi)
+            if r > r_max:
+                self.event("search_end", found=False)
+                return None
+            lat = r*(np.cos(th)*e1+np.sin(th)*e2)
+            for _ in range(dwell):
+                F = -(self.ft_world()-tare)
+                st["Ff"] = st["Ff"]+(F-st["Ff"])*.15
+                f_ax = float(st["Ff"]@axis)
+                st["s"] = float(np.clip(st["s"]+.010/60*float(np.clip(1-f_ax/force, -.5, 1.)), -.002, .004))
+                o = o_base-axis*st["s"]+lat
+                q_next = self.solve(R_G, o, st["q_prev"])
+                for j in range(1, sub_n+1):
+                    self.q[:6] = st["q_prev"]+(q_next-st["q_prev"])*j/sub_n
+                    self.command()
+                    yield
+                st["q_prev"] = q_next
+                q_enc = np.asarray(self.av.get_dof_positions()[0][:6], float)
+                if x0-float(self.fk(q_enc)[1]@axis) > .001:   # moved 1 mm toward the hub: in the pilot
+                    self.stopped_at = o
+                    self.event("search_end", found=True, lat_mm=[round(float(v)*1000, 3) for v in lat],
+                               r_mm=round(r*1000, 3))
+                    return lat
+            th += c.get("search_dtheta", .6)
+
+    def _stud_local(self, st, i):
+        """Stud position in the hub frame from the authored USD (static offset under the hub body)."""
+        key = (st.hub_path, i)
+        cache = self.env.__dict__.setdefault("_stud", {})
+        if key not in cache:
+            xc = UsdGeom.XformCache()
+            mh = xc.GetLocalToWorldTransform(self.env.stage.GetPrimAtPath(st.hub_path))
+            ms = xc.GetLocalToWorldTransform(self.env.stage.GetPrimAtPath(f"{st.hub_path}/Stud_{i}"))
+            rel = ms*mh.GetInverse()
+            cache[key] = np.array(rel.ExtractTranslation())
+        return cache[key]
+
+    def pilot_offset(self, value):
+        """Contact offset of the hub pilot colliders: small while inserting (0.1 mm: the 0.35 mm offset, 4x the
+        0.08 mm radial clearance, made the pad stick to the pilot at 9 mm), larger once seated (0.1 mm let the
+        hanging wheel jitter off the pilot after the robot left, bench lip_t E0)."""
+        if value is None:
+            return
+        hub = self.env.stage.GetPrimAtPath(self.station.hub_path)
+        for prim in Usd.PrimRange(hub):
+            if "Pilot" in prim.GetName() and prim.HasAPI(PhysxSchema.PhysxCollisionAPI):
+                PhysxSchema.PhysxCollisionAPI(prim).GetContactOffsetAttr().Set(float(value))
+
+    def insert(self):
+        FAST = self.prof.fast
+        st = self.station
+        self.phase = "insert"
+        if os.environ.get("MOUNT_INS_LOG") == "1":       # position/force log only (no contact reports)
+            self.ins_log = []
+        if os.environ.get("MOUNT_DIAG_INSERT") == "1":
+            # contact reports from insertion start only (switching them on from the start changed the outcome)
+            for path in (st.wheel, st.tire):
+                api = PhysxSchema.PhysxContactReportAPI.Apply(self.env.stage.GetPrimAtPath(path))
+                api.CreateThresholdAttr(0.)
+                api.CreateReportPairsRel().ClearTargets(True)   # all pairs again (Cell hub_reports=False limits them)
+            self.env.diag = True
+            self.ins_log = []
+        self.pilot_offset(PILOT_CO_INSERT)               # 0.1 mm while inserting, 0.35 mm again once seated
+        Rh, oh = self.hub_pose()
+        axis = Rh[:, 2]
+        self.oh, self.axis = oh, axis
+        self.rcc_lock(False)
+        if self.rcc:
+            # the released unit settles a little off centre (preload error, 0.19 mm for 5 N): read its slide
+            # sensors and move the flange back by that much so the wheel is on the taught line again
+            yield from self.wait(.3)
+            x = np.asarray(self.av.get_dof_positions()[0], float)
+            Rf, _ = self.pose(self.prefix+"/Arm/link6")
+            shift = -(Rf[:, 0]*x[self.rcc[0]]+Rf[:, 1]*x[self.rcc[1]])
+            self.oG_t = self.oG_t+shift
+            yield from self.move_joints(self.solve(self.RG_t, self.oG_t, self.q[:6]), scale=.2)
+            yield from self.wait(.2)
+            x2 = np.asarray(self.av.get_dof_positions()[0], float)
+            rel, _ = self.seat()
+            self.event("rcc_recentred", slide_mm=[round(float(x[i])*1000, 3) for i in self.rcc],
+                       after_mm=[round(float(x2[i])*1000, 3) for i in self.rcc],
+                       radial_mm=round(float(np.hypot(rel[0], rel[1]))*1000, 3))
+        RG_t, oG_t, gap_pre = self.RG_t, self.oG_t, self.gap_pre
+        near = oG_t-axis*(gap_pre-.032)
+        tare = self.ft_world()
+        self.tare_free = tare
+        yield from self.move_line(RG_t, oG_t, near, .100 if FAST else .020,
+                                  stop=lambda: np.linalg.norm(self.ft_world()-tare) > F_STOP)
+        expect = float((np.asarray(self.stopped_at)-(oG_t-axis*gap_pre))@axis)      # travel left to the seat
+        yield from self.force_insert(RG_t, np.asarray(self.stopped_at), axis, v=.020 if FAST else .010, expect=expect)
+        # jam recovery: back off out of the pilot (still on the studs), measure again and press again
+        for attempt in range(1, 3):
+            if self.seated:
+                break
+            self.event("jam_retry", attempt=attempt)
+            if SEARCH and attempt == 1:
+                o_jam = np.asarray(self.stopped_at)
+                gen = self.spiral_search(RG_t, o_jam, axis)
+                try:
+                    while True:
+                        next(gen)
+                        yield
+                except StopIteration as fin:
+                    lat = fin.value
+                if lat is not None:
+                    o_now = np.asarray(self.stopped_at)
+                    o_seat = self.oG_t-axis*gap_pre+lat
+                    yield from self.force_insert(RG_t, o_now, axis, v=.010, expect=float((o_now-o_seat)@axis))
+                    continue
+            if PERCEPTION == "teach":
+                # no vision: back the flange off a fixed 16 mm (the wheel follows only part of it, the tire stretches
+                # in the shoes), return to the taught axis line and press again with the travel known from the teach
+                o_seat = self.oG_t-axis*gap_pre
+                o_now = np.asarray(self.stopped_at)
+                o_back = o_seat+axis*float((o_now-o_seat)@axis+RETRY_BACK)
+                yield from self.move_line(RG_t, o_now, o_back, .010)
+                yield from self.wait(.1)
+                if LASER:                                   # measure the wheel in the gripper again
+                    gap_b = float((o_back-o_seat)@axis)+0.
+                    yield from self.laser_align(passes=1, gap=gap_b)
+                    o_back, o_seat = np.asarray(self.oG_t), self.oG_t-axis*gap_b
+                RG_t = self.RG_t
+                exp = float((o_back-o_seat)@axis)
+                self.event("jam_backed", backed_mm=round(RETRY_BACK*1000, 1), expect_mm=round(exp*1000, 2))
+                yield from self.force_insert(RG_t, o_back, axis, v=.010, expect=exp)
+                continue
+            # back off until the bore is off the pilot (tip at 12 mm): backing the flange 5 mm left the wheel at
+            # 8.5-11.8 mm (the tire stretched in the shoes), still on the pilot, and it re-jammed at the same gap
+            o_now = np.asarray(self.stopped_at)
+            gap_back = float(self.seat()[0][2])
+            backed = 0.
+            while gap_back < RETRY_CLEAR and backed < RETRY_BACK_MAX-1e-9:
+                yield from self.move_line(RG_t, o_now, o_now+axis*.004, .010)
+                o_now, backed = o_now+axis*.004, backed+.004
+                yield from self.wait(.05)
+                gap_back = float(self.seat()[0][2])
+            self.event("jam_backed", backed_mm=round(backed*1000, 1), gap_back_mm=round(gap_back*1000, 2))
+            if gap_back < RETRY_CLEAR:
+                raise StopSide(f"wheel stuck on the pilot at {gap_back*1000:.1f} mm", "jam")
+            RG_t, oG_t = self.vision_target(gap_back)
+            yield from self.move_joints(self.solve(RG_t, oG_t, self.q[:6]), scale=.2 if FAST else .08)
+            yield from self.wait(.1)
+            yield from self.force_insert(RG_t, oG_t, axis, v=.010, expect=gap_back)
+        self.RG_t = RG_t
+        if not self.seated:                                # still jammed after the retries: hold it, alarm
+            raise StopSide("not seated after jam retries", "jam")
+        yield from self.wait(.1 if FAST else .3)
+        self.stop_at = np.asarray(self.stopped_at)
+        self.pilot_offset(PILOT_CO_SEATED)
+        self.event("inserted")
+
+
+register(globals())

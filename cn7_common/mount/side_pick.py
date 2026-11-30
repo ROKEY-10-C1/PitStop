@@ -1,0 +1,172 @@
+"""MountSide 타이어 준비·집기·허브 앞까지 옮기기 단계 (cn7_common/mount/mount_control.py에서 나눔, 2026-11-30).
+
+메서드는 MountSide(side.py)의 self 상태를 그대로 쓴다. 따로 쓰지 않는다.
+"""
+from .control_base import *  # noqa: F401,F403
+from .control_base import Rotation_vec, StopSide, register  # noqa: F401
+
+
+class PickSteps:
+    # ================================================================== cycle steps (sequencer calls these)
+    def prepare(self):
+        """Empty gripper over the pick point (cycle steady state: the robot ends each cycle there)."""
+        pre_pick = np.array([L.PICK_X, self.side*L.LINE_Y, L.BELT_Z+.1025+.20])
+        q_pre = self.solve(S.rot((0, 0, 1), 90.), pre_pick, self.q[:6], key=self.pick_key(self.q[:6]))
+        yield from self.move_joints(q_pre, scale=EMPTY_SPEED)
+
+    def wait_tire(self, timeout=None):
+        st = self.station
+        self.phase = "wait_tire"
+        t_end = None if timeout is None else self.env.t+timeout
+        while st.phase != "pick_ready":
+            if st.phase in ("feed_failed",):
+                raise StopSide(f"feed {st.phase}", "feed")
+            if t_end is not None and self.env.t > t_end:
+                raise StopSide("tire wait timeout", "timeout")
+            self.command()
+            yield
+        self.event("pick_ready", along_mm=round(getattr(st.zone, "along_mm", 0.), 2),
+                   across_mm=round(getattr(st.zone, "across_mm", 0.), 2))
+
+    def measure_pick(self):
+        """Vision at the pick point (overhead camera): wheel centre and spin; hub stud angle at the car. Not a
+        generator (no time passes). Sets the grip yaws for pick()."""
+        st = self.station
+        self.t0 = self.env.t
+
+        def compute(noise):
+            Rw, ow = self.pose(st.wheel)
+            spin = degrees(atan2(Rw[1, 0], Rw[0, 0]))
+            Rh, _ = self.pose(st.hub_path)
+            Rk, _ = self.pose(self.contact)
+            xh = Rk.T@Rh[:, 0]
+            hub_deg = degrees(atan2(xh[1], xh[0]))
+            if noise:
+                ow = ow+self.rng.normal(0, CENTER_NOISE, 3)*np.array([1, 1, 0])
+                spin += self.rng.normal(0, NOISE_DEG)
+                hub_deg += self.rng.normal(0, NOISE_DEG)
+            return dict(ow=ow.tolist(), spin=float(spin), hub_deg=float(hub_deg))
+        m = self.taught(f"{st.name}:pick", compute)
+        ow, spin, hub_deg = np.array(m["ow"]), m["spin"], m["hub_deg"]
+        # the wheel x axis ends up at (180 - g) in the knuckle frame on the left (R_mount has a 180 deg turn about
+        # the hub axis) and at -g on the right, and must sit on a stud
+        g = ((180. if self.side > 0 else 0.)-hub_deg) % 72.
+        # the 5 holes leave 5 grip yaws; take the one with the jaws closest to across the flow (world y)
+        self.yaws = sorted((spin+g+72.*k for k in range(5)), key=lambda a: abs((a-90.+90.) % 180.-90.))
+        self.ow_pick = ow
+        self.event("measured", wheel_spin_deg=round(spin, 3), hub_deg=round(hub_deg, 3), grip_yaw_deg=round(g, 3),
+                   jaw_axis_deg=round(self.yaws[0] % 180., 2))
+
+    def pick(self):
+        FAST = self.prof.fast
+        st = self.station
+        ow = self.ow_pick
+        self.phase = "approach"
+        above = ow+np.array([0, 0, .20])
+        R_pick, q_above = None, None
+        for a in self.yaws[:3]:
+            try:
+                R_pick = S.rot((0, 0, 1), a)
+                q_above = self.solve(R_pick, above, self.q[:6], key=self.pick_key(self.q[:6], closest=True))
+                break
+            except StopSide:
+                continue
+        if q_above is None:
+            raise StopSide("no pick pose", "pick")
+        self.R_pick, self.above = R_pick, above
+        self.event("approach_plan", dq_deg=[round(float(v), 1) for v in np.degrees(q_above-self.q[:6])])
+        yield from self.move_joints(q_above, scale=EMPTY_SPEED)
+        self.phase = "descend"
+        yield from self.move_line(R_pick, above, ow, .25 if FAST else .10)
+        RG, oG = self.grip_frame()
+        _, ow_now = self.pose(st.wheel)
+        _, ot_now = self.pose(st.tire)
+        Rf, of = self.pose(self.prefix+"/Arm/link6")
+        self.event("descended", wheel_in_G_mm=[round(float(v)*1000, 1) for v in RG.T@(ow_now-oG)],
+                   tire_in_G_mm=[round(float(v)*1000, 1) for v in RG.T@(ot_now-oG)],
+                   link6_vs_fk_mm=round(float(np.linalg.norm(self.fk(self.q[:6])[1]-of))*1000, 2),
+                   link6_vs_target_mm=round(float(np.linalg.norm(S.flange_pose(R_pick, ow)[1]-of))*1000, 2),
+                   z_G_world=[round(float(v), 3) for v in RG[:, 2]], x_G_world=[round(float(v), 3) for v in RG[:, 0]])
+        self.phase = "close"
+        self.grip(True)
+        # wait for the jaws to stop on the tread, then hold: a fixed t_close+0.2 s was enough only when the jaws
+        # started near the tire (first cycle). After a release the jaws are 55 mm open, closing took 0.75 s of the
+        # 1.29 s and the rear wheel was lifted 0.54 s after contact with 4-580 N (car42 RL: lifted 24 mm only)
+        t_c0, last, still = self.env.t, None, 0
+        while self.env.t-t_c0 < GRIP_TIMEOUT:
+            jq = float(self.av.get_dof_positions()[0][self.JR])
+            still = still+1 if (last is not None and abs(jq-last) < 2e-5) else 0
+            last = jq
+            self.command()
+            yield
+            if still >= 12:                               # 0.05 s without jaw motion
+                break
+        t_contact = self.env.t-t_c0
+        yield from self.wait(GRIP_HOLD if FAST else GRIP_HOLD+.4)
+        # grip check before lifting: some second-cycle grips stopped at jaw 0.33-0.35 mm with 0-8 N on the drive
+        # (carNS42 RL, car1 RR; good grips 0.19-0.24 mm, 430-1760 N) and the wheel came up only 23 mm, tilted
+        for attempt in range(1, 3):
+            jf = float(self.av.get_dof_projected_joint_forces()[0][self.JR])
+            if abs(jf) >= GRIP_MIN_N:
+                break
+            jq = float(self.av.get_dof_positions()[0][self.JR])
+            self.event("regrip", attempt=attempt, jaw_N=round(jf, 1), jaw_mm=round(jq*1000, 2))
+            self.grip(False)
+            q_open = jq+.010
+            while float(self.av.get_dof_positions()[0][self.JR]) < q_open:
+                self.command()
+                yield
+            self.grip(True)
+            yield from self.wait(GRIP_HOLD)
+        jf = float(self.av.get_dof_projected_joint_forces()[0][self.JR])
+        if abs(jf) < GRIP_MIN_N:
+            raise StopSide(f"no grip force ({jf:.0f} N)", "pick")
+        jq = self.av.get_dof_positions()[0]
+        self.event("gripped", close_s=round(t_contact, 3), jaw_mm=[round(float(jq[self.JR])*1000, 2),
+                                      round(float(jq[self.dofs.index("JawLSlide")])*1000, 2)])
+        RG, oG = self.grip_frame()
+        _, ow_ = self.pose(st.wheel)
+        self.w_in_G0 = RG.T@(ow_-oG)
+        self.phase = "lift"
+        self.up = ow+np.array([0, 0, .25])
+        self.clear = ow+np.array([0, 0, .05])              # straight up off the belt and the next tire first
+        yield from self.move_line(R_pick, ow, self.clear, .10)
+        _, ow_up = self.pose(st.wheel)
+        rise = float(ow_up[2]-ow[2])                       # ground truth, for the log only
+        jq = float(self.av.get_dof_positions()[0][self.JR])
+        jf = float(self.av.get_dof_projected_joint_forces()[0][self.JR])
+        if jq > .0015 or abs(jf) < GRIP_MIN_N:             # jaws opened or lost force: the wheel slipped out
+            self.event("pick_lost", rise_mm=round(rise*1000, 1), jaw_mm=round(jq*1000, 2), jaw_N=round(jf, 1))
+            raise StopSide(f"wheel slipped in the jaws after lifting (jaw {jq*1000:.1f} mm, {jf:.0f} N)", "pick")
+        st.zone.picked()                                   # the next tire moves into the stop
+        self.event("lifted", rise_mm=round(rise*1000, 1))
+
+    def transfer(self):
+        FAST = self.prof.fast
+        st = self.station
+        self.phase = "transfer"
+        Rh, oh = self.hub_pose()
+        axis = Rh[:, 2]
+        via = oh+axis*.45
+        self.pre = pre = oh+axis*.12
+        q_via = self.solve(self.R_mount, via, self.q[:6], key=self.swing_key(self.q[:6]))
+        # 1) tuck the flat wheel in to R_TUCK, 2) swing on J1 only through the -x side, 3) stand it up to the via
+        d = (self.up-self.base)[:2]
+        tuck = np.array([*(self.base[:2]+d/np.linalg.norm(d)*R_TUCK), self.up[2]])
+        # all the way up first: pulling in has a +x part toward the next tire on the belt (fastL8)
+        yield from self.move_line(self.R_pick, self.clear, self.up, .25 if FAST else .10)
+        yield from self.move_line(self.R_pick, self.up, tuck, .40 if FAST else .15)
+        self.q_tuck = self.q[:6].copy()
+        q_swing = self.q[:6].copy()
+        q_swing[0] = q_via[0]
+        yield from self.move_joints(q_swing, scale=SWING_SPEED if FAST else self.prof.transfer)
+        self.event("swung", j1_deg=round(float(np.degrees(q_via[0])), 1))
+        yield from self.move_joints(q_via, scale=self.prof.transfer)
+        yield from self.move_line(self.R_mount, via, pre, .30 if FAST else .15)
+        RG, oG = self.grip_frame()
+        _, ow_ = self.pose(st.wheel)
+        self.event("at_hub", transfer_slip_mm=round(float(np.linalg.norm(RG.T@(ow_-oG)-self.w_in_G0))*1000, 2))
+        yield from self.wait(.1 if FAST else .5)
+
+
+register(globals())
