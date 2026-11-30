@@ -6,7 +6,8 @@ from .replay import replay  # noqa: F401
 
 class CellEnv:
     def __init__(self, app, seed=42, gui=False, video=True, out=None, diag=False, diag_awake=False,
-                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, fasten=False, stage=None, dock_x=None):
+                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, fasten=False, stage=None, dock_x=None,
+                 mount_dx=0.):
         """stage=None: standalone (opens the cell scene, steps PhysX itself, cameras/video). stage given: attach mode
         for the OmniGraph cell (omnigraph/cell_runtime/mount.py) — build the cell into the stage's current edit
         target, the timeline steps PhysX (Cell manual=False), no cameras/Fabric; call bind() once PhysX has the
@@ -48,7 +49,7 @@ class CellEnv:
         self.stage = stage
         # diag reads wheel/tire contacts with the hubs and grippers: keep every report then
         self.cell = cell = physics.Cell(stage, seed, True, start="gate", manual=not self.attached,
-                                        hub_reports=diag)
+                                        hub_reports=diag, mount_dx=mount_dx)
         assert L.active(stage), "cell_layout did not switch on: no belt end stop in the scene"
         self._park_car_at_dock()
         self.fasten = fasten

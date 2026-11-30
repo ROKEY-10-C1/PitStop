@@ -72,7 +72,10 @@ ROBOTS = robot_slots()                          # 장착·체결 좌우 + 레일
 RAIL_Y = 2.50                                   # process.ROBOT_BASE_Y (로봇 베이스 줄)
 RAIL_X = (-4.2, 6.4)                            # 레일 길이(보이기)
 CARRIAGE_P0_X = -0.33                           # 캐리지 원점 = P0의 장착 로봇 베이스(process.MOUNT_BASE_X)
-CARRIAGES = {"L": "/World/RailLeft/Carriage", "R": "/World/RailRight/Carriage"}
+CARRIAGES = {"L": "/World/RailLeft/Carriage", "R": "/World/RailRight/Carriage"}          # 장착 로봇 캐리지
+# 체결 로봇은 같은 레일의 별도 캐리지(2026-11-30): 장착 로봇이 체결을 기다리지 않고 움직인다
+FASTEN_CARRIAGES = {"L": "/World/RailLeft/FastenCarriage", "R": "/World/RailRight/FastenCarriage"}
+FASTEN_P0_X = CARRIAGE_P0_X + 2.60                # 체결 캐리지 원점 = R 위치의 체결 로봇 베이스(예전 P0 배치)
 MAGAZINE_OUT_Y = .75                            # 매거진을 레일 바깥쪽으로 옮기는 거리(m)
 DOCK_PLATE_LEN = 4.95                           # wheel_cell/build.py DockPlate 한 대 분량(A~C면 +2×휠베이스)
 FAKE_ROBOT_S = {"default": float(os.environ.get("CN7_FAKE_ROBOT_S", "2.0"))}   # 가짜 로봇 단계별 시간(s)
@@ -253,6 +256,7 @@ def author(stage):
 
     author_fasten(stage)
     author_rail(stage)
+    author_flat_belt(stage)
 
     end = UsdGeom.XformCache(Usd.TimeCode(stage.GetEndTimeCode()))
     fitted = 0
@@ -278,6 +282,9 @@ def author(stage):
                 prim.GetReferences().AddInternalReference(source)
                 UsdGeom.Xformable(prim).MakeMatrixXform().Set(end.GetLocalToWorldTransform(src) * base)
                 UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+                # 원본(Orders 휠·너트)이 인스턴스라 사본도 인스턴스였다. 처음에 숨긴 인스턴스를 실행 중에 보이게 하면
+                # 렌더러가 그리지 않아, 언도크 뒤 USD로는 보임·제자리인데 화면에서 바퀴가 사라졌다(2026-11-30) → 일반 prim
+                prim.SetInstanceable(False)
                 fitted += 1
     return bay_y, fitted
 
@@ -288,8 +295,83 @@ def rail_config():
             "positions": {"P0": 0., "P+": ROUTE_WHEELBASE, "P-": -ROUTE_WHEELBASE},
             # 최고 속도(m/s). 2.72 m에 약 5 s(1.0) — 타이어를 든 이동도 최대 가속 약 0.6 m/s²
             "speed": float(os.environ.get("CN7_RAIL_SPEED", "1.0")), "accel_s": 1.0,
-            # 타이어를 든 채 이동할 때 최고 속도(m/s): 빠르면 휠이 집게 안에서 밀린다
-            "carry_speed": float(os.environ.get("CN7_RAIL_CARRY_SPEED", "0.5"))}
+            # 타이어를 든 채 이동할 때 최고 속도(m/s). 두 집게만으로는 1.0에서 휠이 집게 안에서 2 mm 밀려 0.5였다.
+            # 세 번째 손가락(아래 받침, 잠금)으로 무게를 받쳐 1.0으로 올린다(2026-11-30, at_hub transfer_slip_mm로 확인)
+            "carry_speed": float(os.environ.get("CN7_RAIL_CARRY_SPEED", "1.0")),
+            # 평벨트 정지점은 P+ 장착 로봇 앞(cell_layout.RAIL_PICK_X): 캐리지는 P+에서 시작해 두 타이어를 다 거기서 집는다
+            "home": "P+", "pick": "P+",
+            # 체결 캐리지: F = 전륜 체결(베이스 4.99, -x로 뻗음), R = 후륜 체결·재장전(베이스 2.27). 시작은 F
+            "fasten_carriages": FASTEN_CARRIAGES, "fasten_p0_x": FASTEN_P0_X,
+            "fasten_positions": {"F": ROUTE_WHEELBASE, "R": 0.}, "fasten_home": "F",
+            "min_gap": 2.5}                       # 같은 레일의 두 베이스 사이 최소 간격(m), 장착이 항상 -x 쪽
+
+
+def author_flat_belt(stage):
+    """레일 셀 공급 벨트: 롤러·V 정지판 대신 일체형 평벨트. 정지점은 P+ 장착 로봇 앞(cell_layout.RAIL_PICK_X).
+    보이기와 형상만 덧씌움 레이어에 쓰고, 물리(키네마틱 몸체·표면 속도·끝 센서)는 런타임 cell_layout._EndStop이 붙인다.
+    단독 장착 시험 장면(scene/wheel_cell.usda + overrides)은 그대로 V 정지판을 쓴다."""
+    sys.path.insert(0, REPO)
+    from cn7_common.cell import process as P
+    from cn7_common.mount import cell_layout as L
+    end_x = L.RAIL_PICK_X - L.TIRE_R - L.FLAT_END_GAP      # 벨트 끝(-x)
+    x1 = L.FLAT_BELT_X1
+    factory = stage.GetPrimAtPath("/World/Factory")
+    for side, label in ((1, "Left"), (-1, "Right")):
+        y0 = side * P.LINE_Y
+        accum = stage.GetPrimAtPath(f"/World/Factory/{label}AccumEnd")
+        if accum:
+            accum.SetActive(False)                          # V 정지판 없음
+        for prim in factory.GetChildren():
+            n = prim.GetName()
+            if not n.startswith(label + "Feed"):
+                continue
+            if "_roller" in n:
+                prim.SetActive(False)                       # 롤러 대신 평벨트(롤러 축 구동도 만들지 않음)
+            elif n.startswith(label + "Feed_rail"):
+                _cut_box_x(prim, end_x)                     # 옆 레일을 벨트 끝까지만
+        feed = stage.GetPrimAtPath(f"/World/Factory/{label}Feed")
+        for part in feed.GetChildren():
+            bb = UsdGeom.Imageable(part).ComputeWorldBound(Usd.TimeCode.Default(), "default").ComputeAlignedRange()
+            if bb.GetMax()[0] < end_x:
+                part.SetActive(False)                       # 벨트 끝 뒤의 다리·받침
+            elif part.GetName() == "Bed":
+                _cut_box_x(part, end_x)
+        root = f"/World/Factory/{label}FlatBelt"
+        belt = UsdGeom.Xform.Define(stage, root)
+        for key, value in (("pickX", L.RAIL_PICK_X), ("endX", end_x), ("speed", L.FLAT_SPEED)):
+            belt.GetPrim().CreateAttribute("cell:" + key, Sdf.ValueTypeNames.Double).Set(float(value))
+        body = UsdGeom.Xform.Define(stage, root + "/Body")
+        body.AddTranslateOp().Set(Gf.Vec3d((end_x + x1) / 2, y0, P.BELT_Z - .006))
+        shape = UsdGeom.Cube.Define(stage, root + "/Body/Shape")       # 크기는 형상에만(몸체 프레임은 회전·축척 없음)
+        shape.CreateSizeAttr(1.0)
+        shape.AddScaleOp().Set(Gf.Vec3f(x1 - end_x, .62, .012))
+        shape.CreateDisplayColorAttr([Gf.Vec3f(.06, .06, .07)])
+        for k, x in enumerate((end_x, x1)):                 # 양 끝 드럼
+            drum = UsdGeom.Cylinder.Define(stage, root + f"/Drum_{k}")
+            drum.CreateAxisAttr("Y")
+            drum.CreateRadiusAttr(.045)
+            drum.CreateHeightAttr(.64)
+            drum.AddTranslateOp().Set(Gf.Vec3d(x, y0, P.BELT_Z - .045))
+            drum.CreateDisplayColorAttr([Gf.Vec3f(.06, .06, .07)])
+        plate = UsdGeom.Cube.Define(stage, root + "/EndPlate")          # 정상 동작에서는 닿지 않는 끝 막이
+        plate.CreateSizeAttr(1.0)
+        plate.AddTranslateOp().Set(Gf.Vec3d(end_x - .02, y0, P.BELT_Z + .05))
+        plate.AddScaleOp().Set(Gf.Vec3f(.02, .66, .10))
+        plate.CreateDisplayColorAttr([Gf.Vec3f(.85, .75, .1)])
+
+
+def _cut_box_x(prim, x0):
+    """x 방향 상자(translate·scale)를 -x 끝이 x0이 되게 줄인다(+x 끝은 그대로)."""
+    t = prim.GetAttribute("xformOp:translate").Get()
+    sc = prim.GetAttribute("xformOp:scale").Get()
+    if t is None or sc is None:
+        return
+    x1 = t[0] + sc[0] / 2
+    if x1 <= x0:
+        prim.SetActive(False)
+        return
+    prim.GetAttribute("xformOp:translate").Set(Gf.Vec3d((x0 + x1) / 2, t[1], t[2]))
+    prim.GetAttribute("xformOp:scale").Set(type(sc)(x1 - x0, sc[1], sc[2]))
 
 
 def author_rail(stage):
@@ -316,16 +398,26 @@ def author_rail(stage):
                 (RAIL_X[1] - RAIL_X[0], .12, .06), (.35, .36, .38))
         car = CARRIAGES["L" if side > 0 else "R"]
         xf = UsdGeom.Xform.Define(stage, car)
-        xf.AddTranslateOp().Set(Gf.Vec3d(CARRIAGE_P0_X, y, 0.))
+        # 캐리지·체결 로봇은 시작 위치(rail.home, P+)에 둔다: 시뮬레이션을 켤 때부터 바퀴 다는 자리에 있다
+        home_dx = rail_config()["positions"][rail_config()["home"]]
+        xf.AddTranslateOp().Set(Gf.Vec3d(CARRIAGE_P0_X + home_dx, y, 0.))
         rigid = UsdPhysics.RigidBodyAPI.Apply(xf.GetPrim())
         rigid.CreateKinematicEnabledAttr(True)
         # 캐리지는 보이지 않는 키네마틱 몸체만 둔다(보이기용 판은 뺐다, 2026-11-29). 로봇 베이스가 레일 위를 움직인다.
         robot = f"/World/{label}FastenRobot"
+        fcar = FASTEN_CARRIAGES["L" if side > 0 else "R"]
+        fxf = UsdGeom.Xform.Define(stage, fcar)
+        f_home = rail_config()["fasten_positions"][rail_config()["fasten_home"]]
+        fxf.AddTranslateOp().Set(Gf.Vec3d(FASTEN_P0_X + f_home, y, 0.))
+        UsdPhysics.RigidBodyAPI.Apply(fxf.GetPrim()).CreateKinematicEnabledAttr(True)
         joint = UsdPhysics.FixedJoint.Get(stage, robot + "/Joints/root_joint")
         pos0 = joint.GetLocalPos0Attr().Get()
-        joint.CreateBody0Rel().SetTargets([car])
+        joint.CreateBody0Rel().SetTargets([fcar])
         joint.CreateExcludeFromArticulationAttr(True)       # 키네마틱 캐리지 → 관절 묶음 밖 고정 관절(PhysX 제약)
-        joint.GetLocalPos0Attr().Set(Gf.Vec3f(pos0[0] - CARRIAGE_P0_X, pos0[1] - y, pos0[2]))
+        joint.GetLocalPos0Attr().Set(Gf.Vec3f(pos0[0] - FASTEN_P0_X, pos0[1] - y, pos0[2]))
+        top = stage.GetPrimAtPath(robot)                    # 체결 로봇 전체를 캐리지와 같이 시작 위치로
+        t = top.GetAttribute("xformOp:translate").Get()
+        top.GetAttribute("xformOp:translate").Set(Gf.Vec3d(t[0] + f_home, t[1], t[2]))
         # 너트 매거진: 레일 위(체결 로봇 앞 x+0.9)에 있으면 캐리지가 지나갈 수 없다 → 레일 바깥쪽에 고정한다.
         # P0의 체결 로봇 기준 앞 0.9 m·바깥 0.75 m(검증된 거리 0.9 m와 비슷). 재장전은 P0에서 한다.
         mag = stage.GetPrimAtPath(f"/World/{label}NutMagazine")

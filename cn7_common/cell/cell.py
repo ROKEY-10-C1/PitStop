@@ -26,7 +26,7 @@ DOCK_CLAMP="/RearDockClamp_"   # B floor clamps (build.dock_clamps), the rail-ce
 
 class Cell:
     def __init__(self, stage, seed, robots=True, branch_side=1, *, manual=True, start="buffer", slot=0,
-                 hub_reports=True):
+                 hub_reports=True, mount_dx=0.):
         """start="buffer": the AMR fetches the car from inbound buffer slot `slot` and brings it to
         the gate, then docks (the whole order). start="gate": the AMR starts at the gate with the
         car already loaded (the cell part only). hub_reports=False: no contact reports between the
@@ -130,7 +130,8 @@ class Cell:
         # the layout stays as built. See wheel_mount_sim/cell_mount.py.
         from ..mount.cell_mount import install as install_mount
         from .process import MOUNT_BASE_X, ROBOT_BASE_Y
-        self.mount_arms=(install_mount(stage,self.stations,MOUNT_BASE_X,ROBOT_BASE_Y,arms=robots)
+        # mount_dx: rail cell carriages that start away from P0 (omnigraph: P+) build the arms there
+        self.mount_arms=(install_mount(stage,self.stations,MOUNT_BASE_X+mount_dx,ROBOT_BASE_Y,arms=robots)
                          if os.environ.get("CELL_MOUNT_SIM","1")!="0" else {})
         cell_layout.post_build(stage,self.stations)
         # Earlier saved stages have rail actors under Orders. Fixed RS080N arms

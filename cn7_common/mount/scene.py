@@ -76,6 +76,11 @@ PUSHER_ON = _os.environ.get("MOUNT_PUSHER", "1") == "1"
 PUSHER = dict(mass=.8, pad_r=.044, pad_z=.072, stroke=.025, k=2.0e4, c=400., force=150.,
               extend_target=.040)                     # pneumatic Ø25 with a proportional regulator: 150 N while the jaws open, ramped down before the pad leaves (bench st0-3: 60 N let 5/16 kick off at jaw opening; gui_pf: 150 N rocked the wheel when the pad left)
 RCC_ON = _os.environ.get("MOUNT_RCC", "0") == "1"
+# third finger under the tire (2026-11-30): a shoe at 6 o'clock of the mounted wheel (-y_G) on its own slide under the
+# gripper body. Closes with the jaws at a gentle force, then its rod lock holds the position so the finger carries
+# the wheel weight and the transfer inertia (the two jaws only hold by friction). Pick: on the upstream side of the belt.
+BOTTOM_ON = _os.environ.get("MOUNT_BOTTOM_FINGER", "1") == "1"
+BOTTOM = dict(stroke=.040, over=.010, f_close=300., f_lock=2000., mass=1.2)
 RCC = dict(mass=1.5, travel=.001, k=2.5e4, k_lock=1.0e7, c=2.0e3)   # k = SCHUNK AGE-F XY spring rate 25 N/mm (catalogue); AGE-F 080 is rated 32 kg < ~40 kg here -> larger size to verify; mass, travel, damping estimated
 R_FG = np.diag([1., -1., -1.])              # flange axes in G
 T_GF = np.array([0., CHORD_Y, FLANGE_Z])    # flange origin in G
@@ -363,6 +368,41 @@ def link_poses(q):
     return out
 
 
+def _bottom_finger(stage, M, V, prefix, tool, l6p, l6R):
+    """Third finger at -y_G (bottom of the mounted wheel): slide block under the gripper body, arm down the outboard
+    side of the sidewall (same plane as the jaw arms), axial plate and the PU shoe on the tread. q = 0 at tread
+    contact, + opens (away from the wheel, flange +y = -y_G)."""
+    jp = f"{prefix}/JawB"
+    jaw = rigid(stage, jp, tuple(l6p), gq(l6R), None)
+    y_body = CHORD_Y-BODY_W/2                                # bottom face of the gripper body
+    f0, f1 = SHOE["z0"], BODY_FRONT-JAW_BLOCK
+    rb = SHOE["r_in"]+SHOE["pu"]+SHOE["backing"]
+    yf = -(rb+.0125)
+    box(stage, jp+"/Base", tuple(g2f((0., y_body-.020, BODY_FRONT-JAW_BLOCK/2))), (.09, .040, JAW_BLOCK),
+        phys=M["steel"], vis=V["dark"])
+    box(stage, jp+"/Arm", tuple(g2f((0., (y_body+yf)/2, f1-.010))), (.10, y_body-yf, .020), phys=M["steel"],
+        vis=V["alu"])
+    box(stage, jp+"/Finger", tuple(g2f((0., yf, (f0+f1)/2))), (.10, .025, f1-f0), phys=M["steel"], vis=V["alu"])
+    a0, a1 = -pi/2-P.SHOE_ARC/2, -pi/2+P.SHOE_ARC/2
+    ri, rpu = SHOE["r_in"], SHOE["r_in"]+SHOE["pu"]
+    for k in range(4):
+        b0, b1 = a0+(a1-a0)*k/4, a0+(a1-a0)*(k+1)/4
+        for part, (r0, r1, m, v) in {"PU": (ri, rpu, M["pu"], V["pu"]), "Back": (rpu, rb, M["steel"], V["alu"])}.items():
+            loop = annulus_sector(r0, r1, b0, b1, 2)
+            prism(stage, jp+f"/{part}_{k}", [tuple(g2f((x, y, SHOE["z0"]))) for x, y in loop],
+                  [tuple(g2f((x, y, SHOE["z1"]))) for x, y in loop], phys=m, vis=v)
+        loop = annulus_sector(SHOE["lip_r0"], rb, b0, b1, 2)
+        prism(stage, jp+f"/Lip_{k}", [tuple(g2f((x, y, SHOE["lip"][0]))) for x, y in loop],
+              [tuple(g2f((x, y, SHOE["lip"][1]))) for x, y in loop], phys=M["pu"], vis=V["pu"])
+    UsdPhysics.MassAPI.Apply(jaw).CreateMassAttr(BOTTOM["mass"])
+    pj = joint(stage, f"{prefix}/JawBSlide", "prismatic", tool.GetPath(), jaw.GetPath())
+    pj.CreateAxisAttr("Y")
+    pj.CreateLowerLimitAttr(-BOTTOM["over"])
+    pj.CreateUpperLimitAttr(BOTTOM["stroke"])
+    drive(pj, "linear", 0., 0., 1e6, BOTTOM["f_close"], vel=0.)
+    return jp
+
+
 def robot(stage, M, V, sync=True, rp="/World/Robot", base=None, yaw=0., prefix="/World", q0=None):
     """RS080N articulation + PHL-W 63-080-S tool. base/yaw: robot root in the world; q0: start joint angles (rad)."""
     base = ROBOT_BASE if base is None else np.asarray(base, float)
@@ -470,6 +510,8 @@ def robot(stage, M, V, sync=True, rp="/World/Robot", base=None, yaw=0., prefix="
             mimic.GetGearingAttr().Set(1.)       # q_L = -q_R: symmetric rack-and-pinion synchronisation
             mimic.GetOffsetAttr().Set(0.)
         jaws.append((jp, side))
+    if BOTTOM_ON:
+        jaws.append((_bottom_finger(stage, M, V, prefix, tool, l6p, l6R), 0))
     extra = []
     if PUSHER_ON:
         # web pusher: pneumatic cylinder on the wheel axis (bracket from the gripper face up to the axis), PU disc

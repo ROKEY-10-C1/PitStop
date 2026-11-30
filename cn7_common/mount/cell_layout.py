@@ -16,6 +16,13 @@ USD part: tools/extend_belt_end.py writes the belt extension and the end stop in
 (the hand-edit layer a scene rebuild never overwrites).
 Live part: pre_build()/post_build() are called by wheel_cell/cell.py; they switch on whenever the opened stage
 has the end stop (/World/Factory/LeftAccumEnd), otherwise the original pick zones stay.
+
+Flat-belt mode (rail cell, 2026-11-30): when the stage has /World/Factory/LeftFlatBelt (authored by
+omnigraph/build_cell_graph.py into the rail cell's overlay only, the standalone scene keeps the V stop),
+the station belt is one flat belt (kinematic body with PhysX surface velocity) ending at the P+ pick point
+RAIL_PICK_X. No V stop: a through-beam eye across the belt end stops the whole belt as soon as the head tire
+breaks it and restarts it when that tire is taken. The carriage then picks both tires at P+ (front wheel
+mounted there without a rail move, rear wheel carried back to P0).
 """
 import sys
 from math import radians, sin, cos, sqrt
@@ -46,6 +53,16 @@ import os as _os
 FIXED_SPIN = 36. if _os.environ.get("MOUNT_FIXED", "0") == "1" else None   # deg, tire spin on the belt
 FEED_TIMEOUT = 25.                         # s for the head tire to reach the stop
 
+# flat belt (rail cell): pick point in front of the mount robot at P+, same offset to its base as at P0
+from ..cell.fitment import WHEELBASE  # noqa: E402
+RAIL_PICK_X = MOUNT_BASE_X+WHEELBASE+PICK_DX       # 1.89 m
+FLAT_EYE_LEAD = .006                       # eye beam this far before the stop tread: belt stops in ~6 mm (0.32 m/s,
+                                           # rubber on belt ~0.8 g) and the tire centre ends near RAIL_PICK_X
+FLAT_END_GAP = .10                         # belt end this far past the stopped tread (end plate, never touched)
+FLAT_BELT_X1 = 4.66                        # +x end of the flat belt = start of the tiered feed from 1F
+FLAT_SPEED = .32                           # m/s, as the team feed rollers
+FLAT = False                               # set by pre_build() from the stage
+
 
 def stop_plates(side):
     """(centre, yaw deg, scale) of the two V plates of one side, world frame."""
@@ -72,8 +89,12 @@ def new_roller_x():
 
 # ------------------------------------------------------------------------------------------ live physics
 
+def flat_belt(stage):
+    return stage.GetPrimAtPath("/World/Factory/LeftFlatBelt")
+
+
 def active(stage):
-    return bool(stage.GetPrimAtPath("/World/Factory/LeftAccumEnd"))
+    return bool(stage.GetPrimAtPath("/World/Factory/LeftAccumEnd") or flat_belt(stage))
 
 
 _ORIGINAL = {}
@@ -89,6 +110,10 @@ def pre_build(stage):
     _ORIGINAL.setdefault("FEED_START_X", conveyor.FEED_START_X)
     _ORIGINAL.setdefault("PICK_X", conveyor.PICK_X)
     _SIDES.clear()
+    global FLAT, PICK_X, GUIDE_START_X
+    FLAT = bool(flat_belt(stage))
+    PICK_X = RAIL_PICK_X if FLAT else MOUNT_BASE_X+PICK_DX
+    GUIDE_START_X = PICK_X+.30
     if active(stage):
         handling.PickZone = EndStopZone
         conveyor.FEED_START_X = GUIDE_START_X
@@ -125,6 +150,14 @@ def post_build(stage, stations):
                 for path in (unit.wheel, unit.tire):
                     op = stage.GetPrimAtPath(path).GetAttribute("xformOp:orient")
                     op.Set(Gf.Quatf(q) if op.GetTypeName() == "quatf" else q)
+        if FLAT:
+            # flat belt: a tire waiting on the stopped belt falls asleep, and a kinematic surface velocity does not
+            # wake it when the belt runs again (2026-11-30: the rear tire stayed in place after the front one was
+            # taken). Roller drives woke it; here the tires on the belt never sleep.
+            from pxr import PhysxSchema
+            for unit in queue:
+                for path in (unit.wheel, unit.tire):
+                    PhysxSchema.PhysxRigidBodyAPI.Apply(stage.GetPrimAtPath(path)).CreateSleepThresholdAttr(0.)
         for unit in queue:
             # station.py holds an 'arriving' station until its tire passes the pick-zone inlet (axle+START_AHEAD);
             # the end stop has no inlet and steps every tire on its belt from the start
@@ -135,11 +168,16 @@ class _EndStop:
     """One per belt: the fixed V stop (UHMW plates from the USD copy, made colliders) and a diffuse photo-eye
     in the V that sees the head tire (the PLC's 'tire at pick' signal)."""
 
-    def __init__(self, stage, side, guide_material):
+    def __init__(self, stage, side, guide_material, belt_material=None):
         from ..cell.conveyor import collider
         from ..cell.handling import PhotoEye
         self.side = side
         label = "Left" if side > 0 else "Right"
+        self.order = []
+        self.picked = set()
+        if FLAT:
+            self._flat(stage, label, belt_material, collider, PhotoEye)
+            return
         self.path = f"/World/Factory/{label}AccumEnd"
         for k in range(2):
             prim = stage.GetPrimAtPath(f"{self.path}/Plate_{k}")
@@ -151,8 +189,6 @@ class _EndStop:
         root = f"/World/Live/AccumEnd{label}"
         self.eye = PhotoEye(stage, root+"/PhotoEye", (APEX_X+.01, side*LINE_Y, PLATE["z"]), (1, 0, 0),
                             seated-.01+.003, ignore=(self.path,))
-        self.order = []
-        self.picked = set()
         # the belt's roller drives (team feed rollers + our extension): the PLC stops them while the head tire sits
         # in the stop and restarts them when it is taken (accumulation conveyor 'zone full' logic). Rollers running
         # under a standing queue only rub the treads; stopped, the tires come to rest (and PhysX lets them sleep).
@@ -166,8 +202,29 @@ class _EndStop:
                 self.drives.append((d.GetTargetVelocityAttr(), d.GetTargetVelocityAttr().Get()))
         self.running = True
 
+    def _flat(self, stage, label, material, collider, PhotoEye):
+        """Flat belt: kinematic body (overlay prim .../Body with its Shape) carrying the tires by PhysX surface
+        velocity, an end plate that never touches in normal use, and a through-beam eye across the belt end."""
+        from pxr import Gf, PhysxSchema, UsdPhysics
+        self.path = f"/World/Factory/{label}FlatBelt"
+        body = stage.GetPrimAtPath(self.path+"/Body")
+        UsdPhysics.RigidBodyAPI.Apply(body).CreateKinematicEnabledAttr(True)
+        collider(stage.GetPrimAtPath(self.path+"/Body/Shape"), material)
+        sv = PhysxSchema.PhysxSurfaceVelocityAPI.Apply(body)
+        self.velocity = sv.CreateSurfaceVelocityAttr(Gf.Vec3f(-FLAT_SPEED, 0., 0.))   # flow to -x (body frame = world)
+        collider(stage.GetPrimAtPath(self.path+"/EndPlate"))
+        y0 = self.side*LINE_Y
+        x_eye = PICK_X-TIRE_R+FLAT_EYE_LEAD
+        self.eye = PhotoEye(stage, f"/World/Live/FlatBelt{label}/PhotoEye", (x_eye, y0-.42, BELT_Z+.05), (0, 1, 0), .84,
+                            ignore=(self.path,))
+        self.drives = []
+        self.running = True
+
     def run(self, on):
         if on != self.running:
+            if FLAT:
+                from pxr import Gf
+                self.velocity.Set(Gf.Vec3f(-FLAT_SPEED if on else 0., 0., 0.))
             for attr, rate in self.drives:
                 attr.Set(rate if on else 0.)
             self.running = on
@@ -183,7 +240,7 @@ class EndStopZone:
 
     def __init__(self, stage, root, axle, side, roller_material, guide_material):
         if side not in _SIDES:
-            _SIDES[side] = _EndStop(stage, side, guide_material)
+            _SIDES[side] = _EndStop(stage, side, guide_material, roller_material)
         self.end = _SIDES[side]
         self.root = root
         self.wheel = root+"/Wheel"
@@ -213,6 +270,10 @@ class EndStopZone:
         if self.state == "queued":
             self.state, self.timer = "arriving", 0.
         blocked = self.end.eye.read()
+        if FLAT:
+            # flat belt: the eye stops the whole belt at once (no V stop) and runs it again while the beam is clear
+            # (a tire still being lifted out through the beam only holds the belt until it is gone)
+            self.end.run(not blocked)
         self.still = self.still+dt if (blocked and speed < SEATED_SPEED) else 0.
         if self.still >= SEATED_TIME:
             self.state = "pick_ready"

@@ -46,7 +46,8 @@ class PickSteps:
                 spin += self.rng.normal(0, NOISE_DEG)
                 hub_deg += self.rng.normal(0, NOISE_DEG)
             return dict(ow=ow.tolist(), spin=float(spin), hub_deg=float(hub_deg))
-        m = self.taught(f"{st.name}:pick", compute)
+        # flat belt (rail cell): the pick point is elsewhere (P+), so its taught values carry the pick x
+        m = self.taught(f"{st.name}:pick" + (f":x{L.PICK_X:.3f}" if L.FLAT else ""), compute)
         ow, spin, hub_deg = np.array(m["ow"]), m["spin"], m["hub_deg"]
         # the wheel x axis ends up at (180 - g) in the knuckle frame on the left (R_mount has a 180 deg turn about
         # the hub axis) and at -g on the right, and must sit on a stud
@@ -121,9 +122,11 @@ class PickSteps:
         jf = float(self.av.get_dof_projected_joint_forces()[0][self.JR])
         if abs(jf) < GRIP_MIN_N:
             raise StopSide(f"no grip force ({jf:.0f} N)", "pick")
+        self.lock_bottom()
         jq = self.av.get_dof_positions()[0]
         self.event("gripped", close_s=round(t_contact, 3), jaw_mm=[round(float(jq[self.JR])*1000, 2),
-                                      round(float(jq[self.dofs.index("JawLSlide")])*1000, 2)])
+                                      round(float(jq[self.dofs.index("JawLSlide")])*1000, 2)],
+                   bottom_mm=None if self.JB is None else round(float(jq[self.JB])*1000, 2))
         RG, oG = self.grip_frame()
         _, ow_ = self.pose(st.wheel)
         self.w_in_G0 = RG.T@(ow_-oG)
@@ -141,7 +144,10 @@ class PickSteps:
         st.zone.picked()                                   # the next tire moves into the stop
         self.event("lifted", rise_mm=round(rise*1000, 1))
 
-    def transfer(self):
+    def transfer(self, stage_only=False):
+        """Pick -> wheel standing at the via point 450 mm out on the hub axis -> line in to `pre` (120 mm).
+        stage_only: stop at the via point and wait there (the car may still be coming in: at 450 mm the tire stays
+        outside the car's path); the next transfer() then only does the line in."""
         FAST = self.prof.fast
         st = self.station
         self.phase = "transfer"
@@ -149,12 +155,18 @@ class PickSteps:
         axis = Rh[:, 2]
         via = oh+axis*.45
         self.pre = pre = oh+axis*.12
-        q_via = self.solve(self.R_mount, via, self.q[:6], key=self.swing_key(self.q[:6]))
+        if getattr(self, "staged", False):
+            self.staged = False
+            yield from self.move_line(self.R_mount, via, pre, .30 if FAST else .15)
+            yield from self._at_hub()
+            return
+        q_via = self._solve_at_goal(via)
         # 1) tuck the flat wheel in to R_TUCK, 2) swing on J1 only through the -x side, 3) stand it up to the via
         d = (self.up-self.base)[:2]
         tuck = np.array([*(self.base[:2]+d/np.linalg.norm(d)*R_TUCK), self.up[2]])
         # all the way up first: pulling in has a +x part toward the next tire on the belt (fastL8)
         yield from self.move_line(self.R_pick, self.clear, self.up, .25 if FAST else .10)
+        self.lifted = True                                 # above the guides: the carriage may move from here on
         yield from self.move_line(self.R_pick, self.up, tuck, .40 if FAST else .15)
         self.q_tuck = self.q[:6].copy()
         q_swing = self.q[:6].copy()
@@ -162,7 +174,32 @@ class PickSteps:
         yield from self.move_joints(q_swing, scale=SWING_SPEED if FAST else self.prof.transfer)
         self.event("swung", j1_deg=round(float(np.degrees(q_via[0])), 1))
         yield from self.move_joints(q_via, scale=self.prof.transfer)
+        if stage_only:
+            self.staged = True
+            RG, oG = self.grip_frame()
+            _, ow_ = self.pose(st.wheel)
+            self.event("staged", slip_mm=round(float(np.linalg.norm(RG.T@(ow_-oG)-self.w_in_G0))*1000, 2))
+            return
         yield from self.move_line(self.R_mount, via, pre, .30 if FAST else .15)
+        yield from self._at_hub()
+
+    def _solve_at_goal(self, via):
+        """Joints for the standing wheel at the via point. When the carriage is about to move or moving to this wheel's
+        position (base_goal, set by the plant) they are solved for the base where it will stop: the arm stands the
+        wheel up during the move with joint moves only; the line in to the hub waits for the arrival."""
+        goal = getattr(self, "base_goal", None)
+        if goal is None:
+            return self.solve(self.R_mount, via, self.q[:6], key=self.swing_key(self.q[:6]))
+        here = self.base
+        self.set_base(goal)
+        try:
+            return self.solve(self.R_mount, via, self.q[:6], key=self.swing_key(self.q[:6]))
+        finally:
+            self.set_base(here)
+
+    def _at_hub(self):
+        FAST = self.prof.fast
+        st = self.station
         RG, oG = self.grip_frame()
         _, ow_ = self.pose(st.wheel)
         self.event("at_hub", transfer_slip_mm=round(float(np.linalg.norm(RG.T@(ow_-oG)-self.w_in_G0))*1000, 2))

@@ -20,6 +20,9 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         meta = self.av.shared_metatype
         self.dofs = list(meta.dof_names)
         self.JR = self.dofs.index("JawRSlide")
+        # third finger (scene.BOTTOM): closes with the jaws at f_close, rod lock (f_lock) once gripped, opens with them
+        self.JB = self.dofs.index("JawBSlide") if "JawBSlide" in self.dofs else None
+        self.jb_v = P.GRIP["stroke"]/P.GRIP["t_open"]              # start open (built at tread contact)
         self.ti = list(meta.link_names).index("Tool")
         self.rcc = [self.dofs.index(n) for n in ("RCCSlideX", "RCCSlideY") if n in self.dofs]
         self.rcc_target = np.zeros(len(self.rcc))
@@ -122,6 +125,8 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         self.av.set_dof_position_targets(q.astype(np.float32), self.IDX0)
         v = np.zeros((1, len(self.dofs)), np.float32)
         v[0, self.JR] = self.jaw_v
+        if self.JB is not None:
+            v[0, self.JB] = self.jb_v
         self.av.set_dof_velocity_targets(v, self.IDX0)
 
     def event(self, name, **kv):
@@ -318,6 +323,20 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
     def grip(self, close):
         v_close, v_open = P.GRIP["stroke"]/P.GRIP["t_close"], P.GRIP["stroke"]/P.GRIP["t_open"]
         self.jaw_v = -v_close if close else v_open*getattr(self, "cfg", {}).get("open_scale", OPEN_SCALE)
+        if self.JB is not None:
+            self.jb_v = -v_close if close else v_open
+            self._bottom_force(S.BOTTOM["f_close"])
+
+    def _bottom_force(self, f):
+        mf = np.array(self.av.get_dof_max_forces(), np.float32)
+        mf[0, self.JB] = f
+        self.av.set_dof_max_forces(mf, self.IDX0)
+
+    def lock_bottom(self):
+        """Third finger on the tread: hold its position (rod lock) so it carries the wheel weight and the inertia."""
+        if self.JB is not None:
+            self.jb_v = 0.
+            self._bottom_force(S.BOTTOM["f_lock"])
 
     def release_retract(self):
         FAST = self.prof.fast
@@ -372,6 +391,7 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
             # ~29.7 mm and dragged along it (-1.75 kN on retract) while the shoe lip hooked the tire shoulder
             self.jaw_v = 0.
             self.event("jaws_open", s=round(self.env.t-t0, 2))
+        self.t_released = self.env.t                       # judge counts its observation from here
         if self.push_i is not None:
             # ramp the pusher force down before its pad leaves the web (proportional pressure regulator)
             f_hi = getattr(self, "cfg", {}).get("push_force", S.PUSHER["force"])
@@ -414,7 +434,10 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         """Wait, then judge the wheel on the hub (MOUNTED limits from params) and log 'final'."""
         st = self.station
         self.phase = "observe"
-        yield from self.wait(observe)
+        # the wheel has been on its own since the jaws opened (retract and home included): wait only for the rest
+        # (2026-11-30: a separate 2 s after home held the next pick for 2 s)
+        since = self.env.t-getattr(self, "t_released", self.env.t)
+        yield from self.wait(max(observe-since, 0.))
         rel, tilt = self.seat()
         ok = rel[2] < P.MOUNTED[0] and tilt < P.MOUNTED[1] and np.hypot(rel[0], rel[1]) < .002
         self.result = "mounted" if ok else "not_mounted"

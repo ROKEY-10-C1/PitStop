@@ -9,6 +9,8 @@ from .robots import RobotSlot
 
 from cn7_common.contract import RAIL_POSITIONS as POSITIONS
 
+WAIT = ("mount_busy", "arm_not_clear", "fasten_not_clear", "spacing")   # 곧 풀리는 조건: 실패 대신 기다렸다 출발
+
 
 class RailSlot(RobotSlot):
     def __init__(self, name, side):
@@ -27,12 +29,20 @@ class RailSlot(RobotSlot):
         if self.busy:
             return "%s:move:busy" % parts[0]
         self.job = (parts[0], "move")
+        self.pending = False
         plant = self.plant
         if plant is None or not plant.ready or not plant.rail:
             return self.finish("fail:not_ready")
         if plant.rail_pos(self.side) == parts[0]:
             return self.finish("done")
+        if plant.rail_target(self.side) == parts[0]:
+            return None                              # 이미 그 위치로 가는 중(시작 위치로 이동 등): 도착하면 done
         ok, why = plant.can_move_rail(self.side)
+        if ok and not plant.gap_ok(self.side, mount_to=parts[0]):
+            ok, why = False, "spacing"               # 같은 레일의 체결 캐리지가 비켜날 때까지(최소 간격)
+        if not ok and why in WAIT:
+            self.pending = True                      # 로봇이 비켜나면 바로 출발(update에서 다시 확인)
+            return None
         if not ok:
             carb.log_warn("[CellGraph] %s %s 거절: %s" % (self.name, parts[0], why))
             return self.finish("fail:" + why)
@@ -44,6 +54,17 @@ class RailSlot(RobotSlot):
             return None
         if self.plant.fault:
             return self.finish("fail:fault")
+        if getattr(self, "pending", False):
+            ok, why = self.plant.can_move_rail(self.side)
+            if ok and not self.plant.gap_ok(self.side, mount_to=self.job[0]):
+                ok, why = False, "spacing"
+            if ok:
+                self.pending = False
+                self.plant.rail_move(self.side, self.job[0])
+            elif why not in WAIT:
+                self.pending = False
+                return self.finish("fail:" + why)
+            return None
         if self.plant.rail_pos(self.side) == self.job[0]:
             return self.finish("done")
         return None

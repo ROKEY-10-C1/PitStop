@@ -19,7 +19,8 @@ SIDE_NAMES = ("left", "right")                # 토픽·칸 이름의 쪽 (left 
 SIDE_WHEELS = {"left": ("FL", "RL"), "right": ("FR", "RR")}
 
 # 장착 로봇 단계 (cn7_common.mount.mount_control.MountSide 메서드 순서)
-MOUNT_STEPS = ("prepare", "wait_tire", "pick", "transfer", "align", "insert", "release", "home", "judge")
+MOUNT_STEPS = ("prepare", "wait_tire", "pick", "stage", "transfer", "align", "insert", "release", "home", "judge")
+# stage: 집은 타이어를 세워 허브 축 450 mm 바깥에서 기다린다(차가 들어오는 중에도 됨, 차 통과 외형 밖). 캐리지는 그 바퀴 위치.
 MOUNT_AT_HUB = ("transfer", "align", "insert", "release")   # 그 바퀴 작업 위치에서만 받는 단계
 FASTEN_STEPS = ("tighten", "reload")
 
@@ -39,7 +40,10 @@ def mount_step_allowed(last_step, last_wheel, wheel, step):
         return False
     if step == "prepare":
         return last_step in (None, "judge", "prepare")
-    return last_wheel == wheel and last_step == MOUNT_STEPS[MOUNT_STEPS.index(step)-1]
+    prev = MOUNT_STEPS[MOUNT_STEPS.index(step)-1]
+    if step == "transfer":                        # stage(허브 바깥 대기)는 건너뛸 수 있다: pick 뒤 바로 transfer도 받는다
+        return last_wheel == wheel and last_step in (prev, "pick")
+    return last_wheel == wheel and last_step == prev
 
 
 def robot_topics(kind, side):

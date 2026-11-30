@@ -36,7 +36,14 @@ class InsertSteps:
             dead, rate = (z_dead, z_rate) if in_pilot else (lat_dead, lat_rate)
             f_lat = f_lat*max(n_lat-dead, 0.)/n_lat if n_lat > 1e-9 else f_lat
             slow = z_slow if in_pilot else 1.
-            st["s"] += v*slow/60*float(np.clip(1-f_ax/setpoint, -.5, 1.))
+            err = float(np.clip(1-f_ax/setpoint, -.5, 1.))
+            if f_ax > SEAT_CONTACT*setpoint and left < SEAT_NEAR:
+                # on the seat (servo-press force hold): low gain, and no motion inside the force band. At the approach
+                # gain the loop ran a limit cycle against the seated wheel (2026-11-30 FL/FR: command +-0.3-0.5 mm,
+                # 72-170 N, wheel still within 3 um), so the 0.02 mm stillness check passed only by chance.
+                slow *= SEAT_GAIN
+                err = 0. if abs(err) < SEAT_BAND else err
+            st["s"] += v*slow/60*err
             # lateral admittance only once the wheel is in contact: without contact the F/T read 4-11 N sideways
             # (tare offset after the 100 mm/s approach) and moved the wheel 0.3 mm off the axis before the pilot,
             # which jammed the bore chamfer on the pilot at 9 mm (fx_dins FR, contact Web_255MSCh | PilotTip)
@@ -54,7 +61,9 @@ class InsertSteps:
             if hasattr(self, "ins_log"):
                 rel, tilt = self.seat()
                 top = sorted(getattr(self, "now_contacts", {}).items(), key=lambda kv: -kv[1][0])[:4]
-                self.ins_log.append(dict(t=round(self.env.t, 4), gap=round(float(rel[2])*1000, 3),
+                self.ins_log.append(dict(t=round(self.env.t, 4), s=round(st["s"]*1000, 4),
+                                         enc=round(float(self.fk(np.asarray(self.av.get_dof_positions()[0][:6], float))[1]@axis)*1000, 4),
+                                         gap=round(float(rel[2])*1000, 3),
                                          rad=round(float(np.hypot(rel[0], rel[1]))*1000, 3), tilt=round(float(tilt), 3),
                                          f_ax=round(f_ax, 1), f_lat=[round(float(v), 1) for v in (st["Ff"]-f_ax*axis)],
                                          lat=[round(float(v)*1000, 3) for v in st["lat"]], top=top))
@@ -64,6 +73,10 @@ class InsertSteps:
             # flange position from the joint encoders (robot side), not the wheel gap
             q_enc = np.asarray(self.av.get_dof_positions()[0][:6], float)
             gaps.append(float(self.fk(q_enc)[1]@axis))
+            if st["f_ax"] >= P.SEAT_FORCE_RATIO*Fset and len(gaps) > still_n:   # 진단: 힘 조건일 때 가장 작은 흔들림 폭
+                span = max(gaps[-still_n:])-min(gaps[-still_n:])
+                st["still_min"] = min(st.get("still_min", 1.), span)
+                st["still_last"] = span
             if (st["f_ax"] >= P.SEAT_FORCE_RATIO*Fset and len(gaps) > still_n
                     and max(gaps[-still_n:])-min(gaps[-still_n:]) < P.SEAT_STILL[1]):
                 # stopping well short of the travel known from vision under full force is a jam, not a seat
@@ -72,7 +85,8 @@ class InsertSteps:
         top = sorted(getattr(self, "now_contacts", {}).items(), key=lambda kv: -kv[1][0])[:10]
         self.event("force_insert_end", seated=seated, car_mm_yaw=self.env.car_offset_mm(), expected_mm=round(expect*1000, 2), contacts_N_sepmm=top,
                    travel_mm=round(st["s"]*1000, 2), lateral_mm=[round(float(x)*1000, 3) for x in st["lat"]],
-                   f_axial_N=round(st["f_ax"], 1))
+                   f_axial_N=round(st["f_ax"], 1),
+                   still_min_mm=round(st.get("still_min", -1.)*1000, 4), still_last_mm=round(st.get("still_last", -1.)*1000, 4))
         if seated:
             for _ in range(int((.4 if FAST else .6)*60)):
                 yield from cycle(c.get("relief_N", max(RELEASE_PRESS, P.RELEASE_FORCE)))

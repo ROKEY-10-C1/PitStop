@@ -49,6 +49,18 @@ class MountRobot(RobotSlot):
             carb.log_warn("[CellGraph] %s %s:%s 거절: 순서 (마지막 done %s:%s)"
                           % (self.name, wheel, step, self.last_wheel, plant.mount_last[self.side]))
             return self.finish("fail:order")
+        if step in ("prepare", "wait_tire", "pick") and not plant.pick_ready(self.side):
+            return self.finish("fail:not_at_pick")        # 정지점은 캐리지 pick 위치(평벨트: P+)에서만 닿는다
+        if step == "stage":
+            # 그 바퀴 위치에 있으면 그대로, 집은 자리(P+)에서 뒷바퀴면 캐리지가 그 위치로 가는 동안 같이 움직인다:
+            # 세우는 자세는 도착할 베이스 기준(base_goal). 캐리지는 타이어를 들어 올린 뒤 출발(plant.can_move_rail)
+            need = "P+" if wheel.startswith("F") else "P0"
+            if plant.rail_pos(self.side) == need:
+                unit.base_goal = None
+            elif plant.pick_ready(self.side) or plant.rail_target(self.side) == need:
+                unit.base_goal = plant.base_at(self.side, need)
+            else:
+                return self.finish("fail:not_at_hub")
         if step in AT_HUB and not plant.hub_ready("mount", wheel, step):
             return self.finish("fail:not_docked")
         station = plant.stations[wheel]
@@ -75,6 +87,9 @@ class MountRobot(RobotSlot):
             elif step == "pick":
                 u.measure_pick()
                 yield from u.pick()
+            elif step == "stage":
+                u.lifted = False
+                yield from u.transfer(stage_only=True)
             elif step == "transfer":
                 yield from u.transfer()
             elif step == "align":

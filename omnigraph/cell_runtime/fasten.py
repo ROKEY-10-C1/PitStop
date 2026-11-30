@@ -10,6 +10,8 @@ import carb
 
 from cn7_common.contract import FASTEN_STEPS
 
+PENDING_S = 120.                   # s: 체결 명령이 바퀴 놓기·체결 캐리지 도착을 기다리는 최대 시간
+
 from .robots import RobotSlot
 
 SESSION_ROOTS = ("/World/Live", "/World/LeftFastenRobot", "/World/RightFastenRobot",
@@ -55,12 +57,20 @@ class FastenRobot(RobotSlot):
         if plant.fault:
             return self.finish("fail:fault")
         if not plant.hub_ready("fasten", wheel, step):
-            return self.finish("fail:not_docked")
+            # 미리 받아 둔다: 장착 로봇이 그 바퀴를 놓고 체결 캐리지가 그 자리에 가면 바로 시작(update, 최대 PENDING_S)
+            self.pending = (wheel, step, 0.)
+            plant.fasten_prepare(self.side, wheel, step)
+            return None
+        return self._request(wheel, step)
+
+    def _request(self, wheel, step):
+        plant, robot = self.plant, self.controller
         try:
-            if step == "reload":
-                robot.request_reload()
-            else:
-                robot.request_fasten(wheel)
+            with plant.edit():                       # request_fasten이 새 FastenTask(스핀들 값)를 만든다
+                if step == "reload":
+                    robot.request_reload()
+                else:
+                    robot.request_fasten(wheel)
         except (RuntimeError, ValueError) as error:
             carb.log_warn("[CellGraph] %s %s:%s 거절: %s" % (self.name, wheel, step, error))
             return self.finish("fail:" + ("state" if isinstance(error, RuntimeError) else "side"))
@@ -72,6 +82,17 @@ class FastenRobot(RobotSlot):
         robot = self.controller
         if robot is None or not self.busy:
             return None
+        if getattr(self, "pending", None):
+            wheel, step, waited = self.pending
+            self.plant.fasten_prepare(self.side, wheel, step)
+            if not self.plant.hub_ready("fasten", wheel, step):
+                if waited + dt > PENDING_S:
+                    self.pending = None
+                    return self.finish("fail:not_docked")
+                self.pending = (wheel, step, waited + dt)
+                return None
+            self.pending = None
+            return self._request(wheel, step)
         if robot.state == "DONE":
             carb.log_warn("[CellGraph] %s %s:%s 완료 %s" % (self.name, *self.job, _summary(robot)))
             return self.finish("done")

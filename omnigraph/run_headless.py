@@ -61,6 +61,17 @@ while ctx.get_stage_loading_status()[2]:
     app.update()
 print("SCENE", ctx.get_stage().GetRootLayer().identifier, flush=True)
 
+if os.environ.get("CN7_FABRIC") == "1":
+    # PhysX → Fabric(omni.physx.fabric): 몸체 자세를 USD에 쓰지 않고 Fabric에만 쓴다. 화면은 Fabric을 그린다.
+    # 제어 코드는 자세를 PhysX에서 직접 읽는다(USD 자세를 읽는 곳은 진단 로그뿐). omnigraph/run_fabric.sh
+    enable_extension("omni.physx.fabric")
+    s = carb.settings.get_settings()
+    for key in ("/physics/updateToUsd", "/physics/updateVelocitiesToUsd", "/physics/updateParticlesToUsd",
+                "/physics/updateResidualsToUsd"):
+        s.set_bool(key, False)
+    app.update()
+    print("FABRIC on: PhysX → Fabric, USD writeback off", flush=True)
+
 timeline = omni.timeline.get_timeline_interface()
 if not args.gui or args.play:
     timeline.play()

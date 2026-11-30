@@ -226,6 +226,21 @@ class Amr:
             shown = [p for p in found
                      if UsdGeom.Imageable(self.stage.GetPrimAtPath(p)).ComputeVisibility() == UsdGeom.Tokens.inherited]
             car = UsdGeom.Imageable(self.stage.GetPrimAtPath(self.carried[0])).ComputeVisibility()
+            phys = getattr(self.plant, "_diag_wheels", None)
+            if phys:                                          # 진단(CN7_VIS_DIAG): 보이는 휠 사본 − 물리 휠 위치
+                import omni.timeline
+                now = Usd.TimeCode(omni.timeline.get_timeline_interface().get_current_time()
+                                   * self.stage.GetTimeCodesPerSecond())
+                xc = UsdGeom.XformCache(now)
+                for c in CORNERS:
+                    prim = self.stage.GetPrimAtPath(self.carried[0] + "/Fitted/Wheel_" + c)
+                    if prim:
+                        p = xc.GetLocalToWorldTransform(prim).ExtractTranslation()
+                        hidden = [str(q.GetPath()).rsplit("/Fitted/", 1)[-1] for q in Usd.PrimRange(prim)
+                                  if q.IsA(UsdGeom.Imageable) and UsdGeom.Imageable(q).ComputeVisibility(now) == "invisible"][:3]
+                        carb.log_warn("[VISDIAG] 언도크 Fitted Wheel_%s t=%s 위치 %s, 물리 %s, 차이 %.0f mm, 보임(now) %s, 숨은 것 %s" % (
+                            c, now.GetValue(), [round(v, 3) for v in p], [round(float(v), 3) for v in phys[c]],
+                            1000 * math.dist(p, phys[c]), UsdGeom.Imageable(prim).ComputeVisibility(now), hidden))
             carb.log_warn("[CellGraph] 언도크: %s Fitted %d/%d개 찾음, 보임 %d개, 차 %s, 편집 대상 %s"
                           % (self.carried[0], len(found), len(paths), len(shown), car,
                              self.stage.GetEditTarget().GetLayer().identifier.rsplit("/", 1)[-1]))
