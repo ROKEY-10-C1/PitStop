@@ -70,6 +70,8 @@ FASTEN_MODE의 +Z는 스터드가 돌출되는 방향이다. 관측에서는 카
 
 물리 설정은 원본 240 Hz, GUI 렌더 목표는 15 Hz, RGB-D는 640×480·5 Hz다. 카메라 Render Product는 세션 동안 하나를 유지하고, 예정된 GUI 렌더 시점 중 시뮬레이션 시간과 벽시계 기준 모두 5 Hz 이하로 프레임을 읽고 발행한다. 시뮬레이션이 실시간보다 빠를 때도 DDS에 초당 5장 넘게 보내지 않는다. 현재 Kit에서 Hydra texture 업데이트를 촬영마다 껐다 켜면 뷰포트가 반복 생성·삭제되어, 카메라 렌더 자체는 GUI 렌더 구간에서 유지한다. RGB와 광축 Depth(`distance_to_image_plane`)는 동일 Render Product의 프레임 이벤트에서 읽는다. 렌더 중에는 물리를 진행하지 않으며, 렌더 전후 카메라와 평가 점이 달라진 프레임은 폐기한다. 센서·TF·Ground Truth는 해당 물리 틱에서 계산한 ROS 시각을 공유한다.
 
+동기 렌더 모드는 Kit를 시작할 때 설정한다. Render Product와 annotator를 연결한 뒤 물리를 진행하지 않고 렌더링을 두 번 갱신한다. 촬영 시 대상 Render Product의 이벤트가 늦게 오면 같은 물리 자세에서 최대 세 번까지 렌더링을 갱신한다. 런타임에 렌더 모드나 Hydra texture를 전환하지 않는다.
+
 Depth는 기본적으로 부동소수점 바이트를 무손실 압축해 큰 UDP 메시지의 전송량을 줄인다. 기존 raw Depth 클라이언트를 사용하거나 A/B 비교할 때는 두 터미널 모두 `--raw-depth`를 사용한다. 이미지 QoS는 Best Effort / Volatile / Keep Last 3이다. 모니터는 Exact Time으로 RGB-D를 묶고 같은 stamp의 CameraInfo와 촬영 TF로 추정한다. Ground Truth는 도착한 경우에만 별도로 비교하며, 추정 처리를 기다리게 하지 않는다. TF2도 촬영 시각으로 조회한다. 데이터 도착 순서가 늦으면 최신 대기 프레임 하나에 한해 최대 180 ms 동안 이벤트 루프에서 재확인한다. 시간 역행 시 동기화 큐, 대기 프레임, 추적 상태와 TF를 비우고 마지막 영상은 STALE로 유지한다. 공정 제어에 사용하는 추정 포즈 토픽이나 별도 Joint State 발행은 이번 실험에 필요하지 않다.
 
 ## FASTEN_MODE 알고리즘

@@ -24,7 +24,11 @@ def main():
 
     from isaacsim import SimulationApp
 
-    app = SimulationApp({"headless": False, "multi_gpu": False})
+    # Choose the render queue before any viewport or Render Product is created.
+    app = SimulationApp({"headless": False, "multi_gpu": False, "extra_args": [
+        "--/app/asyncRendering=false",
+        "--/app/asyncRenderingLowLatency=false",
+    ]})
     try:
         run(app, args)
     finally:
@@ -110,7 +114,6 @@ def snapshot(prim, tips):
 
 
 def run(app, args):
-    import carb
     import numpy as np
     import omni.replicator.core as rep
     import omni.usd
@@ -157,12 +160,14 @@ def run(app, args):
     product = rep.create.render_product(cfg.CAMERA, tuple(args.resolution), force_new=True)
     capture = CameraCapture(context, product, rep)
     set_active_viewport_camera(cfg.CAMERA)
+    # Let Hydra and the annotator graph initialize without stepping physics.
+    for _ in range(2):
+        world.render()
 
     rclpy.init()
     node = rclpy.create_node("cn7_vision_source")
     try:
-        stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node, args,
-               carb.settings.get_settings())
+        stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node, args)
     finally:
         node.destroy_node()
         rclpy.try_shutdown()
@@ -201,17 +206,31 @@ class CameraCapture:
         data = self.sdg.parse_rendered_simulation_event(
             event.payload["product_path_handle"], event.payload["results"])
         if data[0] == self.path:
-            self.requested = False
             self.og.evaluate_sync(graph_id=self.graph)
             ref, rgb, depth = (annotator.get_data() for annotator in self.annotators)
             self.frame = ref, rgb, depth
+            if ref is not None and getattr(rgb, "size", 0) and getattr(depth, "size", 0):
+                self.requested = False
+
+    def read(self, render):
+        self.frame = None
+        self.requested = True
+        try:
+            # Allow newly attached annotators to populate without stepping physics.
+            for _ in range(3):
+                render()
+                if not self.requested:
+                    break
+            return self.frame
+        finally:
+            self.requested = False
 
     def close(self):
         self.event = None
         for annotator in reversed(self.annotators):
             annotator.detach([self.path])
 
-def stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node, args, settings):
+def stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node, args):
     import numpy as np
     from builtin_interfaces.msg import Time
     from geometry_msgs.msg import Pose, PoseArray, TransformStamped
@@ -279,17 +298,11 @@ def stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node
             next_capture = tick + capture_ticks
             next_capture_wall = now + capture_period
             before = snapshot(prim, tips)
-            capture.frame = None
-            settings.set_bool("/app/asyncRendering", False)
-            settings.set_bool("/app/asyncRenderingLowLatency", False)
-            # Disabling the Hydra texture destroys its viewport in this Kit build.
-            capture.requested = True
         tic = perf_counter()
-        try:
+        if due:
+            frame = capture.read(world.render)
+        else:
             world.render()
-        finally:
-            if due:
-                capture.requested = False
         profile["rendering"] += perf_counter() - tic
         if not world.is_playing():
             continue
@@ -299,13 +312,13 @@ def stream(app, context, stage, world, hz, prim, capture, intrinsics, tips, node
         clock_pub.publish(Clock(clock=stamp))
         if due:
             tic = perf_counter()
-            ref, rgb, depth = capture.frame if capture.frame is not None else (None, None, None)
+            ref, rgb, depth = frame if frame is not None else (None, None, None)
             ref_key = tuple(sorted(ref.items())) if isinstance(ref, dict) else ref
             rgb = np.asarray(rgb)
             depth = np.asarray(depth, dtype="<f4")
             after = snapshot(prim, tips)
             reason = ""
-            if capture.frame is None:
+            if frame is None:
                 reason = "no_render_event"
             elif ref_key is None or ref_key == last_frame:
                 reason = "missing_or_repeated_reference"
