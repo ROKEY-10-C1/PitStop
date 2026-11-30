@@ -8,7 +8,6 @@
 | `cn7_common.mount` | 장착 로봇 제어 `mount_control`(`MountSide`, `CellEnv`)과 장착 물리 `cell_mount`, `cell_layout`, `params`, `scene`, `geom` | `wheel_mount_sim/` |
 | `cn7_common.fasten` | 체결 로봇 제어 연결. `wheel_fasten_sim/fastening.py`(`FastenController`)를 그대로 불러 준다 | 파일은 `wheel_fasten_sim/`에 그대로 |
 | `cn7_common.contract` | 레일 셀 이름·명령 계약: 바퀴, 장착·체결 단계, 캐리지 위치, 로봇 칸 토픽. 순수 파이썬(시퀀서도 import) | `omnigraph/` 여러 파일, `cell_sequencer.py` |
-| `cn7_common.kinematics` | 장착·체결 로봇이 같이 쓰는 Lula IK `LulaArm`(시드 → Lula → refine → 1 mm·0.5° 거르기 → 가까운 해, 서보용 `local`). Isaac 안에서만 Lula를 만든다. Isaac 밖 도구는 수치 `cell.robot.Arm` | `MountSide.candidates`·`refine`, 체결 `Arm.solve` |
 | `cn7_common.paths` | 데이터 폴더 위치(`CELL_DATA`, `CELL_ASSETS`, `MOUNT_DATA`, `FASTEN_DIR`). 데이터를 옮길 때 여기만 고친다 | 모듈마다 `parents[2]/...` |
 
 ```python

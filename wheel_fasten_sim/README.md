@@ -19,7 +19,7 @@
 3. C까지 AMR에 힘을 가하는 동안 좌우가 매거진에서 재장전한다. 후륜 가결합 유지 조건을 통과하면 현재 자세에 이송 유지 관절을 건다. 실제 포트와 소켓을 정렬한 뒤 공용 너트 에셋으로 새 배치를 생성한다. 이동 중 PhysX 강체 좌표로 차량·리프트·네 휠·타이어·전륜 너트의 상대 위치를 확인한다.
 4. C 정차와 재장전 완료가 확인되면 이송 유지 관절을 해제한다. 안정화 후 매거진 상부에서 실제 RL·RR 허브의 접근 자세로 이동해 같은 컨트롤러로 체결한다. 최종 PARK 복귀와 너트 유지 확인까지 끝나면 전체 `DONE`을 반환한다.
 
-`main.py`가 World와 하나의 물리 루프를 관리한다. `FastenTask.observe()`는 USD에서 자세를 읽고, `FastenController.update(dt)`는 IK와 드라이브를 갱신한다. IK는 장착 로봇과 같은 공용 Lula(`cn7_common/kinematics.py` `LulaArm`, 설명 파일 `assets/rs080n_lula.yaml`)다: 접근·재장전 목표는 `nearest`(관절 이동 합 최소), 서보는 `local`(지금 가지만). FK·관절 한계·속도는 수치 `cn7_common.cell.robot.Arm`(같은 URDF, Lula와 FK 차이 0.0000 mm)이고, Isaac 밖 도구(`wheel_cell/build.py`, `map_fasten`, `optimization/`)는 `Arm.solve`를 그대로 쓴다. 모델 확인: `amr_part/tools/isaac_run.py wheel_fasten_sim/tools/lula_check.py --host 10.10.0.1`. `FastenCell`은 독립 시험의 공정 인터록을 관리한다. 통합 코드에서는 `wheel_cell/`을 Python 검색 경로에 두고, 로봇별 컨트롤러의 `request_fasten(corner)`, `request_reload()`, `result()`를 사용한다. 초기 체결을 외부에서 시작하려면 `autostart=False`로 생성한다. 물리 단위는 m·s이고 내부 각도는 rad, USD 드라이브는 deg·deg/s, USD 쿼터니언은 wxyz 순서다.
+`main.py`가 World와 하나의 물리 루프를 관리한다. `FastenTask.observe()`는 USD에서 자세를 읽고, `FastenController.update(dt)`는 IK와 드라이브를 갱신한다. `FastenCell`은 독립 시험의 공정 인터록을 관리한다. 통합 코드에서는 `wheel_cell/`을 Python 검색 경로에 두고, 로봇별 컨트롤러의 `request_fasten(corner)`, `request_reload()`, `result()`를 사용한다. 초기 체결을 외부에서 시작하려면 `autostart=False`로 생성한다. 물리 단위는 m·s이고 내부 각도는 rad, USD 드라이브는 deg·deg/s, USD 쿼터니언은 wxyz 순서다.
 
 ## 검증과 한계
 
