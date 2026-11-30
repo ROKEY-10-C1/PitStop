@@ -79,6 +79,30 @@ class Station:
             self.phase=self.zone.step(dt)
 
 
+# Parts of the car's visual corner (wheel_geometry.hub) that turn with the hub; the caliper stays on the knuckle.
+HUB_SPIN_PARTS=("Stud_","Thread_","CoolingVane_","Disc","HubFlange","Pilot","CenterCap")
+
+
+def spin_visual_hub(stage, corner, angle):
+    """Turn the visible studs to the physics hub's parked angle (corner.build_corner).
+
+    The physics hub colliders are invisible; the GUI shows the car's visual corner, built at 0 deg about the
+    axle. With the hub parked at 54/18 deg (stud_at_top) the studs drawn there sat 18 deg off the real ones, so
+    a wheel aligned to the real studs looked as if it went on with the holes off the studs (2026-11-30).
+    Static: the hub turns < 0.5 deg while the wheel goes on (events phase_err_deg)."""
+    root=stage.GetPrimAtPath(corner)
+    if not root:
+        return
+    for child in root.GetChildren():
+        if not child.GetName().startswith(HUB_SPIN_PARTS) or not child.IsA(UsdGeom.Xformable):
+            continue
+        item=UsdGeom.Xformable(child)
+        order=item.GetOrderedXformOps()
+        op=item.AddRotateZOp(opSuffix="hubSpin")
+        op.Set(float(angle))
+        item.SetXformOpOrder([op,*order])     # outermost: about the axle, after the part's own placement
+
+
 def make_station(stage, car, name, seed, sections, mats, run_seed=0):
     from .corner import Sensor, build_corner, ring_tire
     from .handling import PickZone
@@ -89,7 +113,8 @@ def make_station(stage, car, name, seed, sections, mats, run_seed=0):
     hp=str(hub_xform.GetPath())
     # Knuckle on the suspension, hub on its bearing (random parked angle, drag, play, tolerances).
     car_pose=UsdGeom.Xformable(car).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
-    hub_path,_,_=build_corner(stage,car_pose,ROOT,name,axle,side,hub_y,mats[0],run_seed)
+    hub_path,hub_angle,_=build_corner(stage,car_pose,ROOT,name,axle,side,hub_y,mats[0],run_seed)
+    spin_visual_hub(stage,str(car.GetPath())+"/Visual/"+name,hub_angle)
     # Sectioned arch proxy shares the CAD liner's radial datum.
     for i in range(10):
         a=-side*i*tau/20
