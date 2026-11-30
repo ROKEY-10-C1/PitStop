@@ -18,7 +18,8 @@ import numpy as np
 
 # 센서는 그리퍼 몸체 아래면(z_G 0.153)에 붙여 패드 앞면까지 92 mm. 측정 범위 ±35 mm(57–127 mm): 패드(92)와 허브 앞 32 mm에서
 # 보어 너머 파일럿 끝(92 + 14 + 20 = 126)이 한 스캔에 들어온다(상대 측정, 2026-11-30). 실제 기종은 이 범위로 고른다
-STANDOFF = .092                     # 센서 기준 거리(패드 앞면까지, m)
+# 2026-11-30 실제 제품형 외형(높이 35 mm 하우징)이 그리퍼 몸체 아래로 나오게 창을 35 mm 내림: 패드까지 57 mm, 범위 22–92 mm
+STANDOFF = .057                     # 센서 기준 거리(패드 앞면까지, m)
 RANGE = .035                        # 측정 범위 ±
 PAD_T = .014                        # 결합면 패드 두께
 PILOT_LEN = .012                    # 허브 파일럿 길이(허브 면에서)
@@ -48,40 +49,58 @@ class LaserProfiler:
         self.z0 = PAD_FRONT_Z + STANDOFF                       # 센서 면 높이(G)
         self.s = np.arange(-HALF_LEN, HALF_LEN + 1e-9, PITCH)
         self.lines = (np.array([1., 0., 0.]), np.array([0., 1., 0.]))
-        # 보이기: 프로파일러 두 대(몸체)와 빔 선(측정할 때만 빨갛게)
-        self.ops = []
+        # 두 센서가 가운데서 겹치지 않게 선을 비켜 둔다(선 A: y +20 mm, 선 B: x −20 mm). 현의 중점은 그래도 그 방향 중심 좌표
+        self.offsets = (np.array([0., .020, 0.]), np.array([-.020, 0., 0.]))
+        # 보이기(물리 없음): 2D 레이저 프로파일러(Keyence LJ-X·LMI Gocator 계열 모양을 본뜸). 로컬: x = 레이저 선 방향,
+        # y = 삼각측량 기준선(발광 창 → 수광 창), z = 위. 아래면(z 0)이 창 면. 측정 중에만 빨간 부채꼴과 면 위 선
+        self.roots = []
         root = f"/World/MountCams/Laser{label}"
-        for k, u in enumerate(self.lines):
-            box = UsdGeom.Cube.Define(stage, f"{root}_Head{k}")
-            box.CreateSizeAttr(1.)
-            box.CreateDisplayColorAttr([Gf.Vec3f(.85, .85, .2)])
-            beam = UsdGeom.Cube.Define(stage, f"{root}_Beam{k}")
-            beam.CreateSizeAttr(1.)
-            beam.CreateDisplayColorAttr([Gf.Vec3f(1., .05, .05)])
-            beam.CreateVisibilityAttr("invisible")
-            ops = []
-            for prim in (box, beam):
-                xf = UsdGeom.Xformable(prim)
-                xf.ClearXformOpOrder()
-                ops.append(xf.AddTransformOp())
-            self.ops.append((ops, beam, u))
 
-    def follow(self, RG, oG, beam_on=False):
-        """보이기: 프로파일러 몸체(선 방향으로 긴 상자)를 그리퍼에 두고, 측정 중이면 빔 면을 그린다."""
+        def box(path, centre, size, colour):
+            c = UsdGeom.Cube.Define(stage, path)
+            c.CreateSizeAttr(1.)
+            c.AddTranslateOp().Set(Gf.Vec3d(*centre))
+            c.AddScaleOp().Set(Gf.Vec3f(*size))
+            c.CreateDisplayColorAttr([Gf.Vec3f(*colour)])
+            return c
+        for k, u in enumerate(self.lines):
+            base = f"{root}_{k}"
+            xf = UsdGeom.Xform.Define(stage, base)
+            xf.ClearXformOpOrder()
+            op = xf.AddTransformOp()
+            box(base + "/Housing", (0., .0375, .0175), (.036, .075, .035), (.55, .57, .60))       # 알루미늄 하우징
+            box(base + "/Cap", (0., .0375, .0365), (.038, .077, .003), (.10, .25, .45))           # 위 덮개(제품 색 띠)
+            box(base + "/Emitter", (0., .005, -.0005), (.020, .005, .001), (.85, .05, .05))      # 발광 창(선 바로 위)
+            box(base + "/Receiver", (0., .050, -.0005), (.026, .022, .001), (.05, .05, .07))     # 수광 창(렌즈)
+            box(base + "/Cable", (0., .081, .020), (.010, .012, .010), (.08, .08, .08))
+            fan = UsdGeom.Mesh.Define(stage, base + "/Fan")       # 발광 창에서 휠 면(−STANDOFF)의 선까지 부채꼴
+            fan.CreatePointsAttr([Gf.Vec3f(0., .005, -.001), Gf.Vec3f(-HALF_LEN, 0., -STANDOFF),
+                                  Gf.Vec3f(HALF_LEN, 0., -STANDOFF)])
+            fan.CreateFaceVertexCountsAttr([3])
+            fan.CreateFaceVertexIndicesAttr([0, 1, 2])
+            fan.CreateDoubleSidedAttr(True)
+            fan.CreateDisplayColorAttr([Gf.Vec3f(1., .1, .05)])
+            fan.CreateDisplayOpacityAttr([.35])
+            line = box(base + "/Line", (0., 0., -STANDOFF + .0004), (2 * HALF_LEN, .0012, .0006), (1., 0., 0.))
+            for prim in (fan, line):
+                prim.CreateVisibilityAttr("invisible")
+            self.roots.append((op, (fan, line), u, self.offsets[k]))
+        self.beam_on = False
+
+    def follow(self, RG, oG, beam_on=None):
+        """보이기: 프로파일러를 그리퍼에 두고, beam_on이면(측정 중) 부채꼴 빔을 켠다. None이면 이전 상태 유지."""
         from pxr import Gf
-        for k, (ops, beam, u) in enumerate(self.ops):
-            v = np.cross([0., 0., 1.], u)
+        if beam_on is not None:
+            self.beam_on = beam_on
+        for k, (op, shapes, u, off) in enumerate(self.roots):
+            v = np.cross([0., 0., 1.], u)                    # 선 A 하우징은 +y, 선 B는 −x 쪽으로 뻗는다(겹치지 않게)
             R = RG @ np.column_stack((u, v, [0., 0., 1.]))
-            # 센서 머리는 몸체 아래면 밖으로(예전엔 몸체 안에 묻혀 안 보였다): 창 면이 z0, 두께 12 mm 아래로 튀어나옴
-            for op, (size, centre) in zip(ops, (((.09, .035, .012), (0., 0., self.z0 + .006 - .013 * k)),
-                                                ((2 * HALF_LEN, .0006, STANDOFF), (0., 0., self.z0 - STANDOFF / 2)))):
-                m = Gf.Matrix4d(1.).SetScale(Gf.Vec3d(*size))
-                r = Gf.Matrix4d(1.)
-                r.SetRotateOnly(Gf.Matrix3d(*R.T.ravel()))
-                m = m * r
-                m.SetTranslateOnly(Gf.Vec3d(*(np.asarray(oG) + RG @ np.asarray(centre))))
-                op.Set(m)
-            beam.GetVisibilityAttr().Set("inherited" if beam_on else "invisible")
+            m = Gf.Matrix4d(1.)
+            m.SetRotateOnly(Gf.Matrix3d(*R.T.ravel()))
+            m.SetTranslateOnly(Gf.Vec3d(*(np.asarray(oG) + RG @ (off + np.array([0., 0., self.z0])))))
+            op.Set(m)
+            for prim in shapes:
+                prim.GetVisibilityAttr().Set("inherited" if self.beam_on else "invisible")
 
     def scan(self, RG, oG):
         """두 선의 레이캐스트. 반환 [(s, 맞음 여부, G 좌표 점)]."""
@@ -89,12 +108,12 @@ class LaserProfiler:
         sq = get_physx_scene_query_interface()
         d_world = tuple(float(v) for v in RG @ np.array([0., 0., -1.]))
         out = []
-        for u in self.lines:
+        for u, off in zip(self.lines, self.offsets):
             hit = np.zeros(len(self.s), bool)
             pts = np.full((len(self.s), 3), np.nan)
             dist_all = np.full(len(self.s), np.nan)
             for i, s in enumerate(self.s):
-                o_g = u * s + np.array([0., 0., self.z0])
+                o_g = u * s + off + np.array([0., 0., self.z0])
                 o_w = np.asarray(oG) + RG @ o_g
                 r = sq.raycast_closest(tuple(float(v) for v in o_w), d_world, STANDOFF + RANGE)
                 if r.get("hit"):

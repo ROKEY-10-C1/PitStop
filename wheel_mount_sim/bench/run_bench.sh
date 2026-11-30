@@ -31,7 +31,8 @@ worker() {                                  # 작업자 w: 시드 A+w, A+w+JOBS,
   for ((s=A+w; s<=B; s+=JOBS)); do
     [ -f "$OUT/s$s.log" ] && grep -q "^RESULT" "$OUT/s$s.log" && { echo "seed $s: 이미 있음"; continue; }
     t0=$(date +%s)
-    ~/isaacsim/python.sh wheel_mount_sim/mount_bench.py --seed "$s" $gui --no-video --out "$OUT/s$s" > "$OUT/s$s.log" 2>&1
+    video="--no-video"; [ "${BENCH_VIDEO:-0}" = 1 ] && video=""          # BENCH_VIDEO=1: 동영상 카메라(MOUNT_CAMS) 켬
+    ~/isaacsim/python.sh wheel_mount_sim/mount_bench.py --seed "$s" $gui $video --out "$OUT/s$s" > "$OUT/s$s.log" 2>&1
     echo "seed $s: $(grep -o '^RESULT {[^}]*}' "$OUT/s$s.log" || echo 실패) $(( $(date +%s) - t0 ))s (작업자 $w)"
   done
 }

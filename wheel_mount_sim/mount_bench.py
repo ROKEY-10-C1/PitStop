@@ -77,6 +77,11 @@ def main():
         for cam in env.wrist.values():
             cam.sync = env.sync_proxies
     wrist_view = None
+    if os.environ.get("MOUNT_FIG_DIR") and getattr(env, "writers", None):
+        # 발표용 카메라 둘(그리퍼 뒤, 그리퍼–휠 틈 옆): 측정 순간 PNG(side_align._figure)
+        sys.path.insert(0, str(HERE/"vision"))
+        from gripper_camera import FigureCams
+        env.fig_cams = FigureCams(env)
     if os.environ.get("MOUNT_LASER_REAL", "0") == "1":
         # 반복 벤치 C 단계: 그리퍼 레이저 프로파일러 2대(실제 빔 레이캐스트, wheel_mount_sim/vision/laser_profiler.py)
         sys.path.insert(0, str(HERE/"vision"))
@@ -108,7 +113,7 @@ def main():
                 if lab in by_label:
                     cam.follow(*by_label[lab].grip_frame())
                     if getattr(env, "laser", None):
-                        env.laser[lab].follow(*by_label[lab].grip_frame(), beam_on=by_label[lab].phase == "align")
+                        env.laser[lab].follow(*by_label[lab].grip_frame())   # 빔은 측정할 때만 켜짐
             wrist_view.update()
         extra.append(follow_wrists)
     FC = {}                                 # side letter -> FastenController (--fasten)

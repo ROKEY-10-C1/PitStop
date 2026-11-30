@@ -17,7 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-WIDTH, HEIGHT = 848, 480
+# D405 최대 깊이 해상도. 848×480에서 올림(2026-11-30: 체결 쪽 비전에서 영상 1.5배로 오차가 절반이 됐다)
+WIDTH, HEIGHT = (int(v) for v in os.environ.get("MOUNT_CAM_RES", "1280,720").split(","))
 HFOV_DEG = 87.
 FOCAL_MM = 1.88                      # 렌즈 초점거리(값 자체는 화각만 맞으면 무관)
 # 그리퍼 프레임 G(원점 = 잡은 휠 중심, z_G = 휠 축 바깥) 기준 카메라 위치(m). 그리퍼 몸체 아래면 높이(BODY_FRONT ≈ 0.153)에서
@@ -63,19 +64,19 @@ class GripperCamera:
         shell = UsdGeom.Cube.Define(stage, self.path + "_Body/Shell")
         shell.CreateSizeAttr(1.)
         shell.AddScaleOp().Set(Gf.Vec3f(.042, .042, .023))
-        shell.CreateDisplayColorAttr([Gf.Vec3f(.62, .63, .66)])
+        shell.CreateDisplayColorAttr([Gf.Vec3f(.16, .16, .17)])   # D405: 어두운 회색 알루미늄 몸체
         face = UsdGeom.Cube.Define(stage, self.path + "_Body/Face")
         face.CreateSizeAttr(1.)
         face.AddTranslateOp().Set(Gf.Vec3d(0., 0., -.0117))
-        face.AddScaleOp().Set(Gf.Vec3f(.038, .030, .001))
-        face.CreateDisplayColorAttr([Gf.Vec3f(.03, .03, .035)])
+        face.AddScaleOp().Set(Gf.Vec3f(.040, .040, .001))          # 앞면 검은 유리(거의 전면)
+        face.CreateDisplayColorAttr([Gf.Vec3f(.01, .01, .012)])
         for k, x in enumerate((-.009, .009)):                       # 스테레오 렌즈 두 개
             lens = UsdGeom.Cylinder.Define(stage, self.path + f"_Body/Lens_{k}")
             lens.CreateRadiusAttr(.0045)
             lens.CreateHeightAttr(.002)
             lens.CreateAxisAttr("Z")
             lens.AddTranslateOp().Set(Gf.Vec3d(x, 0., -.0125))
-            lens.CreateDisplayColorAttr([Gf.Vec3f(.25, .35, .55)])
+            lens.CreateDisplayColorAttr([Gf.Vec3f(.12, .14, .20)])   # 스테레오 이미저 2개, 기준선 18 mm
         self.inspect = None
         if os.environ.get("MOUNT_CAM_INSPECT", "0") == "1":
             # 임시 확인용 카메라: 손목 카메라를 그리퍼 옆 위에서 비춘다
@@ -184,6 +185,14 @@ def measure(cam, RG, oG, save=None):
         os.makedirs(os.path.dirname(save), exist_ok=True)
         np.save(save + "_rgb.npy", np.asarray(rgb))
         np.save(save + "_depth.npy", np.asarray(depth))
+        try:                                           # 보기용 PNG(RGB, 깊이 색칠 0.15–0.60 m)
+            import cv2
+            cv2.imwrite(save + "_rgb.png", np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]))
+            d = np.nan_to_num(np.asarray(depth, np.float32), nan=.6, posinf=.6)
+            u8 = (255 * (1 - np.clip((d - .15) / .45, 0, 1))).astype(np.uint8)
+            cv2.imwrite(save + "_depth.png", cv2.applyColorMap(u8, cv2.COLORMAP_JET))
+        except Exception as error:
+            print("WRIST png", error, flush=True)
     if getattr(rgb, "ndim", 0) != 3 or getattr(depth, "ndim", 0) != 2:
         return None, None, None
     R = R_cam @ USD_FROM_OPTICAL                       # 광학 → World
@@ -295,3 +304,50 @@ class _Capture:
         self.event = None
         for a in reversed(self.annotators):
             a.detach([self.path])
+
+
+class FigureCams:
+    """발표용 카메라 둘(2026-11-30): 'fig_back' = 그리퍼 뒤에서 휠·허브 쪽(사용자 캡처 각도), 'fig_gap' = 옆에서 그리퍼와 휠 사이
+    (레이저 부채꼴이 보이는 각도). 그리퍼를 따라가고 각자 조명이 있다(그 자리가 어두워 검게 나왔다). 동영상 카메라처럼
+    env.writers에 등록해 env.render() 때 함께 렌더된다(MOUNT_FIG_DIR + 동영상 켠 실행)."""
+    VIEWS = {"fig_back": ((0., -.10, .62), (0., .0, .05)),      # 그리퍼 프레임 G 기준 (눈, 볼 곳)
+             "fig_gap": ((.30, .32, .11), (0., .01, .10))}
+
+    def __init__(self, env, size=(1280, 720)):
+        import omni.replicator.core as rep
+        from pxr import Gf, UsdGeom, UsdLux
+        self.env, self.ops = env, {}
+        for name in self.VIEWS:
+            path = f"/World/MountCams/{name}"
+            cam = UsdGeom.Camera.Define(env.stage, path)
+            cam.CreateFocalLengthAttr(16.)
+            cam.CreateClippingRangeAttr(Gf.Vec2f(.01, 30.))
+            xf = UsdGeom.Xformable(cam)
+            xf.ClearXformOpOrder()
+            lamp = UsdLux.SphereLight.Define(env.stage, path + "_lamp")
+            lamp.CreateRadiusAttr(.04)
+            lamp.CreateIntensityAttr(40000.)
+            lxf = UsdGeom.Xformable(lamp)
+            lxf.ClearXformOpOrder()
+            self.ops[name] = (xf.AddTransformOp(), lxf.AddTranslateOp())
+            rp = rep.create.render_product(path, size)
+            a = rep.AnnotatorRegistry.get_annotator("rgb")
+            a.attach(rp)
+            env.writers[name] = (a, [])
+
+    def follow(self, RG, oG):
+        from pxr import Gf
+        RG, oG = np.asarray(RG, float), np.asarray(oG, float)
+        for name, (eye_g, tgt_g) in self.VIEWS.items():
+            eye, tgt = oG + RG @ np.array(eye_g), oG + RG @ np.array(tgt_g)
+            fwd = (tgt - eye) / np.linalg.norm(tgt - eye)
+            up = RG @ np.array([0., 1., 0.]) if abs(fwd @ (RG @ [0., 1., 0.])) < .95 else np.array([0., 0., 1.])
+            x = np.cross(fwd, up)
+            x /= np.linalg.norm(x)
+            y = np.cross(x, fwd)
+            m = Gf.Matrix4d(1.)
+            m.SetRotateOnly(Gf.Matrix3d(*np.column_stack((x, y, -fwd)).T.ravel()))
+            m.SetTranslateOnly(Gf.Vec3d(*eye))
+            op, lop = self.ops[name]
+            op.Set(m)
+            lop.Set(Gf.Vec3d(*(eye + .05 * y)))
