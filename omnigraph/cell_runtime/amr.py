@@ -198,6 +198,7 @@ class Amr:
             c, s = math.cos(-yaw), math.sin(-yaw)
             body_v = (c * want[0] - s * want[1], s * want[0] + c * want[1])
             raw, near = safety.judge(self.lidars.read(), self.footprint(), body_v, accel, field)
+            raw = safety.fail_safe(raw, self.lidars.healthy)   # 센서 이상이면 보호 정지
             if self.safety.observe(raw, near):
                 carb.log_warn("[CellGraph] 안전 %s @ %s (구역 %s, 가장 가까운 점 %s m, 정지 누적 %.1f s)"
                               % (self.safety.state, step["name"], field,

@@ -14,8 +14,8 @@ base the J1 margin is >= 18.8 deg for every jaw angle (team criterion 15 deg, do
 
 USD part: tools/extend_belt_end.py writes the belt extension and the end stop into scene/overrides/factory.usda
 (the hand-edit layer a scene rebuild never overwrites).
-Live part: pre_build()/post_build() are called by wheel_cell/cell.py; they switch on whenever the opened stage
-has the end stop (/World/Factory/LeftAccumEnd), otherwise the original pick zones stay.
+Live part: pre_build()/post_build() are called by cn7_common/cell/cell.py; the opened stage must have the end
+stop (/World/Factory/LeftAccumEnd) or the flat belt, otherwise pre_build() refuses it (the team pick zone is gone).
 
 Flat-belt mode (rail cell, 2026-11-30): when the stage has /World/Factory/LeftFlatBelt (authored by
 omnigraph/build_cell_graph.py into the rail cell's overlay only, the standalone scene keeps the V stop),
@@ -102,11 +102,9 @@ _SIDES = {}
 
 
 def pre_build(stage):
-    """Before the cell builds its factory and stations: on our copy, swap the pick zone for the end stop and
-    shorten the side guides. On any other stage restore the team modules (a Kit session can open both)."""
+    """Before the cell builds its factory and stations: set the pick point (V stop or flat belt) and shorten the
+    side guides. A stage with neither has no tire pick point and is refused."""
     from ..cell import conveyor
-    from ..cell import handling
-    _ORIGINAL.setdefault("PickZone", handling.PickZone)
     _ORIGINAL.setdefault("FEED_START_X", conveyor.FEED_START_X)
     _ORIGINAL.setdefault("PICK_X", conveyor.PICK_X)
     _SIDES.clear()
@@ -114,16 +112,15 @@ def pre_build(stage):
     FLAT = bool(flat_belt(stage))
     PICK_X = RAIL_PICK_X if FLAT else MOUNT_BASE_X+PICK_DX
     GUIDE_START_X = PICK_X+.30
-    if active(stage):
-        handling.PickZone = EndStopZone
-        conveyor.FEED_START_X = GUIDE_START_X
-        # conveyor.py leaves the belt rollers at x <= PICK_X+0.33 without physics (the pick zone brings its own);
-        # with no pick zone every roller down to the end stop must convey
-        conveyor.PICK_X = -1e9
-    else:
-        handling.PickZone = _ORIGINAL["PickZone"]
+    if not active(stage):
         conveyor.FEED_START_X = _ORIGINAL["FEED_START_X"]
         conveyor.PICK_X = _ORIGINAL["PICK_X"]
+        raise RuntimeError("feed belt end missing: open scene/wheel_cell.usda (V stop in overrides/factory.usda) "
+                           "or the rail cell (flat belt); the team mid-belt pick zone was removed on 2026-11-30")
+    conveyor.FEED_START_X = GUIDE_START_X
+    # conveyor.py leaves the belt rollers at x <= PICK_X+0.33 without physics (the old pick zone brought its own);
+    # with the belt end every roller down to the end stop must convey
+    conveyor.PICK_X = -1e9
     return active(stage)
 
 
@@ -234,8 +231,7 @@ class _EndStop:
 
 
 class EndStopZone:
-    """Takes the place of handling.PickZone for one station (same constructor and the attributes the cell
-    uses). Stations of one side share the belt end; a station is pick_ready when its tire is the head of the
+    """Tire pick zone of one station (station.make_station). Stations of one side share the belt end; a station is pick_ready when its tire is the head of the
     queue, the eye in the V is blocked and the tire has stopped for SEATED_TIME."""
 
     def __init__(self, stage, root, axle, side, roller_material, guide_material):

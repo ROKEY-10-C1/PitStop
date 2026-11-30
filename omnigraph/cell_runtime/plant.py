@@ -11,10 +11,10 @@ standalone 검증(`wheel_mount_sim/mount_control.py --fasten`)과 같은 제어�
     step(dt)           매 물리 스텝: 이동 → 장착 로봇 → 체결 로봇 → 셀(컨베이어·스테이션)
     Stop               Runtime이 live 레이어를 떼어내면 설비가 사라진다. 다음 Play에 다시 만든다.
 
-차는 B에 한 번 도킹하고 움직이지 않는다. 좌우 캐리지 하나에 장착 로봇(캐리지 원점)과
-체결 로봇(+2.60 m)이 실려 레일로 움직인다. 너트 매거진은 P0 체결 로봇 옆 레일 바깥쪽에 고정돼 있다(재장전은 P0). 캐리지 위치 P+ = 전륜 장착, P0 = 후륜 장착 ‖ 전륜 체결·재장전,
-P- = 후륜 체결. P0의 로봇–허브 배치는 고정 셀 B 정차와 같다(검증된 배치). 캐리지 이동은 rail_move()(로봇 칸 rail_*).
-캐리지는 그 쪽 두 로봇이 쉬고 있고 팔이 차 옆을 벗어나 있을 때만 움직인다(can_move_rail).
+차는 B에 한 번 도킹하고 움직이지 않는다. 한 레일에 장착 캐리지(P+ 전륜 / P0 후륜)와 체결 캐리지(F 전륜 /
+R 후륜·재장전)가 따로 있고, 장착이 항상 -x 쪽이며 두 베이스는 2.5 m 이상 떨어진다. 너트 매거진은 R 체결 로봇 옆
+레일 바깥에 고정. 장착 캐리지 이동은 rail_move()(로봇 칸 rail_*), 체결 캐리지는 fasten_prepare()가 옮긴다.
+인터록 판정(허브 작업 위치, 베이스 간격, 캐리지 이동, 출차)은 interlock.py 순수 함수이고 여기서는 상태만 모은다.
 
 AMR 교대: B 도킹 때 activate()로 보이는 AMR·차를 숨기고 물리 차를 보이고, 언도크 때 deactivate()로 되돌린다.
 """
@@ -23,12 +23,14 @@ import os
 import carb
 import numpy as np
 
+from . import interlock
+from .interlock import CAR_CLEAR_Y  # noqa: F401  (예전 import 경로 호환)
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(_HERE))
 BIND_AFTER_STEPS = 3                  # 설비를 만든 뒤 텐서 뷰를 만들기까지 기다리는 물리 스텝
 from cn7_common.contract import WHEELS
 STATION = "B"                         # 차가 도킹하는 유일한 정차점
-CAR_CLEAR_Y = 1.06 + .05             # 차 통과 영역 |y| < 1.06 m(can_leave 주석) + 여유: 이 밖이면 팔이 비켜난 것
 VIS_DIAG = float(os.environ.get("CN7_VIS_DIAG", "0") or 0)   # >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그
 
 
@@ -200,11 +202,10 @@ class CellPlant:
             home = self.rail_cfg.get("home", "P0")
             self.rail[side] = {"pos": home, "x": float(self.rail_cfg["positions"][home]), "gen": None, "target": None,
                                "view": env.sim_view.create_rigid_body_view(paths)}
-            if "fasten_carriages" in self.rail_cfg:          # 체결 로봇 캐리지(같은 레일, 따로 움직임)
-                fhome = self.rail_cfg["fasten_home"]
-                self.frail[side] = {"pos": fhome, "x": float(self.rail_cfg["fasten_positions"][fhome]), "gen": None,
-                                    "target": None, "view": env.sim_view.create_rigid_body_view(
-                                        [self.rail_cfg["fasten_carriages"][side]])}
+            fhome = self.rail_cfg["fasten_home"]                  # 체결 로봇 캐리지(같은 레일, 따로 움직임)
+            self.frail[side] = {"pos": fhome, "x": float(self.rail_cfg["fasten_positions"][fhome]), "gen": None,
+                                "target": None, "view": env.sim_view.create_rigid_body_view(
+                                    [self.rail_cfg["fasten_carriages"][side]])}
         self.state = "bound"
         if os.environ.get("CN7_CELL_ONLY_PHYSICS", "0") == "1":   # Fabric 실행기 기본 켬
             self.hold_car()
@@ -384,29 +385,12 @@ class CellPlant:
 
     def hub_ready(self, kind, wheel, step):
         """그 로봇이 그 바퀴의 허브 쪽 작업을 지금 할 수 있는 위치인가."""
-        if not self.stationary:
-            return False
-        if kind == "mount":
-            need = "P+" if wheel.startswith("F") else "P0"
-        else:
-            side = wheel[-1]
-            if self.frail:
-                # 체결 캐리지(따로 움직임): F에서 전륜, R에서 후륜·재장전. 둘 다 -x 쪽(장착 로봇 쪽)으로 뻗어 체결한다
-                need = self.fasten_need(wheel, step)
-                if step != "reload" and not self.wheel_released(wheel):
-                    return False                     # 장착 로봇이 그 바퀴를 놓고 팔이 차 옆을 벗어난 뒤
-                return self.frail_pos(side) == need
-            need = "P0" if step == "reload" else ("P+" if wheel.startswith("F") else "P0")
-            if self.mount_job[side] in ("transfer", "align", "insert", "release"):
-                return False
-            if self.mount_last[side] == "release" and self.arm_clear_y(side, "mount") < CAR_CLEAR_Y:
-                return False
-        return self.rail_pos(wheel[-1]) == need
+        side = wheel[-1]
+        return interlock.hub_ready(kind, wheel, step, self.stationary, self.rail_pos(side), self.frail_pos(side),
+                                   lambda: self.wheel_released(wheel))
 
     # ---- 체결 캐리지 ----
-    @staticmethod
-    def fasten_need(wheel, step):
-        return "R" if step == "reload" or wheel.startswith("R") else "F"
+    fasten_need = staticmethod(interlock.fasten_need)
 
     def frail_pos(self, side):
         r = self.frail.get(side)
@@ -416,43 +400,25 @@ class CellPlant:
         """장착 로봇이 그 바퀴를 놓았고(놓기 끝·홈·판정 또는 판정 결과 있음) 팔이 차 통과 영역 밖인가."""
         side = wheel[-1]
         u = self.units[side]
-        if wheel in u.results:
-            return True
-        if getattr(u.station, "name", None) != wheel or self.mount_last[side] not in ("release", "home", "judge"):
-            return False
-        return self.arm_clear_y(side, "mount") >= CAR_CLEAR_Y
-
-    def _bases(self, side, mount_x=None, fasten_x=None):
-        """(장착 베이스 x, 체결 베이스 x) — 캐리지 x(원점 기준 이동량)에서."""
-        mx = self.rail[side]["x"] if mount_x is None else mount_x
-        fx = self.frail[side]["x"] if fasten_x is None else fasten_x
-        return self.rail_cfg["p0_x"] + mx, self.rail_cfg["fasten_p0_x"] + fx
+        return interlock.wheel_released(wheel in u.results, getattr(u.station, "name", None), wheel,
+                                        self.mount_last[side], lambda: self.arm_clear_y(side, "mount"))
 
     def gap_ok(self, side, mount_to=None, fasten_to=None):
         """같은 레일의 두 베이스가 이동 전후 모두 min_gap 이상 떨어지고 장착이 -x 쪽인가(가는 중인 목표도 포함)."""
-        if not self.frail:
-            return True
-        pos = self.rail_cfg["positions"]
-        fpos = self.rail_cfg["fasten_positions"]
-        mounts = [self.rail[side]["x"]] + ([pos[self.rail[side]["target"]]] if self.rail[side]["gen"] is not None else [])
-        fastens = [self.frail[side]["x"]] + ([fpos[self.frail[side]["target"]]] if self.frail[side]["gen"] is not None else [])
-        if mount_to is not None:
-            mounts.append(pos[mount_to])
-        if fasten_to is not None:
-            fastens.append(fpos[fasten_to])
-        worst = min(self._bases(side, fasten_x=f)[1] for f in fastens) - max(self._bases(side, mount_x=m)[0] for m in mounts)
-        return worst >= self.rail_cfg.get("min_gap", 2.5) - 1e-6
+        r, f = self.rail[side], self.frail[side]
+        return interlock.gap_ok(self.rail_cfg, r["x"], f["x"], self.rail_target(side),
+                                f["target"] if f["gen"] is not None else None, mount_to, fasten_to)
 
     def fasten_prepare(self, side, wheel, step):
         """체결 명령이 기다리는 동안 부른다: 체결 캐리지를 그 바퀴 위치로 옮긴다(로봇이 PARK·대기, 간격이 되면)."""
-        if not self.frail or self.fault:
+        if self.fault:
             return
         need = self.fasten_need(wheel, step)
         r = self.frail[side]
         if r["gen"] is not None or r["pos"] == need:
             return
         f = self.fasten[side]
-        if not (f.state == "IDLE" or (f.state == "DONE" and (f.operation == "reload" or f.return_to_park))):
+        if not interlock.fasten_idle(f.state, f.operation, f.return_to_park):
             return
         if not self.gap_ok(side, fasten_to=need):
             return
@@ -503,35 +469,18 @@ class CellPlant:
     def can_move_rail(self, side):
         """(ok, 사유). 그 쪽 두 로봇이 쉬거나, 장착 로봇이 놓고 후퇴한 뒤 홈으로 가는 중(관절 이동만)이고 팔이 차 통과 영역
         밖일 때. 홈 복귀와 캐리지 이동을 겹친다(2026-11-30)."""
-        if self.fault:
-            return False, "fault"
-        if not self.ready or side not in self.rail:
-            return False, "not_ready"
-        if self.rail[side]["gen"] is not None:
-            return False, "moving"
-        job, last = self.mount_job[side], self.mount_last[side]
-        if self.units[side].busy() and job not in ("judge", "home", "stage"):
-            return False, "mount_busy"                 # judge는 휠만 지켜보고, home은 관절 이동이라 캐리지 이동과 겹친다
-        if job == "stage" and not getattr(self.units[side], "lifted", False):
-            return False, "mount_busy"                 # stage: 타이어가 가이드 위로 올라간 뒤에 출발
-        if last not in (None, "prepare", "wait_tire", "pick", "release", "home", "judge"):
-            return False, "mount_at_hub"
-        if (job == "home" or last == "release") and self.arm_clear_y(side, "mount") < CAR_CLEAR_Y:
-            return False, "arm_not_clear"
-        if self.frail:
-            return True, ""                            # 체결 로봇은 다른 캐리지: 간격만 본다(rail_move 직전 gap_ok)
-        f = self.fasten[side]
-        if not (f.state == "IDLE" or (f.state == "DONE" and (f.operation == "reload" or f.return_to_park))):
-            return False, "fasten_not_clear"
-        return True, ""
+        ready = self.ready and side in self.rail
+        u = self.units.get(side) if ready else None
+        return interlock.can_move_rail(
+            self.fault, ready, ready and self.rail[side]["gen"] is not None, bool(u and u.busy()),
+            self.mount_job.get(side), self.mount_last.get(side), bool(getattr(u, "lifted", False)),
+            lambda: self.arm_clear_y(side, "mount"))
 
     def rail_move(self, side, pos):
         r = self.rail[side]
         target = float(self.rail_cfg["positions"][pos])
         r["gen"] = self._rail_gen(side, r["x"], target, pos)
         r["target"] = pos
-        if not self.frail:
-            self._fasten_premove(side, target - r["x"], pos)
         carb.log_warn("[CellGraph] 캐리지 %s %s → %s" % (side, r["pos"], pos))
 
     def _fasten_premove(self, side, dx, pos):
@@ -603,25 +552,14 @@ class CellPlant:
         self.units[side].base_goal = None
 
     def can_leave(self, station):
-        """(ok, 사유). 이동 전 완료·안전·적재 유지 조건 (AGENTS.md)."""
-        if self.fault:
-            return False, "fault"
-        if not self.stationary or self.phase != station:
-            return False, "not_docked"
-        if self.busy_units():
-            return False, "mount_busy"
-        if not all(self.result(w) == "mounted" for w in WHEELS):
-            return False, "mount"
-        # 후륜 체결이 끝나 소켓이 물러났으면(PARK 이동·확인 중 포함) 팔이 차 통과 영역 밖인 순간 출발한다(2026-11-30)
-        if not all(f.state in ("PARK", "VERIFY", "DONE") and f.operation == "fasten" and f.task.corner.startswith("R")
-                   for f in self.fasten.values()):
-            return False, "fasten"
-        for side in self.fasten:
-            if self.arm_clear_y(side, "fasten") < CAR_CLEAR_Y or self.arm_clear_y(side, "mount") < CAR_CLEAR_Y:
-                return False, "arm_not_clear"
-        # 캐리지는 P0로 돌아오지 않아도 된다: 두 로봇이 PARK·홈이면 팔이 차 통과 영역(|y| < 1.06 m) 밖이고,
-        # 캐리지 줄(y ±2.5)은 전방 출차 경로와 겹치지 않는다. P0 복귀는 출차와 동시에 한다(사이클 단축).
-        return True, ""
+        """(ok, 사유). 이동 전 완료·안전·적재 유지 조건 (AGENTS.md).
+        캐리지는 시작 위치로 돌아오지 않아도 된다: 두 로봇이 PARK·홈이면 팔이 차 통과 영역(|y| < 1.06 m) 밖이고,
+        캐리지 줄(y ±2.5)은 전방 출차 경로와 겹치지 않는다. 복귀는 출차와 동시에 한다(사이클 단축)."""
+        arm_ys = [lambda s=side, k=kind: self.arm_clear_y(s, k) for side in self.fasten for kind in ("fasten", "mount")]
+        return interlock.can_leave(
+            self.fault, self.stationary and self.phase == station, bool(self.busy_units()),
+            lambda: [self.result(w) for w in WHEELS],
+            lambda: [(f.state, f.operation, f.task.corner) for f in self.fasten.values()], arm_ys)
 
     # ---- 매 물리 스텝 ----
     def step(self, dt):

@@ -190,3 +190,10 @@ def test_plan_fields():
     assert fields["B 작업 대기"] == "idle" and [n for n, f in fields.items() if f == "idle"] == ["B 작업 대기"]
     assert fields["게이트"] == fields["전방 출차"] == fields["출고 통로"] == "full"
     assert fields["입고 칸 진입"] == fields["B 정차"] == "near"
+
+
+def test_fail_safe_stops_on_sensor_fault():
+    assert S.fail_safe("clear", True) == "clear"
+    assert S.fail_safe("slow", True) == "slow"
+    for raw in ("clear", "slow", "stop"):
+        assert S.fail_safe(raw, False) == "stop"           # 못 본 것을 '사람 없음'으로 보지 않는다

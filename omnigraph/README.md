@@ -66,11 +66,29 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 ./omnigraph/tools/cell_sequencer.sh
 ```
 
-- `CN7_AUTO_RELEASE`: B 출발 자동 허가 시간(s, 기본 2.0), `none`이면 `/wheel_cell/amr_release`만 기다린다. 빌드 때 정해진다.
-- `CN7_START=B`: 차를 실은 AMR이 B에 도킹한 상태로 시작(입고 칸~게이트 생략, 시험용). 기본은 입고 칸 1에서 출발.
-- `CN7_ROS_DOMAIN`(기본 177): 그래프 ROS2 domain. 같은 LAN(10.10.0.x)에 다른 PC의 셀이 177로 떠 있으면 `/clock`·상태가 섞이므로 혼자 시험할 때 다른 값을 쓴다. 시퀀서(`cell_sequencer.sh`)도 같은 값을 따른다.
-- `CN7_RAIL_SPEED`(기본 1.0 m/s): 캐리지 최고 속도. 2.72 m에 약 6 s.
-- `CN7_SEED`(기본 1): 설비 시드. `CN7_FAKE_ROBOTS=1`: 설비 없이 모두 가짜 로봇(`CN7_FAKE_ROBOT_S` 단계 시간). 빌드 때 정해진다.
+환경변수 전체(이름 → 기본값, 언제 읽히는지). "빌드"는 `--build`로 장면을 만들 때 그래프에 들어가 다시 빌드해야 바뀐다.
+
+| 변수 | 기본 | 읽힘 | 뜻 |
+|---|---|---|---|
+| `CN7_START` | `buffer` | 빌드 | `B`: 차를 실은 AMR이 B에 도킹한 상태로 시작(입고 칸~게이트 생략, 시험용) |
+| `CN7_AUTO_RELEASE` | `2.0` | 빌드 | B 출발 자동 허가 시간(s). `none`이면 `/wheel_cell/amr_release`만 기다린다 |
+| `CN7_ROS_DOMAIN` | `177` | 빌드 | 그래프 ROS2 domain. 같은 LAN에 다른 셀이 177로 떠 있으면 섞이므로 혼자 시험할 땐 다른 값. 시퀀서도 따른다 |
+| `CN7_SEED` | `1` | 빌드 | 설비 시드 |
+| `CN7_FAKE_ROBOTS` / `CN7_FAKE_ROBOT_S` | 끔 / `2.0` | 빌드 | `1`: 설비 없이 가짜 로봇(단계 시간 s) |
+| `CN7_TWO_AMR` | 끔(`run_fabric.sh` 켬) | 빌드 | 두 번째 AMR(보이기용 운동학) |
+| `CN7_AMR_SPEED_X` / `_Y` / `CN7_AMR_YAW` / `CN7_AMR_LIFT` | 1.0 / 0.56 / **0.20** / 0.05 (`run_fabric.sh`는 yaw **0.5**) | 빌드 | AMR 최고 속도(m/s, rad/s). KMP 1500 카탈로그, 회전은 카탈로그 없음(추정) |
+| `CN7_RAIL_SPEED` / `CN7_RAIL_CARRY_SPEED` | 1.0 / 1.0 | 빌드 | 캐리지 최고 속도 / 타이어를 든 채(m/s). 2.72 m에 약 6 s |
+| `CN7_JOINT_HZ` / `CN7_FEEDBACK_HZ` | 50 / 10 | 빌드 | joint_states·feedback 발행 주기(0이면 끔) |
+| `CN7_OUT_DIR` | `omnigraph/output` | 빌드 | 공정 기록 출력 |
+| `CN7_SCENE_DIR` / `CN7_OMNIGRAPH_DIR` | `scene/` / `/tmp/cn7_build/omnigraph` | 빌드·실행 | 장면 폴더 / 빌더 코드만 Isaac에 보낼 때(`__file__`을 못 쓸 때) 저장소의 omnigraph 폴더 |
+| `CN7_MOUNT_TRANSFER` | `0.45` | 실행 | 타이어를 든 장착 로봇 관절 속도 비율 |
+| `CN7_CELL_ONLY_PHYSICS` | 끔(`run_fabric.sh` 켬) | 실행 | 셀 입구 전 물리 차·허브 키네마틱 |
+| `CN7_VIS_DIAG` | `0` | 실행 | >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그 |
+| `CN7_FABRIC` | 끔(`run_fabric.sh` 켬) | 실행 | PhysX → Fabric, USD 쓰기 끔 |
+| `CN7_PHYSX_THREADS` / `CN7_STEPS_PER_FRAME` | Isaac 기본(`run_fabric.sh` 16) / 1 | 실행 | Fabric 실행기만: PhysX CPU 스레드 / 화면 한 장에 물리 스텝 수 |
+| `CN7_RECORD` / `CN7_RECORD_MAX_S` / `CN7_REPLAY_DIR` / `CN7_REPLAY_SPEED` | 끔 / 400 / `docs/replay` / 1.0 | 실행 | 녹화 후 재생(GUI) |
+| `CN7_PHYSX_PROFILE` / `CN7_KIT_PROFILE` / `CN7_PROFILE_STOP_S` | 끔 | 실행 | 속도 측정(`docs/troubleshooting/performance.md`) |
+
 - `run.sh`가 `MOUNT_FIXED=1`, `CELL_CONFIG=wheel_mount_sim/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘).
 - 헤드리스는 AMR 경로 끝(충전 칸 주차, 성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다. `--until-placed`면 출고 칸에 내려놓을 때 끝낸다(빈 AMR 충전 칸 이동 생략). 시퀀서는 `charging`을 받으면 성공으로 끝난다.
 - 시퀀서 `--loop`(GUI용): 끝나거나 실패해도 종료하지 않고, Stop → Play(`/clock`이 뒤로 감)마다 처음부터 다시 진행한다.
@@ -163,4 +181,4 @@ ros2 topic pub --once /cell/hold std_msgs/msg/Bool "data: false"   # 이어서 �
 
 2. 차 여러 대: 지금 물리 설비는 1사이클용이다. 2대째부터는 설비 초기화가 필요하다.
 3. 속도: 체결 중에는 실시간보다 느리다. 위치 발행을 솎고, 드문 구독은 렌더 틱으로 옮긴다.
-4. `amr_part/tools/isaac_amr_graph.py`, `isaac_live_ros.py`, `isaac_amr_bridge.py`를 deprecated로 표시한다. `mission.py`·`amr_task.py` 등 ROS 노드는 유지한다.
+4. (끝남, 2026-11-30) 옛 Isaac AMR 도구 `isaac_amr_graph.py`·`isaac_live_ros.py`·`isaac_amr_bridge.py`·`isaac_record_speed.py`와 여기에 딸린 `isaac_record.py`·`isaac_record_push.py`·`isaac_phys_report.py`를 지웠다. `mission.py`·`amr_task.py` 등 ROS 노드는 유지한다.

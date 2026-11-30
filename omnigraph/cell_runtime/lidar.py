@@ -19,13 +19,14 @@ class Lidars:
         self.rng = random.Random(1)
         self.iface = None
         self.warned = set()
+        self.healthy = False                  # 마지막 read()에서 모든 라이다를 읽었는가(아니면 safety.fail_safe가 정지)
         try:
             import omni.kit.app
             omni.kit.app.get_app().get_extension_manager().set_extension_enabled_immediate("isaacsim.sensors.physx", True)
             from isaacsim.sensors.physx import _range_sensor
             self.iface = _range_sensor.acquire_lidar_sensor_interface()
-        except Exception as error:                    # 확장이 꺼져 있으면 판정 없이 경고만
-            carb.log_error("[CellGraph] PhysX 라이다 인터페이스 없음: %s — 사람 감지 정지가 동작하지 않는다" % error)
+        except Exception as error:                    # 확장이 꺼져 있으면 healthy가 계속 False → 보호 정지
+            carb.log_error("[CellGraph] PhysX 라이다 인터페이스 없음: %s — 판정 구간에서 AMR은 보호 정지한다" % error)
 
     @property
     def ok(self):
@@ -37,8 +38,9 @@ class Lidars:
             carb.log_warn("[CellGraph] " + text)
 
     def read(self):
-        """두 라이다 점 목록 [(x, y)] (AMR 기준). 못 읽은 라이다는 빼고 경고(한 번)."""
+        """두 라이다 점 목록 [(x, y)] (AMR 기준). 못 읽은 라이다는 빼고 경고(한 번), healthy를 False로."""
         points = []
+        self.healthy = self.iface is not None
         if self.iface is None:
             return points
         for s in self.sensors:
@@ -47,10 +49,12 @@ class Lidars:
                 azimuth = self.iface.get_azimuth_data(s["path"])
             except Exception as error:
                 self._warn(s["path"], "라이다 %s 읽기 실패: %s" % (s["path"], error))
+                self.healthy = False
                 continue
             ranges = _columns(depth)
             if not ranges:
                 self._warn(s["path"] + ":empty", "라이다 %s 점 없음(아직 물리 스텝 전?)" % s["path"])
+                self.healthy = False
                 continue
             angles = _angles(azimuth, len(ranges), s["fov"])
             cs, sn = math.cos(s["yaw"]), math.sin(s["yaw"])
