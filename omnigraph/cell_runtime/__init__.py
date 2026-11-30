@@ -6,6 +6,13 @@ Runtime은 그래프 경로마다 하나, builtins에 둔다(모듈을 다시 �
 """
 import builtins
 import json
+import os
+import sys
+
+# 공용 패키지(cn7_common)는 저장소 루트에 있다. 그래프 진입점(node.py)은 omnigraph/만 sys.path에 넣는다.
+_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
 
 BUILD = None                                                  # node.py가 빌드 VERSION을 기록
 REGISTRY = builtins.__dict__.setdefault("_cn7_runtime", {})   # graph → (version, Runtime)

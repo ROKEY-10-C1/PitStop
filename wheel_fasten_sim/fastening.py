@@ -11,8 +11,8 @@ import numpy as np
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
 from scipy.spatial.transform import Rotation
 
-from fitment import NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
-from robot import Arm
+from cn7_common.cell.fitment import NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
+from cn7_common.cell.robot import Arm
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 TRAVEL_HALF_WIDTH = 1.06
@@ -815,7 +815,7 @@ def set_initial_pose(prim, xyz, rotation):
 class FastenCell:
     def __init__(self, stage, through):
         import omni.physx
-        from physical_data import AMR_LIFT_MASS, AMR_MASS, BODY_MASS, WHEEL_MASS
+        from cn7_common.cell.physical_data import AMR_LIFT_MASS, AMR_MASS, BODY_MASS, WHEEL_MASS
         self.physics = omni.physx.get_physx_interface()
         self.stage = stage
         self.through = through
@@ -881,7 +881,7 @@ class FastenCell:
 
     def snapshot_payload(self):
         # USD 렌더 동기화 주기 대신 동일 PhysX 스텝의 강체 좌표를 비교한다.
-        from conveyor import quaternion
+        from cn7_common.cell.conveyor import quaternion
         matrices = {}
         for path in {path for pair in self.payload for path in pair}:
             state = self.physics.get_rigidbody_transformation(path)
@@ -924,7 +924,7 @@ class FastenCell:
         return self.controllers[0].task.get_world_pose(self.deck, UsdGeom.XformCache())
 
     def drive_deck(self, dt):
-        from physical_data import AMR_ACCELERATION, AMR_SPEED_X, AMR_TRACTION_COEFFICIENT
+        from cn7_common.cell.physical_data import AMR_ACCELERATION, AMR_SPEED_X, AMR_TRACTION_COEFFICIENT
         pose = self.deck_pose()
         if abs(pose.xyz[2]) > .025 or pose.rotation[2, 2] < np.cos(np.deg2rad(3.)):
             raise RuntimeError("AMR is outside the grounded chassis envelope")

@@ -19,7 +19,7 @@ from .session_xform import SessionXforms
 
 AMR = "/World/RosAmr"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
-CORNERS = ("FL", "FR", "RL", "RR")
+from cn7_common.contract import WHEELS as CORNERS
 LIFT_OFFSET = .16
 LOG_PERIOD = 2.
 DIAG_PERIOD = 2.                           # 설비 진단 로그 주기(물리 시간 s)

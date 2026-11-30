@@ -19,7 +19,8 @@ def record(app):
 
     import main as runner
 
-    sys.path.insert(0, str(runner.HERE.parent / "wheel_cell"))
+    if str(runner.HERE.parent) not in sys.path:
+        sys.path.insert(0, str(runner.HERE.parent))   # fastening.py가 cn7_common을 import한다
     import fastening
 
     class LegacyController(fastening.FastenController):

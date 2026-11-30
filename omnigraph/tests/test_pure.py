@@ -81,3 +81,16 @@ def test_start_at_dock():
     plan = make_plan({**ROUTE, "start_at": "B"})
     assert plan[0]["name"] == "B 정차" and plan[0]["report"] == "docked"
     assert [s["report"] for s in plan if "report" in s] == ["docked", "undocked", "placed", "charging"]
+
+
+def test_contract_names():
+    """그래프 칸·시퀀서·로봇 칸이 같은 계약(cn7_common/contract.py)을 쓴다."""
+    from cn7_common import contract as C
+    from cell_runtime import robots                  # mount.py·rail.py는 carb(Isaac)를 import해 여기서 못 읽는다
+    slots = C.robot_slots()
+    assert sorted(slots) == ["fasten_left", "fasten_right", "mount_left", "mount_right", "rail_left", "rail_right"]
+    assert slots["mount_left"] == ("mount_robot/left/cmd", "mount_robot/left/state")
+    assert slots["rail_right"] == ("rail/right/cmd", "rail/right/state")
+    assert set(C.MOUNT_AT_HUB) <= set(C.MOUNT_STEPS) and C.RAIL_POSITIONS == ("P+", "P0", "P-")
+    assert robots.parse_cmd("RL:judge") == ("RL", "judge") and robots.parse_cmd("XX:judge") is None
+    assert {w for ws in C.SIDE_WHEELS.values() for w in ws} == set(C.WHEELS)

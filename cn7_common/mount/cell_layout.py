@@ -19,14 +19,13 @@ has the end stop (/World/Factory/LeftAccumEnd), otherwise the original pick zone
 """
 import sys
 from math import radians, sin, cos, sqrt
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]/"wheel_mount_sim"   # 데이터(티칭·설정·자산·출력)는 원래 폴더에 남긴다
-CELL = HERE.parent/"wheel_cell"
+from ..paths import CELL_DATA, REPO, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (cn7_common/paths.py)
+CELL = CELL_DATA
 
 from ..cell.process import BELT_Z, CN7_R16, LINE_Y, MOUNT_BASE_X  # noqa: E402
 
-SCENE_DIR = HERE.parent/"scene"
+SCENE_DIR = REPO/"scene"
 
 TIRE_R = CN7_R16.radius                    # 0.316 m (205/55 R16)
 PICK_DX = -.50                             # pick point to -x of the mount robot base (cell_reach.py)

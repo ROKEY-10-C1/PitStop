@@ -19,7 +19,6 @@ P- = 후륜 체결. P0의 로봇–허브 배치는 고정 셀 B 정차와 같�
 AMR 교대: B 도킹 때 activate()로 보이는 AMR·차를 숨기고 물리 차를 보이고, 언도크 때 deactivate()로 되돌린다.
 """
 import os
-import sys
 
 import carb
 import numpy as np
@@ -27,15 +26,13 @@ import numpy as np
 _HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(_HERE))
 BIND_AFTER_STEPS = 3                  # 설비를 만든 뒤 텐서 뷰를 만들기까지 기다리는 물리 스텝
-WHEELS = ("FL", "FR", "RL", "RR")
+from cn7_common.contract import WHEELS
 STATION = "B"                         # 차가 도킹하는 유일한 정차점
 
 
 def _imports():
     os.environ.setdefault("MOUNT_FIXED", "1")              # 고정 셀(티칭 + 레이저), 검증된 구성
     os.environ.setdefault("CELL_CONFIG", os.path.join(REPO, "wheel_mount_sim", "config", "fixed.json"))
-    if REPO not in sys.path:
-        sys.path.insert(0, REPO)
     from cn7_common import fasten
     from cn7_common.mount import mount_control
     return mount_control, fasten

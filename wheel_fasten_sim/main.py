@@ -39,7 +39,8 @@ def main():
 
 def run(app, headless, through, fabric=False, *, compact_head=False):
     import omni.usd
-    sys.path.insert(0, str(HERE.parent / "wheel_cell"))
+    if str(HERE.parent) not in sys.path:
+        sys.path.insert(0, str(HERE.parent))          # fastening.py가 cn7_common을 import한다
 
     context = omni.usd.get_context()
     stage_name = "wheel_fasten_compact.usda" if compact_head else "wheel_fasten.usda"

@@ -1,6 +1,6 @@
 """로봇 칸(slot) — 명령 받기 → 매 물리 스텝 update(dt) → 완료/실패 보고. Isaac 없이 import 가능.
 
-토픽 계약 (wheel_mount_sim/ros2_config.py, std_msgs/String):
+토픽 계약 (cn7_common/contract.py, std_msgs/String):
     cmd    "<wheel>:<step>"                 예: "FL:pick"
     state  "<wheel>:<step>:done"
            "<wheel>:<step>:fail:<reason>"
@@ -10,7 +10,7 @@
 MountSide.tick()을 부르면 된다. 지금은 FakeRobot만 있다.
 """
 
-WHEELS = ("FL", "FR", "RL", "RR")
+from cn7_common.contract import WHEELS  # noqa: F401  (예전 robots.WHEELS)
 
 
 def parse_cmd(text):

@@ -17,11 +17,10 @@ Call `install(stage, stations)` after the stations exist; it returns the arm pat
 import os
 import sys
 from math import pi
-from pathlib import Path
 
 import numpy as np
 
-HERE = Path(__file__).resolve().parents[2]/"wheel_mount_sim"   # 데이터(티칭·설정·자산·출력)는 원래 폴더에 남긴다
+from ..paths import MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (cn7_common/paths.py)
 
 from . import params as P  # noqa: E402
 from . import scene as S  # noqa: E402

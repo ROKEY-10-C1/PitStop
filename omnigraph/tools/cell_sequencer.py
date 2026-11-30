@@ -14,6 +14,7 @@
 """
 import argparse
 import json
+import os
 import sys
 from collections import deque
 
@@ -23,11 +24,13 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 
-MOUNT_STEPS = ("prepare", "wait_tire", "pick", "transfer", "align", "insert", "release", "home", "judge")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # 저장소 루트
+from cn7_common.contract import MOUNT_STEPS, ROBOT_KINDS, SIDE_NAMES  # noqa: E402
+
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 FLAGS = ("work_complete", "robots_clear", "load_retained", "route_clear")
-ROBOTS = [f"{kind}_{side}" for kind in ("mount", "fasten") for side in ("left", "right")]
-RAILS = [f"rail_{side}" for side in ("left", "right")]
+ROBOTS = [f"{kind}_{side}" for kind in ROBOT_KINDS for side in SIDE_NAMES]
+RAILS = [f"rail_{side}" for side in SIDE_NAMES]
 
 
 def rail_stages(side):

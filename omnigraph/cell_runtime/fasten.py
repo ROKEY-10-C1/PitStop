@@ -8,6 +8,8 @@
 """
 import carb
 
+from cn7_common.contract import FASTEN_STEPS
+
 from .robots import RobotSlot
 
 SESSION_ROOTS = ("/World/Live", "/World/LeftFastenRobot", "/World/RightFastenRobot",
@@ -27,7 +29,7 @@ def reason_code(message):
 
 
 class FastenRobot(RobotSlot):
-    STEPS = ("tighten", "reload")
+    STEPS = FASTEN_STEPS
 
     def __init__(self, name, side):
         self.side = side                         # "L" | "R"

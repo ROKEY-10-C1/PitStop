@@ -18,7 +18,7 @@ from . import params as P
 from .geom import (annulus_sector, bind, box, circle, cylinder, drive, extrude, joint, limit, lock, look, material,
                   per_deg, prism, rigid, xform)
 
-HERE = Path(__file__).resolve().parents[2]/"wheel_mount_sim"   # 데이터(티칭·설정·자산·출력)는 원래 폴더에 남긴다
+from ..paths import MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (cn7_common/paths.py)
 ROBOT_USD = HERE/"assets/rs080n/rs080n_onrobot_rg2.usd"
 WHEEL_USD = HERE.parent/"assets/vehicle/CN7_Wheel_205-55R16.usd"    # shared repo asset (read only)
 

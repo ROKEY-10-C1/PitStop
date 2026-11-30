@@ -44,6 +44,9 @@ if not HERE or not os.path.isdir(os.path.join(HERE, "cell_runtime")):
     HERE = os.environ.get("CN7_OMNIGRAPH_DIR") or "/tmp/cn7_build/omnigraph"
 
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from cn7_common.contract import WHEELS, robot_slots  # noqa: E402  (순수 모듈)
 SCENE_DIR = os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "scene")
 BASE = "wheel_cell.usda"
 OVERLAY = "cell_overlay.usda"
@@ -63,11 +66,9 @@ VERSION = str(time.time())                      # 그래프 재생성 시 cell_r
 PHYSICS_TICK = "isaacsim.core.nodes.OnPhysicsStep"
 PLAYBACK_TICK = "omni.graph.action.OnPlaybackTick"
 SIM_TIME = "isaacsim.core.nodes.IsaacReadSimulationTime"
-# 로봇 칸: 이름 → (cmd 토픽, state 토픽). 계약은 wheel_mount_sim/ros2_config.py, 체결은 같은 형식(제안).
-ROBOTS = {f"{kind}_{side}": (f"{kind}_robot/{side}/cmd", f"{kind}_robot/{side}/state")
-          for kind in ("mount", "fasten") for side in ("left", "right")}
+# 로봇 칸: 이름 → (cmd 토픽, state 토픽). 이름·명령 형식은 cn7_common/contract.py.
 # 레일 셀: 차는 B에 한 번 도킹하고, 좌우 캐리지 하나에 장착·체결 로봇 2대가 실려 레일로 움직인다.
-ROBOTS.update({f"rail_{side}": (f"rail/{side}/cmd", f"rail/{side}/state") for side in ("left", "right")})
+ROBOTS = robot_slots()                          # 장착·체결 좌우 + 레일 좌우 (cn7_common/contract.py)
 RAIL_Y = 2.50                                   # process.ROBOT_BASE_Y (로봇 베이스 줄)
 RAIL_X = (-4.2, 6.4)                            # 레일 길이(보이기)
 CARRIAGE_P0_X = -0.33                           # 캐리지 원점 = P0의 장착 로봇 베이스(process.MOUNT_BASE_X)
@@ -88,7 +89,7 @@ CELL_PHYSICS = "/World/Live/Physics"            # physics.Cell이 쓰는 물리 
 AMR = "/World/RosAmr"
 AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
-CORNERS = ("FL", "FR", "RL", "RR")
+CORNERS = WHEELS
 
 # generic ROS2 노드의 QoS 문자열 (latched publisher/subscriber와 맞춤)
 LATCHED_QOS = '{"history":"keepLast","depth":10,"reliability":"reliable","durability":"transientLocal","deadline":0.0,"lifespan":0.0,"liveliness":"systemDefault","leaseDuration":0.0}'
@@ -96,7 +97,6 @@ LATCHED_QOS = '{"history":"keepLast","depth":10,"reliability":"reliable","durabi
 
 def load_route_config():
     """cn7_common.cell.process 값을 그래프 ScriptNode에 그대로 주입한다."""
-    sys.path.insert(0, REPO)
     from cn7_common.cell import process as cell_process
     from cn7_common.cell.physical_data import AMR_ACCELERATION, AMR_LIFT_SPEED, AMR_SPEED_X, AMR_SPEED_Y
 
@@ -492,6 +492,10 @@ def main():
     ctx.open_stage(wrapper.identifier)
     print("saved", wrapper.identifier, overlay.identifier, config)
     print("graph", GRAPH, "domain", DOMAIN_ID, "bay_y", bay_y, "fitted parts", fitted)
+    if "CN7_ROS_DOMAIN" not in os.environ:
+        # 2026-11-29: 같은 LAN의 다른 셀(102)·비전 시험(101)과 /clock·로봇 명령이 섞여 시퀀서가 멈추고 설비가 오류로 섰다
+        carb.log_warn("[CellGraph] ROS domain %d(기본값): 같은 LAN(10.10.0.x)에 다른 셀이 같은 domain으로 떠 있으면 "
+                      "/clock·로봇 명령이 섞인다. 혼자 시험하면 CN7_ROS_DOMAIN으로 빈 domain을 쓴다(시퀀서도 같은 값)" % DOMAIN_ID)
     print("tick", PHYSICS_TICK if physics else PLAYBACK_TICK, "physics scene", scene)
     print("robots", ", ".join(ROBOTS), "version", VERSION, "auto release", AUTO_RELEASE_S)
 

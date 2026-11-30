@@ -7,7 +7,7 @@ import carb
 
 from .robots import RobotSlot
 
-POSITIONS = ("P+", "P0", "P-")
+from cn7_common.contract import RAIL_POSITIONS as POSITIONS
 
 
 class RailSlot(RobotSlot):

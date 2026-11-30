@@ -14,7 +14,7 @@ import json
 import os
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]/"wheel_cell"   # 데이터(티칭·설정·자산·출력)는 원래 폴더에 남긴다
+from ..paths import CELL_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (cn7_common/paths.py)
 
 DEFAULTS = {
     "physics": {

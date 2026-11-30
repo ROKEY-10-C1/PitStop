@@ -1,6 +1,6 @@
 """장착 로봇 칸 — mount_control.MountSide 단계를 ROS2 명령 하나씩 실행한다.
 
-토픽 계약은 wheel_mount_sim/ros2_config.py: "<wheel>:<step>" → "<wheel>:<step>:done|fail:<reason>|busy".
+토픽 계약은 cn7_common/contract.py: "<wheel>:<step>" → "<wheel>:<step>:done|fail:<reason>|busy".
 단계 매핑은 standalone ROS2 실행(wheel_mount_sim/cell_mount_ros2.py step_program)과 같다:
     prepare, wait_tire, pick(측정+집기), transfer, align, insert, release(놓고 후퇴), home, judge
 허브 쪽 단계(transfer, align, insert, release)는 로봇이 그 바퀴 작업 위치에 있을 때만 받는다(plant.hub_ready):
@@ -10,8 +10,7 @@ import carb
 
 from .robots import RobotSlot
 
-STEPS = ("prepare", "wait_tire", "pick", "transfer", "align", "insert", "release", "home", "judge")
-AT_HUB = ("transfer", "align", "insert", "release")
+from cn7_common.contract import MOUNT_AT_HUB as AT_HUB, MOUNT_STEPS as STEPS, mount_step_allowed
 
 
 class MountRobot(RobotSlot):
@@ -28,6 +27,7 @@ class MountRobot(RobotSlot):
     def reset(self):
         super().reset()
         self.outcome = None
+        self.last_wheel = None                   # 마지막으로 done이 된 단계의 바퀴 (순서 검사)
 
     @property
     def unit(self):
@@ -45,6 +45,10 @@ class MountRobot(RobotSlot):
             return self.finish("fail:fault")
         if unit.busy():
             return self.finish("busy")
+        if not mount_step_allowed(plant.mount_last[self.side], self.last_wheel, wheel, step):
+            carb.log_warn("[CellGraph] %s %s:%s 거절: 순서 (마지막 done %s:%s)"
+                          % (self.name, wheel, step, self.last_wheel, plant.mount_last[self.side]))
+            return self.finish("fail:order")
         if step in AT_HUB and not plant.hub_ready("mount", wheel, step):
             return self.finish("fail:not_docked")
         station = plant.stations[wheel]
@@ -104,4 +108,5 @@ class MountRobot(RobotSlot):
         outcome, self.outcome = self.outcome, None
         if outcome == "done":
             self.plant.mount_last[self.side] = step
+            self.last_wheel = wheel
         return self.finish(outcome)
