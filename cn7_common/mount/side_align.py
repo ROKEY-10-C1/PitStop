@@ -51,7 +51,8 @@ class AlignSteps:
                 yield from self.laser_align()
                 RG_t, oG_t = self.RG_t, self.oG_t
         else:
-            passes = 2
+            # 실제 레이저가 있으면(반복 벤치 C) 정답 자세 비전 정렬 대신 레이저 정렬만 한다
+            passes = 0 if getattr(self.env, "laser", None) else 2
         noise = PERCEPTION == "vision"
         for it in range(passes):
             Rh, oh = self.pose(st.hub_path)
@@ -86,6 +87,10 @@ class AlignSteps:
                 self.RG_t, self.oG_t = RG_t, oG_t
                 yield from self.laser_align()
                 RG_t, oG_t = self.RG_t, self.oG_t
+        if getattr(self.env, "laser", None) and PERCEPTION != "teach":
+            self.RG_t, self.oG_t = RG_t, oG_t
+            yield from self.laser_align(gap=gap_pre)
+            RG_t, oG_t = self.RG_t, self.oG_t
         self.RG_t, self.oG_t = RG_t, oG_t
         Rh, oh = self.pose(st.hub_path)
         Rw, ow = self.pose(st.wheel)
@@ -99,6 +104,20 @@ class AlignSteps:
         RG, oG = self.grip_frame()
         Rw, ow = self.pose(self.station.wheel)
         R_GW, p_GW = RG.T@Rw, RG.T@(ow-oG)
+        real = getattr(self.env, "laser", {}).get(self.label)
+        if real is not None:
+            # 실제 레이저 프로파일러(반복 벤치 C 단계, MOUNT_LASER_REAL=1): 빔 레이캐스트로 잰 값. 정답과의 차이는 기록만 한다
+            real.follow(RG, oG, beam_on=True)
+            Rm, pm, diag = real.measure(RG, oG, getattr(self, "spin_in_G", 0.))
+            if Rm is None:
+                self.event("laser_failed", **diag)
+                raise StopSide("laser profiler failed: " + diag.get("reason", ""), "laser")
+            tilt = degrees(np.arccos(np.clip(Rm[:, 2]@R_GW[:, 2], -1, 1)))
+            x = R_GW.T@Rm[:, 0]
+            spin = (degrees(atan2(x[1], x[0]))+36.) % 72.-36.
+            self.event("laser_real", err_mm=[round(float(v)*1000, 4) for v in pm-p_GW], tilt_err_deg=round(float(tilt), 4),
+                       spin_err_deg=round(float(spin), 4), **diag)
+            return Rm, pm
         p_GW = p_GW+self.rng.normal(0, LASER_SIGMA_MM/1000, 3)*np.array([1., 1., .2])
         R_GW = R_GW@S.rot(np.r_[self.rng.normal(0, 1, 2), 0.], self.rng.normal(0, LASER_SIGMA_DEG))
         return R_GW, p_GW

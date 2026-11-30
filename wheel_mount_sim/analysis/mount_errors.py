@@ -25,7 +25,10 @@ METRICS = [
     ("close_s", "s", "집게 닫힘 시간", "1 집기"),
     ("bottom_mm", "mm", "바닥 손가락 위치(받침 높이)", "1 집기"),
     ("rise_mm", "mm", "들어 올린 높이", "1 집기"),
+    ("vis_center_err_mm", "mm", "손목 카메라 휠 중심 오차(수평)", "1 집기"),
+    ("vis_spin_err_deg", "deg", "손목 카메라 회전각 오차", "1 집기"),
     ("transfer_slip_mm", "mm", "이송 중 그리퍼 안 미끄러짐", "2 이송"),
+    ("laser_err_mm", "mm", "레이저 그리퍼 안 휠 위치 오차", "3 정렬"),
     ("at_hub_phase_deg", "deg", "허브 앞 도착 때 구멍 각도 오차", "2 이송"),
     ("wheel_in_G_lat_mm", "mm", "그리퍼 안 휠 중심 옆 어긋남", "3 정렬"),
     ("grip_err_mm", "mm", "그리퍼 실제 − 명령 위치", "3 정렬"),
@@ -83,6 +86,11 @@ def parse(path, label=""):
                 c["wheel_in_G_lat_mm"] = _norm(e["wheel_in_G_mm"][:2])
                 c["grip_err_mm"] = _norm(e["grip_err_mm"])
                 c["link6_err_mm"] = _norm(e["link6_err_mm"])
+        elif name == "vision_pick":
+            c["vis_center_err_mm"] = _norm(e["err_mm"][:2])
+            c["vis_spin_err_deg"] = abs(e["spin_err_deg"])
+        elif name == "laser_real":
+            c["laser_err_mm"] = _norm(e["err_mm"])
         elif name == "hole_check":
             c["hole_to_stud_max_mm"] = max(e["hole_to_stud_mm"])
         elif name == "force_insert_end":
@@ -98,6 +106,8 @@ def parse(path, label=""):
             c["final_tilt_deg"], c["final_phase_deg"] = e["tilt_deg"], abs(e["phase_err_deg"])
         elif name == "cycle_end":
             c["cycle_s"] = e.get("cycle_s")
+        elif name == "failed":                       # 실패도 사이클로 센다(성공률 분모)
+            c["result"] = "failed: " + str(e.get("message") or e.get("reason"))
     return [c for c in cycles if "result" in c or "cycle_s" in c]
 
 
@@ -133,11 +143,12 @@ def summary(groups, out):
             cells.append("–" if not len(v) else
                          f"{len(v)} / {np.median(v):.3g} / {np.percentile(v, 95):.3g} / {v.max():.3g}")
         lines.append(f"| {stage} | {desc} (`{key}`) | {unit} | " + " | ".join(cells) + " |")
-    rate = []
+    rate, fails = [], []
     for g, rows in groups.items():
         ok = sum(1 for r in rows if r.get("result") == "mounted")
         rate.append(f"{g}: {ok}/{len(rows)} 장착 성공")
-    open(out, "w").write("\n".join(["# 장착 오차 요약", "", ", ".join(rate), ""] + lines) + "\n")
+        fails += [f"- {g} {r['run']}: {r['result']}" for r in rows if r.get("result") != "mounted"]
+    open(out, "w").write("\n".join(["# 장착 오차 요약", "", ", ".join(rate), ""] + fails + [""] + lines) + "\n")
 
 
 def plot(groups, out_dir):
@@ -201,6 +212,32 @@ def plot(groups, out_dir):
     fig.tight_layout()
     fig.savefig(os.path.join(out_dir, "error_chain.png"), dpi=110)
     plt.close(fig)
+    # 3) 타이어 회전각(구멍 위치, 72° 주기)에 따른 지표: 랜덤 구멍 위치일 때만 의미가 있다
+    rows_all = [r for g in names for r in groups[g] if r.get("spin_deg") is not None]
+    if len({round(float(r["spin_deg"]) % 72, 1) for r in rows_all}) > 3:
+        pick = [("transfer_slip_mm", "이송 미끄러짐 mm"), ("at_hub_phase_deg", "도착 구멍 각도 오차 °"),
+                ("align_radial_mm", "정렬 뒤 반경 mm"), ("insert_lateral_mm", "삽입 옆 보정 mm"),
+                ("final_phase_deg", "놓은 뒤 구멍 각도 오차 °"), ("cycle_s", "사이클 s")]
+        fig, axes = plt.subplots(2, 3, figsize=(13, 6.5))
+        for ax, (key, label) in zip(axes.ravel(), pick):
+            for i, g in enumerate(names):
+                pts = [(float(r["spin_deg"]) % 72, r[key]) for r in groups[g]
+                       if r.get("spin_deg") is not None and r.get(key) is not None]
+                if pts:
+                    x, y = zip(*pts)
+                    ax.scatter(x, y, s=14, color=colors[i % len(colors)], label=g)
+            bad = [(float(r["spin_deg"]) % 72) for g in names for r in groups[g]
+                   if r.get("spin_deg") is not None and r.get("result") not in (None, "mounted")]
+            for x in bad:
+                ax.axvline(x, color="red", alpha=.4, lw=1)
+            ax.set_xlabel("타이어 회전각 mod 72° (구멍 위치)", fontsize=8)
+            ax.set_title(label, fontsize=9)
+            ax.grid(alpha=.3)
+        axes.ravel()[0].legend(fontsize=8)
+        fig.suptitle("구멍 위치에 따른 오차 (빨간 선: 장착 실패)", fontsize=10)
+        fig.tight_layout()
+        fig.savefig(os.path.join(out_dir, "vs_spin.png"), dpi=110)
+        plt.close(fig)
 
 
 def main():

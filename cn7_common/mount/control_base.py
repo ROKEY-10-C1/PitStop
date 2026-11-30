@@ -19,8 +19,10 @@ VMAX = np.array([3.1416, 3.1416, 2.7925, 3.2289, 2.8798, 4.8869])   # URDF joint
 LO = np.array([-3.14, -1.83, -2.70, -6.28, -2.53, -6.28])
 HI = np.array([3.14, 2.44, 2.35, 6.28, 2.53, 6.28])
 F_STOP = 400.                          # N: stop pushing (robot force monitoring, as run.py)
-CENTER_NOISE = .00005                  # vision centre noise 1 sigma (as run.py)
-NOISE_DEG = .03                        # vision angle noise 1 sigma (as run.py)
+# vision 측정 잡음 1σ (as run.py). 반복 벤치(wheel_mount_sim/bench)가 허용 경계를 찾으려고 키운다. 기본값은 그대로
+CENTER_NOISE = (float(os.environ["MOUNT_CENTER_NOISE_MM"])/1000 if "MOUNT_CENTER_NOISE_MM" in os.environ
+                else .00005)           # 기본값은 예전 상수와 비트 단위로 같게
+NOISE_DEG = float(os.environ.get("MOUNT_NOISE_DEG", ".03"))
 R_TUCK = 1.00                          # m, wheel centre from the J1 axis while swinging (cell_mount_run.py)
 SEAT_CONTACT = .5                      # on the seat: axial force above this share of the set point ...
 SEAT_NEAR = .001                        # ... and within 1 mm of the travel known from vision
