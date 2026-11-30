@@ -33,6 +33,15 @@ class RailTests(unittest.TestCase):
         self.station();self.send('mount_left.cmd','FL:pick');self.station('CN7_002')
         self.send('mount_left.state','FL:pick:done')
         self.assertTrue(self.o.ambiguous);self.assertFalse(next(iter(self.o.records.values()))['results'])
+    def test_amr_feedback_shows_which_amr_is_in_which_step(self):
+        self.send('amr_fb',dict(t=1.0,amrs=[dict(amr='amr_1',order='CN7_001',step='B 작업 대기',index=10,total=22,
+                                               x=0.,y=0.,in_cell=True,speed=0.,lift=.3,safety='clear',done=False),
+                                          dict(amr='amr_2',step='게이트',index=4,total=9,x=-6.2,y=1.,speed=.5,lift=.2)]))
+        rows=self.o.amr_rows(self.t+1)
+        self.assertEqual([(r['amr'],r['step'],r['progress'],r['where']) for r in rows],
+                         [('amr_1','B 작업 대기','11/22','B 작업 구역'),('amr_2','게이트','5/9','x -6.20 · y +1.00')])
+        self.assertFalse(rows[0]['stale']);self.assertTrue(self.o.amr_rows(self.t+5)[0]['stale'])
+        self.clock(100);self.clock(0);self.assertEqual(self.o.amr_rows(self.t),[])
     def test_clock_reset_clears_history(self):
         self.clock(100);self.station();self.send('mount_left.cmd','FL:pick');self.clock(0)
         self.assertFalse(self.o.records);self.assertIsNone(self.o.active)

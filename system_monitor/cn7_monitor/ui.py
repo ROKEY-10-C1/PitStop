@@ -23,6 +23,7 @@ from .process_view import ProcessTimeline, STEPS, WORK_STATES, resolve_step
 from .fleet import Fleet
 from .fleet_widgets import FleetTimeline, FactoryMap
 from .rail_observer import RailObserver, LABELS
+from .db_view import DbPage
 
 COLORS = {"UNBOUND":"#64748b","UNKNOWN":"#94a3b8","STALE":"#f59e0b","ERROR":"#fb7185",
           "TRUE":"#34d399","FALSE":"#fbbf24","VALUE":"#60a5fa"}
@@ -219,7 +220,7 @@ class BindingDialog(QDialog):
         except Exception as exc:QMessageBox.warning(self,"설정 확인",str(exc))
 
 class MainWindow(QMainWindow):
-    def __init__(self,config_path,*,auto_connect=True):
+    def __init__(self,config_path,*,auto_connect=True,db_url=None):
         os.environ.setdefault('ROS_DOMAIN_ID',os.getenv('CN7_ROS_DOMAIN','177'))
         super().__init__();self.config_path=Path(config_path);self.worker=None
         self.test_mode=False;self.test_receiver=None;self.test_received=0
@@ -248,7 +249,7 @@ class MainWindow(QMainWindow):
         self.note=label("수신 모니터 · 공정/장치 명령은 발행하지 않습니다. 미수신 값을 정상·완료로 추정하지 않습니다.","muted")
         layout.addWidget(self.note)
         self.tabs=QTabWidget();layout.addWidget(self.tabs,1)
-        self.build_overview();self.build_explorer();self.build_system();self.build_settings()
+        self.build_overview();self.build_explorer();self.build_system();self.db_page=DbPage(db_url);self.tabs.addTab(self.db_page,"DB 조회");self.build_settings()
         self.footer=label("","muted");layout.addWidget(self.footer)
         self.system_worker=SystemWorker();self.system_worker.metrics.connect(self.on_metrics);self.system_worker.start()
         self.timer=QTimer(self);self.timer.timeout.connect(self.refresh);self.timer.start(200)
@@ -282,6 +283,12 @@ class MainWindow(QMainWindow):
         for col,width in [(0,250),(1,260),(2,180),(3,180)]:self.fleet_table.setColumnWidth(col,width)
         self.fleet_table.verticalHeader().setDefaultSectionSize(24);self.fleet_table.horizontalHeader().setFixedHeight(28);self.fleet_table.setMinimumHeight(174);self.fleet_table.cellClicked.connect(self.pick_table_vehicle)
         outer.addWidget(self.fleet_table,2)
+        # /amr/feedback: 몇 번 AMR이 경로의 어느 과정에 있는지(그래프 런타임이 10 Hz로 발행)
+        self.amr_table=table(["AMR","차량","지금 과정","단계","위치","속도 m/s","리프트 m","안전","마지막"])
+        for col,width in [(0,90),(1,110),(2,200),(3,70),(4,190),(5,80),(6,80),(7,80)]:self.amr_table.setColumnWidth(col,width)
+        self.amr_table.verticalHeader().setDefaultSectionSize(24);self.amr_table.horizontalHeader().setFixedHeight(28)
+        self.amr_table.setMinimumHeight(90);self.amr_table.setToolTip("/amr/feedback 수신 · 3초 넘게 안 오면 마지막 관측으로 표시")
+        outer.addWidget(self.amr_table,1)
         self.fleet_note=label("지도는 수신 단계의 해당 구역을 표시합니다. 차량의 실제 연속 위치를 추정하지 않습니다.","muted")
         self.fleet_note.hide()
         self.overview_page=page;self.tabs.addTab(page,"공정 개요")
@@ -327,6 +334,16 @@ class MainWindow(QMainWindow):
         self.pick_vehicle()
         self.timeline.set_vehicles(rows);self.factory_map.set_vehicles(rows)
         self.timeline_scroll.setFixedHeight(min(240,self.timeline.minimumHeight()+2))
+        amrs=self.rail_observer.amr_rows(now) if not self.test_mode else []
+        self.amr_table.setRowCount(max(len(amrs),1))
+        if not amrs:
+            set_row(self.amr_table,0,['—','—','/amr/feedback 미수신','','','','','',''])
+        safety_color={'clear':'#4ade80','slow':'#facc15','stop':'#fb7185'}
+        for i,a in enumerate(amrs):
+            step=a['step']+(' (끝)' if a['done'] else '')
+            set_row(self.amr_table,i,[a['amr'],a['order'],step,a['progress'],a['where'],f"{a['speed']:.2f}",f"{a['lift']:.3f}",
+                                      a['safety'],f"{a['age']:.1f}초 전"+(' · 마지막 관측' if a['stale'] else '')],
+                    {2:'#94a3b8' if a['stale'] else '#e2e8f0',7:safety_color.get(a['safety'],'#94a3b8')})
         self.fleet_table.setRowCount(len(rows))
         names={'WAIT':'대기·B 도킹','CELL':'B 작업 구역','DONE':'출고 구역','CHARGE':'충전 구역'}
         for i,r in enumerate(rows):
@@ -636,6 +653,7 @@ class MainWindow(QMainWindow):
             if not self.worker.wait(5000):
                 QMessageBox.warning(self,"종료 대기","ROS2 스레드 종료를 기다리는 중입니다. 잠시 후 다시 닫아주세요.")
                 self.timer.start();event.ignore();return
+        self.db_page.shutdown()
         self.system_worker.requestInterruption()
         self.system_worker.wait(3500)
         event.accept()

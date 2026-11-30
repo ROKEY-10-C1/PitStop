@@ -9,6 +9,7 @@ def main():
     parser.add_argument('--config', type=Path, default=config_root/'cn7_system_monitor'/'bindings.json')
     parser.add_argument('--no-connect', action='store_true')
     parser.add_argument('--check-config', action='store_true')
+    parser.add_argument('--db-url', default=os.getenv('CELL_DB_URL'), help='DB 조회 탭의 PostgreSQL 주소(기본 CELL_DB_URL)')
     parser.add_argument('--domain-id', type=int, default=int(os.getenv('CN7_ROS_DOMAIN', os.getenv('ROS_DOMAIN_ID','177'))))
     args = parser.parse_args()
     if not 0 <= args.domain_id <= 232:parser.error('domain-id는 0~232 범위여야 합니다.')
@@ -26,7 +27,7 @@ def main():
         parser.exit(1, f'필수 패키지 없음: {exc}. requirements.txt를 설치하세요.\n')
     app = QApplication([])
     configure_fonts(app)
-    window = MainWindow(args.config, auto_connect=not args.no_connect)
+    window = MainWindow(args.config, auto_connect=not args.no_connect, db_url=args.db_url)
     window.show()
     raise SystemExit(app.exec())
 

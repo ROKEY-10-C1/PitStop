@@ -18,6 +18,7 @@ def wire_bindings():
     endpoints = [('station','/amr/work_station','std_msgs/msg/String',True),
                  ('amr','/amr/state','std_msgs/msg/String',True),
                  ('release','/wheel_cell/amr_release','std_msgs/msg/String',True),
+                 ('amr_fb','/amr/feedback','std_msgs/msg/String',False),
                  ('clock','/clock','rosgraph_msgs/msg/Clock',False)]
     for kind in ('mount','fasten','rail'):
         for side in SIDES:
@@ -35,6 +36,7 @@ class RailObserver:
         self.records={};self.active=None;self.retired=set();self.sim_time=None;self.clock_received=None
         self.reason='B 정차 식별 신호 대기 · 실제 셀은 한 차량·한 사이클';self.ambiguous=False
         self.ignored=0;self.epoch=0;self.global_amr='미수신'
+        self.amrs={}                                 # /amr/feedback: AMR 이름 → 마지막 진행(경로 단계·위치·속도)
 
     def handles(self, topic, typ):
         return any((b.topic,b.message_type)==(topic,typ) for b in self.bindings)
@@ -48,6 +50,7 @@ class RailObserver:
                 if name=='clock':self.clock(value,now)
                 elif name=='station':self.station(json.loads(value),now)
                 elif name=='amr':self.amr(str(value),now)
+                elif name=='amr_fb':self.amr_feedback(json.loads(value),now)
                 elif name=='release':self.release(json.loads(value),now)
                 else:self.device(name,str(value),now)
             except (ValueError,KeyError,TypeError,IndexError,OverflowError) as exc:
@@ -59,6 +62,7 @@ class RailObserver:
         if self.sim_time is not None and t < self.sim_time-1e-6:
             self.records.clear();self.active=None;self.retired.clear();self.ambiguous=False;self.epoch+=1
             self.global_amr='미수신';self.reason='시뮬레이션 시간 초기화 · 이전 결과 삭제, B 신호 대기'
+            self.amrs.clear()
         self.sim_time=t;self.clock_received=now
 
     @staticmethod
@@ -157,6 +161,22 @@ class RailObserver:
         if kind=='rail':return {'P+':'RAIL_PLUS','P0':'RAIL_ZERO','P-':'RAIL_MINUS'}[wheel]
         if kind=='fasten':return 'RELOAD' if step=='reload' else ('PARALLEL' if wheel.startswith('F') else 'REAR_FASTEN')
         return 'PARALLEL' if wheel.startswith('R') else ('FRONT_PICK' if step in MOUNT[:3] else 'FRONT_MOUNT')
+
+    def amr_feedback(self, data, now):
+        for a in data['amrs']:
+            self.amrs[str(a['amr'])]={**a,'seen':now}
+
+    def amr_rows(self, now):
+        """AMR마다 한 줄: 이름, 차(order), 과정(경로 단계 n/N), 위치, 속도, 리프트, 안전, 몇 초 전."""
+        rows=[]
+        for name in sorted(self.amrs):
+            a=self.amrs[name]
+            rows.append({'amr':name,'order':a.get('order') or '—','step':a.get('step','?'),
+                         'progress':f"{min(a.get('index',0)+1,a.get('total',0))}/{a.get('total',0)}",
+                         'where':'B 작업 구역' if a.get('in_cell') else f"x {a.get('x',0):+.2f} · y {a.get('y',0):+.2f}",
+                         'speed':a.get('speed',0.),'lift':a.get('lift',0.),'safety':a.get('safety') or '—',
+                         'done':bool(a.get('done')),'age':now-a['seen'],'stale':now-a['seen']>3})
+        return rows
 
     def snapshot(self, now):
         rows=[]
