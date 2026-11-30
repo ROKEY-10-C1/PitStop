@@ -14,6 +14,7 @@ from cell_runtime.robots import FakeRobot, parse_cmd  # noqa: E402
 ROUTE = {
     "gate_x": -7.5, "bay_y": 9.69, "slot_x": [-3.12], "stops": {"A": -.45, "B": 2.008, "C": 3.937},
     "exit_x": 11.1, "return_x": 13.1, "yaw": {"in": -math.pi / 2, "out": math.pi / 2},
+    "charge": (-10.6, -9.49),
 }
 
 
@@ -22,8 +23,8 @@ def test_plan_order():
     assert len(plan) == 20
     assert [s["wait"] for s in plan if "wait" in s] == ["B"]
     reports = [s["report"] for s in plan if "report" in s]
-    assert reports == ["picked", "docked", "undocked", "placed"]
-    assert plan[-1]["target"] == (-7.5, 9.69, -math.pi / 2)
+    assert reports == ["picked", "docked", "undocked", "placed", "charging"]
+    assert plan[-1]["target"] == (-10.6, -9.49, math.pi)     # 끝: 충전 칸, -x를 보고
 
 
 def test_math():
@@ -79,4 +80,4 @@ def test_lane_following():
 def test_start_at_dock():
     plan = make_plan({**ROUTE, "start_at": "B"})
     assert plan[0]["name"] == "B 정차" and plan[0]["report"] == "docked"
-    assert [s["report"] for s in plan if "report" in s] == ["docked", "undocked", "placed"]
+    assert [s["report"] for s in plan if "report" in s] == ["docked", "undocked", "placed", "charging"]

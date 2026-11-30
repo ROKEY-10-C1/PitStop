@@ -70,7 +70,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 - `CN7_RAIL_SPEED`(기본 1.0 m/s): 캐리지 최고 속도. 2.72 m에 약 6 s.
 - `CN7_SEED`(기본 1): 설비 시드. `CN7_FAKE_ROBOTS=1`: 설비 없이 모두 가짜 로봇(`CN7_FAKE_ROBOT_S` 단계 시간). 빌드 때 정해진다.
 - `run.sh`가 `MOUNT_FIXED=1`, `CELL_CONFIG=wheel_mount_sim/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘).
-- 헤드리스는 AMR 경로 끝(성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다. `--until-placed`면 출고 칸에 내려놓을 때 끝낸다(빈 AMR 복귀 생략).
+- 헤드리스는 AMR 경로 끝(충전 칸 주차, 성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다. `--until-placed`면 출고 칸에 내려놓을 때 끝낸다(빈 AMR 충전 칸 이동 생략). 시퀀서는 `charging`을 받으면 성공으로 끝난다.
 - 시퀀서 `--loop`(GUI용): 끝나거나 실패해도 종료하지 않고, Stop → Play(`/clock`이 뒤로 감)마다 처음부터 다시 진행한다.
 - **한 번에 시뮬레이터 하나만** 띄운다. 같은 domain에 둘이 뜨면 시퀀서가 다른 쪽의 latched 상태를 받는다.
 - Isaac PC(10.10.0.1)에서 쓸 때는 저장소를 그대로 복제해 같은 명령을 쓴다. `amr_part/tools/isaac_run.py`로 실행 중인 Isaac에 빌더만 보내는 방식은 브리지 lib 문제로 체결 장면에서 죽는다.
@@ -105,7 +105,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 | `/ground_truth`, `/odom` | nav_msgs/Odometry | AMR 자세 (매 물리 스텝, B~C는 물리 AMR) |
 | `/tf` | tf2_msgs/TFMessage | odom → base_link |
 | `/amr/work_station` | std_msgs/String | A/B/C 정차 JSON (`amr`, `order`, `cycle`, `station`, `pose`) |
-| `/amr/state` | std_msgs/String | `picked`, `docked*`, `undocked`, `placed`, `fault` (바뀔 때 1번) |
+| `/amr/state` | std_msgs/String | `picked`, `docked*`, `undocked`, `placed`, `charging`(충전 칸 주차, 공정 끝), `fault` (바뀔 때 1번) |
 | `/amr/dock_pose` | geometry_msgs/PoseStamped | 도킹 확인 위치 |
 | `/mount_robot/<side>/state`, `/fasten_robot/<side>/state` | std_msgs/String | `<wheel>:<step>:done\|fail:<r>\|busy` |
 

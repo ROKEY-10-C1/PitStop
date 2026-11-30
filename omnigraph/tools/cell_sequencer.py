@@ -101,8 +101,8 @@ class Sequencer(Node):
 
     def on_amr(self, msg):
         self.say("amr/state %s" % msg.data)
-        if msg.data == "placed":
-            self.finish(0, "placed")
+        if msg.data == "charging":           # 공정 끝: 차를 출고 칸에 두고 AMR이 충전 칸에 주차
+            self.finish(0, "charging")
         elif msg.data == "fault":
             self.finish(1, "amr fault")
 

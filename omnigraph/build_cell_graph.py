@@ -108,6 +108,9 @@ def load_route_config():
         "stops": {"B": cell_process.CELL_DOCK_X},       # 레일 셀: B에 한 번 도킹
         "exit_x": cell_process.EXIT_X,
         "return_x": cell_process.RETURN_X,
+        # 공정 끝 주차: 서쪽 통로(-bay_y)에 가장 가까운 충전 칸
+        "charge": (cell_process.CHARGE_BAY_X,
+                   min(cell_process.CHARGE_BAY_YS, key=lambda y: abs(y + cell_process.AMR_BAY_Y))),
         "lift": {"entry": 0., "carry": cell_process.AMR_LIFT_CARRY + offset,
                  "work": offset, "stand": cell_process.BUFFER_CAR_Z + offset},
         "yaw": {"in": -math.pi / 2, "out": math.pi / 2},

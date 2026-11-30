@@ -22,6 +22,7 @@ def make_plan(r):
     out_aisle = (r["return_x"], -r["bay_y"], 0.)
     out_turn = (r["return_x"], -r["bay_y"], r["yaw"]["out"])
     out_slot = (r["slot_x"][0], -r["bay_y"], r["yaw"]["out"])
+    charge = r["charge"]                        # 충전 칸 (x, y): AMR은 -x를 보고 선다(wheel_cell/build.charging_bays)
 
     def step(name, target, lift, **extra):
         return {"name": name, "target": target, "lift": lift, **extra}
@@ -45,10 +46,12 @@ def make_plan(r):
         step("출고 칸 진입", out_slot, "carry"),
         step("차 내려놓기", out_slot, "stand", report="placed"),
         step("행거 내림", out_slot, "entry"),
-        step("빈 차 통로 복귀", out_turn, "entry"),
+        # 차를 두고 바로 서쪽 통로 끝으로(동쪽 출고 통로 머리로 되돌아가지 않는다, 2026-11-30)
         step("서쪽 통로", (r["gate_x"], -r["bay_y"], r["yaw"]["out"]), "entry"),
-        step("서쪽 통로 회전", (r["gate_x"], -r["bay_y"], r["yaw"]["in"]), "entry"),
-        step("시작 자리", aisle, "entry"),
+        # 끝: 서쪽 통로 끝에서 -x로 돌아 충전 칸 줄에 맞춘 뒤 곧게 들어가 충전기 앞에 선다(2026-11-30)
+        step("충전 칸 회전", (r["gate_x"], -r["bay_y"], math.pi), "entry"),
+        step("충전 칸 줄 맞춤", (r["gate_x"], charge[1], math.pi), "entry"),
+        step("충전 칸 주차", (charge[0], charge[1], math.pi), "entry", report="charging"),
     ]
     if r.get("start_at") == "B":
         # 차를 실은 AMR이 그 정차점에 서 있는 상태로 시작(시험용, 입고 칸~게이트 생략). Amr.reset이 자세·차를 맞춘다.
