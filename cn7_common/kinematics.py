@@ -89,23 +89,6 @@ class LulaArm:
                 self.rejected += 1
         return good
 
-    def _keep(self, q, Rt, pt):
-        R, p = self.fk(q)
-        ang = np.degrees(np.arccos(np.clip((np.trace(Rt @ R.T) - 1) / 2, -1, 1)))
-        return np.linalg.norm(p - pt) < KEEP_POS and ang < KEEP_DEG
-
-    def local(self, Rt, pt, warm, max_step=CLOSE):
-        """warm과 같은 가지의 해(제어 주기마다 따라가는 서보용). Lula가 끝점은 같은 다른 가지(손목 반 바퀴 등)를
-        주면 버리고, warm에서 refine로 직접 따라간다(2026-11-30 체결 RL ENGAGE: 손목 가지가 바뀌어 특이점에서 실패).
-        max|q-warm| < max_step인 해가 없으면 None."""
-        warm = np.asarray(warm, float)
-        qs = [q for q in self.candidates(Rt, pt, warm, n=0) if np.max(np.abs(q - warm)) < max_step]
-        if not qs:
-            q = np.clip(self.refine(warm, Rt, pt, iters=20), self.lo, self.hi)
-            if np.max(np.abs(q - warm)) < max_step and self._keep(q, Rt, pt):
-                qs = [q]
-        return min(qs, key=lambda q: float(np.max(np.abs(q - warm)))) if qs else None
-
     def nearest(self, Rt, pt, warm, key=None):
         """warm 근처 해(시드 warm·없음)가 있으면 그것, 아니면 전체 후보에서 key(기본 max|Δq|) 최소. 없으면 None."""
         warm = np.asarray(warm, float)
