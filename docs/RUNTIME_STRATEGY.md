@@ -104,6 +104,7 @@
   - Nav2와 시퀀서는 가능하면 Isaac과 다른 PC에서 돌린다.
 
 ### 데이터 수집 (DB) — 중앙 PostgreSQL
+- **2026-11-30 바뀜:** 수집은 관제 PC(10.10.0.4)의 collector 노드가 맡는다. 운영 셀 PC(10.10.0.2)가 도메인 102로 내는 레일 셀 토픽(로봇 cmd·state, AMR 상태, `/clock`)에서 실행·단계·바퀴 결과를 만든다. Isaac 안 저장 스레드는 만들지 않았다. 설계 [2026-11-30-cell-data-collector-design](superpowers/specs/2026-11-30-cell-data-collector-design.md), 코드 [collectors](../collectors/README.md). 아래 내용 중 표 열·저장 경로는 그 설계가 우선한다.
 - DB는 **관제 PC(⑨)의 PostgreSQL 하나**로 중앙 관리한다. 모든 Isaac PC가 같은 DB에 쓴다.
 - **물리 루프에서 DB에 직접 쓰지 않는다.** 물리 루프는 큐에 넣기만 하고, Isaac 안의 백그라운드 writer 스레드가 쓴다. 별도 collector 프로세스는 두지 않는다.
 - collector 노드(토픽을 구독해 저장하는 별도 프로세스)는 Isaac 밖 노드(비전, 시퀀서 판단)의 데이터도 같은 DB에 모아야 할 때 추가한다. 이때도 같은 중앙 DB에 쓴다.

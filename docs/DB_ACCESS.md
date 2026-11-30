@@ -46,6 +46,10 @@ Isaac Python에는 `./python.sh -m pip install "psycopg[binary]"`로 설치한�
 ### GUI (DBeaver, pgAdmin 등)
 새 연결 → PostgreSQL → 위 표의 호스트·포트·DB·계정·비밀번호 입력.
 
+## collector (실행 결과 수집)
+
+이 PC(10.10.0.4)에서 pm2로 상시 실행한다(`cell-collector`, 재부팅 뒤 자동 시작). 운영 셀(10.10.0.2)의 도메인은 `collectors/ecosystem.config.js` 한 곳(2026-11-30 기준 177). 실행·시험법은 [collectors](../collectors/README.md).
+
 ## 안 될 때
 
 | 증상 | 확인 |
