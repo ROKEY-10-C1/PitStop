@@ -140,6 +140,31 @@ class GripperCamera:
             return None
         return np.asarray(rgb)[..., :3], np.asarray(depth, np.float32), self.k, R, p
 
+    def figure(self, path, size=(1280, 960)):
+        """발표용: 확인용 카메라(MOUNT_CAM_INSPECT) 화면을 PNG로(물리 진행 없이 렌더)."""
+        if self.inspect is None:
+            return False
+        import cv2
+        import omni.replicator.core as rep
+        if getattr(self, "_fig", None) is None:
+            rp = rep.create.render_product(self.path + "_Inspect", size, force_new=True)
+            a = rep.AnnotatorRegistry.get_annotator("rgb")
+            a.attach([rp.path])
+            self._fig = (rp, a)
+        if self.sync is not None:
+            self.sync()
+        rgb = None
+        for _ in range(4):
+            rep.orchestrator.step(rt_subframes=4, delta_time=0.0, pause_timeline=False)
+            rgb = self._fig[1].get_data()
+            if getattr(rgb, "ndim", 0) == 3:
+                break
+        if getattr(rgb, "ndim", 0) != 3:
+            return False
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        cv2.imwrite(path, np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]))
+        return True
+
     def close(self):
         self.capture.close()
         self.product.destroy()
@@ -194,6 +219,18 @@ class WristView:
         self.provider = ui.ByteImageProvider()
         with self.win.frame:
             ui.ImageWithProvider(self.provider, fill_policy=ui.IwpFillPolicy.IWP_PRESERVE_ASPECT_FIT)
+
+    def capture(self, tag):
+        """발표용: 지금 화면을 그대로 PNG로(메인 옆모습, 확인용 창). 새 렌더 제품으로 찍으면 노출이 안 맞아 검게 나왔다."""
+        from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
+        out = []
+        for name, vp in (("side", get_active_viewport()), ("mount", getattr(getattr(self, "mount_view", None),
+                                                                            "viewport_api", None)),
+                         ("wrist_rgb", getattr(self.rgb, "viewport_api", None))):
+            if vp is not None:
+                capture_viewport_to_file(vp, f"{tag}_{name}.png")
+                out.append(name)
+        return out
 
     def update(self):
         self.n += 1

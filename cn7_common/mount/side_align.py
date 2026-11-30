@@ -151,6 +151,44 @@ class AlignSteps:
                        **self._pose_diag(RG_t, oG_t))
         self.RG_t, self.oG_t = RG_t, oG_t
 
+    def relative_align(self, RG_t, o, axis, passes=4, done_mm=.010):
+        """허브 앞(스터드 직전)에서 휠–허브 상대 측정(반복 벤치 C, 실제 레이저): 빔이 보어를 지나 허브 파일럿 끝을 보게 해 보어 중심과
+        파일럿 중심의 차이를 그리퍼 기준으로 재고 그만큼 옆으로 옮긴다. 로봇 자세 오차(관절 처짐 0.2 mm)와 상관없이 휠을 허브
+        축에 맞춘다(2026-11-30). 결과 위치는 self.rel_o."""
+        real = self.env.laser[self.label]
+        for it in range(passes):
+            RG, oG = self.grip_frame()
+            real.follow(RG, oG, beam_on=True)
+            e, diag = real.measure_relative(RG, oG)
+            fig_dir = os.environ.get("MOUNT_FIG_DIR")
+            if fig_dir:                                       # 발표용: 이 순간의 스캔과 확인용 카메라 화면
+                tag = f"{fig_dir}/{self.station.name}_rel{it}"
+                np.savez(tag + "_scan.npz", s=real.last[0][0], d0=real.last[0][1], d1=real.last[1][1],
+                         e=np.zeros(2) if e is None else e)
+                view = getattr(self.env, "wrist_view", None)
+                if view is not None and self.label == "Left":   # 화면 창은 왼쪽 손목 기준
+                    view.capture(tag)
+            rel, _ = self.seat()
+            gt = float(np.hypot(rel[0], rel[1]))*1000          # 평가용 정답(휠 중심의 허브 축 밖 거리), 제어에는 안 씀
+            Rh, oh = self.pose(self.station.hub_path)
+            _, ow = self.pose(self.station.wheel)
+            d = oh-ow
+            d = d-Rh[:, 2]*(d@Rh[:, 2])                        # 허브 축에 수직인 성분(허브 − 휠)
+            true_e = RG.T@d                                     # 그리퍼 기준(레이저 e와 같은 정의)
+            self.event(f"laser_rel_{it}", e_mm=None if e is None else [round(float(v)*1000, 4) for v in e],
+                       true_e_mm=[round(float(v)*1000, 4) for v in true_e[:2]], true_radial_mm=round(gt, 4), **diag)
+            if e is None:
+                raise StopSide("relative laser failed: " + diag.get("reason", ""), "laser")
+            if float(np.linalg.norm(e))*1000 < done_mm:
+                break
+            shift = RG@np.array([e[0], e[1], 0.])
+            shift = shift-axis*(shift@axis)
+            yield from self.move_line(RG_t, o, o+shift, .005)
+            yield from self.wait(.15)
+            o = o+shift
+            self.oG_t = self.oG_t+shift                       # 삽입 기준선도 같이 옮긴다
+        self.rel_o = o
+
     def _pose_diag(self, RG_t, oG_t):
         """Diagnostics only (no control effect): where the robot really is against where it was told to be.
         grip_err_mm: gripper frame actual - commanded target (World); link6_err_mm: link6 actual - (FK + bias);

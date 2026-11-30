@@ -6,6 +6,7 @@
 | 문서 | 내용 |
 |---|---|
 | [display.md](display.md) | GUI 표시: 허브 스터드 각도, 재장전 너트 위치, 출발 뒤 바퀴 사라짐, 입고 차체, 펜스 관통 |
+| [vision_bench.md](vision_bench.md) | 장착 반복 벤치·병렬, 평벨트 벤치, 손목 카메라(WHEEL_MODE) 오류·계통 오차, 실제 레이저와 로봇 자세 오차 |
 | [mount_errors.md](mount_errors.md) | 장착 오차 목록(단계별 원인·지표·현재 값), 셀이 결정적이라 반복 분포가 없다는 점, 분포 그림, 반복 벤치 계획 |
 | [mount.md](mount.md) | 장착 로봇: 착좌 판정 진동, 후륜 느린 접근, 판정 대기, 미리 세워 대기, 세 번째 손가락, 웹 푸셔, 속도 |
 | [fastening.md](fastening.md) | 체결 로봇: 스핀들 정지(RUN_DOWN timeout), -x 방향 체결, 체결 캐리지 분리, 일찍 시작, 재장전 미리 이동 |

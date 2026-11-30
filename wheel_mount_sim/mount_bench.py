@@ -97,6 +97,7 @@ def main():
         # GUI 화면 셋: 옆모습(메인) + 왼쪽 손목 카메라 RGB·깊이. 손목 카메라는 그리퍼를 따라간다(보기용, 측정은 grab)
         from gripper_camera import WristView
         wrist_view = WristView(env.wrist["Left"], side_camera=env.cams.get("left") and "/World/MountCams/Left")
+        env.wrist_view = wrist_view
         by_label = {u.label: u for u in units}
 
         def follow_wrists(n=[0]):

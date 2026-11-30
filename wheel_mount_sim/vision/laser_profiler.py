@@ -16,8 +16,12 @@ import os
 
 import numpy as np
 
-STANDOFF = .080                     # 센서 기준 거리(패드 앞면까지, m)
-RANGE = .025                        # 측정 범위 ±
+# 센서는 그리퍼 몸체 아래면(z_G 0.153)에 붙여 패드 앞면까지 92 mm. 측정 범위 ±35 mm(57–127 mm): 패드(92)와 허브 앞 32 mm에서
+# 보어 너머 파일럿 끝(92 + 14 + 20 = 126)이 한 스캔에 들어온다(상대 측정, 2026-11-30). 실제 기종은 이 범위로 고른다
+STANDOFF = .092                     # 센서 기준 거리(패드 앞면까지, m)
+RANGE = .035                        # 측정 범위 ±
+PAD_T = .014                        # 결합면 패드 두께
+PILOT_LEN = .012                    # 허브 파일럿 길이(허브 면에서)
 HALF_LEN = .080                     # 선 반길이
 PITCH = float(os.environ.get("MOUNT_PROFILE_PITCH_MM", ".05")) / 1000
 Z_SIGMA = float(os.environ.get("MOUNT_PROFILE_Z_SIGMA_MM", ".002")) / 1000
@@ -68,7 +72,8 @@ class LaserProfiler:
         for k, (ops, beam, u) in enumerate(self.ops):
             v = np.cross([0., 0., 1.], u)
             R = RG @ np.column_stack((u, v, [0., 0., 1.]))
-            for op, (size, centre) in zip(ops, (((.09, .035, .03), (0., 0., self.z0 + .015 + .01 * k)),
+            # 센서 머리는 몸체 아래면 밖으로(예전엔 몸체 안에 묻혀 안 보였다): 창 면이 z0, 두께 12 mm 아래로 튀어나옴
+            for op, (size, centre) in zip(ops, (((.09, .035, .012), (0., 0., self.z0 + .006 - .013 * k)),
                                                 ((2 * HALF_LEN, .0006, STANDOFF), (0., 0., self.z0 - STANDOFF / 2)))):
                 m = Gf.Matrix4d(1.).SetScale(Gf.Vec3d(*size))
                 r = Gf.Matrix4d(1.)
@@ -87,6 +92,7 @@ class LaserProfiler:
         for u in self.lines:
             hit = np.zeros(len(self.s), bool)
             pts = np.full((len(self.s), 3), np.nan)
+            dist_all = np.full(len(self.s), np.nan)
             for i, s in enumerate(self.s):
                 o_g = u * s + np.array([0., 0., self.z0])
                 o_w = np.asarray(oG) + RG @ o_g
@@ -96,14 +102,84 @@ class LaserProfiler:
                     if dist >= STANDOFF - RANGE:                       # 측정 범위 안만(그 밖은 응답 없음)
                         dist += self.rng.normal(0., Z_SIGMA)
                         hit[i] = True
+                        dist_all[i] = dist
                         pts[i] = o_g + np.array([0., 0., -dist])
-            out.append((u, hit, pts))
+            out.append((u, hit, pts, dist_all))
+        self.last = [(self.s.copy(), d.copy()) for _, _, _, d in out]     # 그림용(마지막 스캔)
         return out
+
+    @staticmethod
+    def _gap_run(s, solid):
+        """s = 0을 지나는 가장 긴 '패드 없음' 구간의 경계(맞음/없음 사이 중간). 없으면 None."""
+        best, i = None, 0
+        while i < len(solid):
+            if solid[i]:
+                i += 1
+                continue
+            j = i
+            while j < len(solid) and not solid[j]:
+                j += 1
+            if 0 < i and j < len(solid):
+                lo, hi = (s[i - 1] + s[i]) / 2, (s[j - 1] + s[j]) / 2
+                if lo < 0 < hi and (best is None or hi - lo > best[1] - best[0]):
+                    best = (lo, hi)
+            i = j
+        return best
+
+    @staticmethod
+    def _solid_run(s, solid, lo, hi):
+        """(lo, hi) 안에서 가장 긴 '맞음' 구간의 경계."""
+        best, i = None, 0
+        idx = np.where((s > lo) & (s < hi))[0]
+        if not len(idx):
+            return None
+        a, b = idx[0], idx[-1] + 1
+        i = a
+        while i < b:
+            if not solid[i]:
+                i += 1
+                continue
+            j = i
+            while j < b and solid[j]:
+                j += 1
+            if i > a and j < b:
+                r = ((s[i - 1] + s[i]) / 2, (s[j - 1] + s[j]) / 2)
+                if best is None or r[1] - r[0] > best[1] - best[0]:
+                    best = r
+            i = j
+        return best
+
+    def measure_relative(self, RG, oG):
+        """허브 앞(스터드 직전)에서: 빔이 보어를 지나 허브 파일럿 끝을 본다. 선마다 보어 현 중점(휠)과 파일럿 끝면 현 중점(허브)의
+        차이 = 그 방향의 휠–허브 상대 어긋남. 반환 (e_G (2,) 허브 − 휠, 진단). 실패면 (None, 진단)."""
+        data = self.scan(RG, oG)
+        e, diag = [], {}
+        for k, (u, hit, _, dist) in enumerate(data):
+            d_pad = np.nanmedian(dist[hit]) if hit.any() else np.nan
+            pad = hit & (np.abs(dist - d_pad) < .003)
+            bore = self._gap_run(self.s, pad)
+            if bore is None:
+                diag["reason"] = "보어 경계 못 찾음"
+                return None, diag
+            pilot_hit = hit & (dist > d_pad + PAD_T + .002)          # 패드보다 깊은 면 = 보어 너머 파일럿 끝
+            pil = self._solid_run(self.s, pilot_hit, *bore)
+            if pil is None or pil[1] - pil[0] < BORE_R:
+                diag["reason"] = "파일럿 끝 못 찾음"
+                return None, diag
+            e.append((pil[0] + pil[1]) / 2 - (bore[0] + bore[1]) / 2)
+            in_pil = pilot_hit & (self.s > pil[0]) & (self.s < pil[1])
+            diag.setdefault("pilot_chord_mm", []).append(round((pil[1] - pil[0]) * 1000, 3))
+            diag.setdefault("hub_gap_mm", []).append(round(float(np.median(dist[in_pil]) - d_pad - PAD_T + PILOT_LEN) * 1000, 2))
+        return np.array(e), diag
 
     def measure(self, RG, oG, spin_G):
         """그리퍼 안 휠 자세 (R_GW, p_GW)와 진단값. 실패면 (None, None, 진단)."""
         data = self.scan(RG, oG)
-        pad = np.concatenate([p[h] for _, h, p in data])
+        masks = []
+        for _, h, _, d in data:                       # 패드 면만(허브 앞에서는 보어 너머 파일럿도 범위 안일 수 있다)
+            d_pad = np.nanmedian(d[h]) if h.any() else np.nan
+            masks.append(h & (np.abs(d - d_pad) < .003))
+        pad = np.concatenate([p[m] for (_, _, p, _), m in zip(data, masks)])
         diag = dict(points=int(len(pad)))
         if len(pad) < 50:
             diag["reason"] = "패드 점 부족"
@@ -119,22 +195,9 @@ class LaserProfiler:
         n = n if n[2] > 0 else -n
         diag["plane_rmse_um"] = round(float(np.sqrt(np.mean(((pad[keep] - c) @ n) ** 2))) * 1e6, 2)
         centre = []
-        for u, hit, _ in data:
-            # 가운데를 지나는 가장 긴 '응답 없음' 구간 = 중심 보어. 경계는 맞음/없음 사이 중간
-            best = None
-            i = 0
-            while i < len(hit):
-                if hit[i]:
-                    i += 1
-                    continue
-                j = i
-                while j < len(hit) and not hit[j]:
-                    j += 1
-                if 0 < i and j < len(hit):
-                    lo, hi = (self.s[i - 1] + self.s[i]) / 2, (self.s[j - 1] + self.s[j]) / 2
-                    if lo < 0 < hi and (best is None or hi - lo > best[1] - best[0]):
-                        best = (lo, hi)
-                i = j
+        for m in masks:
+            # 가운데를 지나는 가장 긴 '패드 없음' 구간 = 중심 보어. 경계는 맞음/없음 사이 중간
+            best = self._gap_run(self.s, m)
             if best is None or not (1.2 * BORE_R < best[1] - best[0] < 2.2 * BORE_R):
                 diag["reason"] = "중심 보어 경계 못 찾음"
                 return None, None, diag
