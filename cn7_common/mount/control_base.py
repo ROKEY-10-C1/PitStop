@@ -23,7 +23,7 @@ F_STOP = 400.                          # N: stop pushing (robot force monitoring
 CENTER_NOISE = (float(os.environ["MOUNT_CENTER_NOISE_MM"])/1000 if "MOUNT_CENTER_NOISE_MM" in os.environ
                 else .00005)           # 기본값은 예전 상수와 비트 단위로 같게
 NOISE_DEG = float(os.environ.get("MOUNT_NOISE_DEG", ".03"))
-R_TUCK = 1.00                          # m, wheel centre from the J1 axis while swinging (cell_mount_run.py)
+R_TUCK = 1.00                          # m, wheel centre from the J1 axis while swinging (phase-1 value)
 SEAT_CONTACT = .5                      # on the seat: axial force above this share of the set point ...
 SEAT_NEAR = .001                        # ... and within 1 mm of the travel known from vision
 SEAT_GAIN = .1                          # admittance gain there (force hold)
@@ -63,8 +63,6 @@ TEACH_RECORD = os.environ.get("MOUNT_TEACH", "0") == "1"   # re-teach every poin
 LASER = os.environ.get("MOUNT_LASER", "1" if FIXED else "0") == "1"
 LASER_SIGMA_MM = float(os.environ.get("MOUNT_LASER_SIGMA_MM", ".005"))
 LASER_SIGMA_DEG = float(os.environ.get("MOUNT_LASER_SIGMA_DEG", ".005"))
-CAR_ALIGN_TOL_MM = float(os.environ.get("MOUNT_CAR_ALIGN_TOL_MM", ".005"))  # AMR fine positioning after a move
-CAR_ALIGN_S = .5                       # s per correction move
 LASER_MAX_PASSES = int(os.environ.get("MOUNT_LASER_MAX_PASSES", "5"))       # 레이저 정렬 최대 횟수
 LASER_STABLE_MM = float(os.environ.get("MOUNT_LASER_STABLE_MM", ".02"))      # 이 이하로 변하면 휠이 멈춘 것으로 봄
 RETRY_BACK = .016                      # m of flange travel backed off on a jam (no vision: fixed amount)

@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "stale_s": 3.0,
+  "window_s": 60.0,
+  "max_points": 10000,
+  "time_tolerance_s": 2.0,
+  "clock_topic": "/clock",
+  "station_topic": "/amr/work_station",
+  "events_topic": "/wheel_cell/events",
+  "slots": {
+    "mount_left": {
+      "base_topic": "/mount_robot/left",
+      "arm_joint_names": [
+        "joint_1",
+        "joint_2",
+        "joint_3",
+        "joint_4",
+        "joint_5",
+        "joint_6"
+      ],
+      "spindle_joint_names": []
+    },
+    "mount_right": {
+      "base_topic": "/mount_robot/right",
+      "arm_joint_names": [
+        "joint_1",
+        "joint_2",
+        "joint_3",
+        "joint_4",
+        "joint_5",
+        "joint_6"
+      ],
+      "spindle_joint_names": []
+    },
+    "fasten_left": {
+      "base_topic": "/fasten_robot/left",
+      "arm_joint_names": [
+        "joint_1",
+        "joint_2",
+        "joint_3",
+        "joint_4",
+        "joint_5",
+        "joint_6"
+      ],
+      "spindle_joint_names": []
+    },
+    "fasten_right": {
+      "base_topic": "/fasten_robot/right",
+      "arm_joint_names": [
+        "joint_1",
+        "joint_2",
+        "joint_3",
+        "joint_4",
+        "joint_5",
+        "joint_6"
+      ],
+      "spindle_joint_names": []
+    }
+  }
+}

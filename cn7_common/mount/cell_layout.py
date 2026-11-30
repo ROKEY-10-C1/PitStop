@@ -6,7 +6,7 @@ Changes against the original team cell (wheel_cell/, scene/), agreed on 2026-11-
 - one fixed V end stop at the belt end. Tires come in flat (outboard face up) and accumulate against the stop,
   each pushed by the running rollers and the tire behind it, so the head tire always sits at the same place;
 - the mount robot always picks at that place and turns to its -x side (no fastening robot there) to the hub,
-  which is always at MOUNT_HUB_X (front wheel at dock A, rear wheel after the car indexes to B).
+  which is always at MOUNT_HUB_X relative to the robot base (car docked at B: rear hub from P0, front hub from P+).
 
 The pick point follows from the reach of the RS080N on the cell base (analysis/cell_reach.py): J1 has its hard
 stop straight behind the robot, so it can only swing through -x, as the design wants; at 0.50 m to -x of the
@@ -202,7 +202,7 @@ def pre_build(stage):
 
 def post_build(stage, stations):
     """After the stations exist: put the tires on the belt in queue order (front wheel first, it is mounted
-    first at dock A), upstream of the stop so they convey in and accumulate."""
+    first, from P+), upstream of the stop so they convey in and accumulate."""
     if not active(stage):
         return
     from pxr import Gf

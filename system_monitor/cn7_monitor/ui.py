@@ -23,6 +23,7 @@ from .process_view import ProcessTimeline, STEPS, WORK_STATES, resolve_step
 from .fleet import Fleet
 from .fleet_widgets import FleetTimeline, FactoryMap
 from .rail_observer import RailObserver, LABELS
+from .actuator_view import ActuatorPage
 from .db_view import DbPage
 
 COLORS = {"UNBOUND":"#64748b","UNKNOWN":"#94a3b8","STALE":"#f59e0b","ERROR":"#fb7185",
@@ -250,6 +251,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.note)
         self.tabs=QTabWidget();layout.addWidget(self.tabs,1)
         self.build_overview();self.build_explorer();self.build_system();self.db_page=DbPage(db_url);self.tabs.addTab(self.db_page,"DB 조회");self.build_settings()
+        self.actuator_page=ActuatorPage(self);self.tabs.insertTab(1,self.actuator_page,'액추에이터 분석')
+        self.actuator_page.reconnectRequested.connect(self.reconnect_actuator)
         self.footer=label("","muted");layout.addWidget(self.footer)
         self.system_worker=SystemWorker();self.system_worker.metrics.connect(self.on_metrics);self.system_worker.start()
         self.timer=QTimer(self);self.timer.timeout.connect(self.refresh);self.timer.start(200)
@@ -437,7 +440,10 @@ class MainWindow(QMainWindow):
         self.reset_fleet(self.bindings)
         self.latest_payloads={};self.graph_data={"topics":[],"nodes":[]};self.topic_stats={}
         self.subscription_status={};self.total_received=0;self.dropped=0
-        self.worker=RosWorker(self.bindings);self.worker.health.connect(self.on_health)
+        try:self.actuator_page.begin_connection()
+        except Exception as exc:
+            self.on_health('ERROR','분석 수집 준비 오류: '+str(exc));return
+        self.worker=RosWorker(self.bindings+self.actuator_page.bindings());self.worker.health.connect(self.on_health)
         self.worker.graph.connect(self.on_graph);self.worker.interface.connect(self.on_interface)
         self.worker.finished.connect(self.worker_finished);self.worker.start()
         self.connect_button.setEnabled(False);self.disconnect_button.setEnabled(True)
@@ -459,6 +465,7 @@ class MainWindow(QMainWindow):
     def on_health(self,state,text):
         if self.test_mode:return
         self.connection=state;self.connection_text=text
+        self.actuator_page.health(state,text)
         self.store.event("ERROR" if state=="ERROR" else "INFO","연결",text)
         self.connection_label.setToolTip(text)
 
@@ -479,6 +486,21 @@ class MainWindow(QMainWindow):
         self.show_topic()
 
     def on_metrics(self,data):self.local_metrics=data
+
+    def reconnect_actuator(self):
+        if self.test_mode:
+            QMessageBox.information(self,'실제 ROS2 수집','먼저 위쪽의 로컬 테스트를 종료한 뒤 다시 연결하세요.');return
+        if getattr(self,'_lab_reconnecting',False):return
+        try:self.actuator_page.read_config()
+        except Exception as exc:QMessageBox.warning(self,'수집 설정 오류',str(exc));return
+        self._lab_reconnecting=True
+        if self.worker:self.worker.stop()
+        def finish():
+            if self.worker and self.worker.isRunning():QTimer.singleShot(100,finish);return
+            self._lab_reconnecting=False
+            try:self.actuator_page.reload_config();self.connect_ros()
+            except Exception as exc:QMessageBox.warning(self,'수집 설정 오류',str(exc))
+        QTimer.singleShot(100,finish)
 
     def selected_topic(self):
         row=self.topic_table.currentRow()
@@ -560,10 +582,13 @@ class MainWindow(QMainWindow):
         now=time.monotonic()
         if self.worker and not self.test_mode:
             items,self.topic_stats,self.dropped,self.total_received,self.subscription_status=self.worker.drain()
+            if self.actuator_page.hub:self.actuator_page.hub.upstream_dropped=self.dropped
             for kind,topic,typ,data,stamp in items:
                 if kind=="message":
                     self.latest_payloads[(topic,typ)]=data
-                    if self.connection=='CONNECTED':self.apply_observation(topic,typ,data,stamp)
+                    if self.connection=='CONNECTED':
+                        self.actuator_page.observe(topic,typ,data,stamp)
+                        self.apply_observation(topic,typ,data,stamp)
                 else:
                     self.store.event("ERROR",topic,str(data))
                     affected=[self.store,self.shared_store]+[r.store for r in self.fleet.vehicles.values()]
@@ -620,6 +645,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self,'로컬 테스트 시작 실패','다른 모니터가 테스트를 사용 중이거나 로컬 연결을 열 수 없습니다.\n'+receiver.errorString())
             receiver.deleteLater();return False
         self.worker=None;self.test_receiver=receiver;self.test_mode=True;self.test_received=0
+        self.actuator_page.health('LOCAL_TEST','가상 신호 테스트는 실제 액추에이터 기록에 포함하지 않습니다.')
         self.reset_fleet(test_bindings());self.connection='LOCAL_TEST';self.connection_text='가상 신호 테스트 · ROS2 아님'
         self.latest_payloads={};self.topic_stats={};self.total_received=0;self.subscription_status={};self.dropped=0
         self.on_graph({'topics':[],'nodes':[]})
@@ -640,6 +666,7 @@ class MainWindow(QMainWindow):
         self.test_receiver.stop();self.test_receiver.deleteLater();self.test_receiver=None
         self.test_mode=False;self.test_received=0;self.reset_fleet(self.bindings)
         self.connection='DISCONNECTED';self.connection_text='로컬 테스트 종료 · 실제 ROS2 연결 전'
+        self.actuator_page.health('DISCONNECTED',self.connection_text)
         self.connect_button.setEnabled(True);self.test_button.setText('로컬 테스트 켜기')
         self.tabs.setTabEnabled(self.tabs.indexOf(self.explorer_page),True);self.tabs.setTabEnabled(self.tabs.indexOf(self.settings_page),True)
         self.note.setText('수신 모니터 · 공정/장치 명령은 발행하지 않습니다. 미수신 값을 정상·완료로 추정하지 않습니다.')
@@ -654,6 +681,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self,"종료 대기","ROS2 스레드 종료를 기다리는 중입니다. 잠시 후 다시 닫아주세요.")
                 self.timer.start();event.ignore();return
         self.db_page.shutdown()
+        self.actuator_page.shutdown()
         self.system_worker.requestInterruption()
         self.system_worker.wait(3500)
         event.accept()

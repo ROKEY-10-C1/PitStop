@@ -6,7 +6,6 @@ from .control_base import Rotation_vec, StopSide, register  # noqa: F401
 from .side_align import AlignSteps
 from .side_insert import InsertSteps
 from .side_pick import PickSteps
-from ..kinematics import LulaArm
 
 
 class MountSide(PickSteps, AlignSteps, InsertSteps):
@@ -31,13 +30,12 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         self.push_target = 0.
         self.q = np.array(self.av.get_dof_positions()[0], float)
         self.jaw_v = 0.
-        self.rng = np.random.default_rng([env.seed, self.side+2])
-        # 공용 Lula IK(cn7_common/kinematics.py, 체결 로봇과 같은 절차). 같은 시드면 예전과 같은 해
-        self.ik = LulaArm(LulaKinematicsSolver(robot_description_path=str(K_DIR/"rmpflow/rs080n_robot_description.yaml"),
-                                               urdf_path=str(K_DIR/"rs080n_onrobot_rg2.urdf")), LO, HI, self.rng)
+        self.ik = LulaKinematicsSolver(robot_description_path=str(K_DIR/"rmpflow/rs080n_robot_description.yaml"),
+                                       urdf_path=str(K_DIR/"rs080n_onrobot_rg2.urdf"))
         self.yaw_deg = info["yaw"]
         self.set_base(info["base"])
         self.bias = dict(R=np.eye(3), p=np.zeros(3))
+        self.rng = np.random.default_rng([env.seed, self.side+2])
         self.phase = "wait_tire"
         self.trace = []
         self.result = "incomplete"
@@ -60,7 +58,8 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
     def set_base(self, base):
         """Robot base in World (the rail cell moves it with its carriage; IK and the swing tuck follow)."""
         self.base = np.asarray(base, float)
-        self.ik.set_base(S.rot((0, 0, 1), self.yaw_deg), self.base)
+        self.ik.set_robot_base_pose(robot_position=self.base,
+                                    robot_orientation=np.array(S.quat(S.rot((0, 0, 1), self.yaw_deg))))
 
     @property
     def contact(self):
@@ -165,38 +164,74 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         return T[key]
 
     def hub_pose(self):
-        """Hub frame at the current dock (taught per dock; vision: measured)."""
+        """Hub frame with the car docked at B (taught once; vision: measured)."""
         st = self.station
 
         def compute(noise):
             Rh, oh = self.pose(st.hub_path)
             return dict(R=Rh.tolist(), o=oh.tolist())
-        v = self.taught(f"{st.name}:hub:dx{self.env.car_dx:.3f}", compute)
+        v = self.taught(f"{st.name}:hub", compute)
         return np.array(v["R"]), np.array(v["o"])
 
     # ---- planning (IK / trajectories): the phase-2 planning node would own these
     def fk(self, q):
-        return self.ik.fk(q)
+        p, R = self.ik.compute_forward_kinematics("link6", q)
+        return np.asarray(R), np.asarray(p)
 
     def refine(self, q, Rt, pt, iters=6):
-        return self.ik.refine(q, Rt, pt, iters)
+        q = np.asarray(q, float).copy()
+
+        def err(R, p):
+            dR = Rt@R.T
+            return np.concatenate([pt-p, np.array([dR[2, 1]-dR[1, 2], dR[0, 2]-dR[2, 0], dR[1, 0]-dR[0, 1]])/2])
+        for _ in range(iters):
+            e = err(*self.fk(q))
+            if np.linalg.norm(e[:3]) < 2e-6 and np.linalg.norm(e[3:]) < 1e-5:
+                break
+            J = np.zeros((6, 6))
+            for i in range(6):
+                dq = np.zeros(6)
+                dq[i] = 1e-6
+                J[:, i] = (e-err(*self.fk(q+dq)))/1e-6
+            q = q+np.linalg.solve(J.T@J+1e-9*np.eye(6), J.T@e)
+        return q
 
     def candidates(self, R_G, o_G, warm, n=40):
         Rf, of = S.flange_pose(R_G, o_G)
         Rf, of = self.bias["R"].T@Rf, of-self.bias["p"]
-        return self.ik.candidates(Rf, of, warm, n), (Rf, of)
-
-    @property
-    def rejected(self):
-        return self.ik.rejected
+        out = []
+        sweep = []                                   # warm start with J1 stepped round: every posture family seeded
+        for j1 in np.radians(np.arange(-170., 171., 20.)) if n else ():
+            s = np.array(warm, float).copy()
+            s[0] = j1
+            sweep.append(s)
+        for s0 in [warm]+sweep+[self.rng.uniform(LO, HI) for _ in range(n)]:
+            q, ok = self.ik.compute_inverse_kinematics("link6", of, S.quat(Rf), warm_start=s0,
+                                                       position_tolerance=2e-4, orientation_tolerance=2e-3)
+            if ok:
+                q = np.asarray(q)
+                if all(np.max(np.abs(q-c)) > 1e-3 for c in out):
+                    out.append(q)
+        good = []
+        for q in out:
+            q = self.refine(q, Rf, of)
+            R, pp = self.fk(q)
+            ang = np.degrees(np.arccos(np.clip((np.trace(Rf@R.T)-1)/2, -1, 1)))
+            if np.linalg.norm(pp-of) < 1e-3 and ang < .5:          # Lula 'ok' alone let a 180 deg flip through
+                good.append(q)
+            else:
+                self.rejected = getattr(self, "rejected", 0)+1
+        return good, (Rf, of)
 
     def solve(self, R_G, o_G, warm, key=None):
-        Rf, of = S.flange_pose(R_G, o_G)
-        Rf, of = self.bias["R"].T@Rf, of-self.bias["p"]
-        q = self.ik.nearest(Rf, of, warm, key)
-        if q is None:
+        qs, _ = self.candidates(R_G, o_G, warm, n=0)
+        close = [q for q in qs if np.max(np.abs(q-warm)) < .5]
+        if close and key is None:
+            return close[0]
+        qs, _ = self.candidates(R_G, o_G, warm)
+        if not qs:
             raise StopSide(f"IK failed at {np.round(o_G, 3)} ({self.phase})", "ik")
-        return q
+        return min(qs, key=key or (lambda q: float(np.max(np.abs(q-warm)))))
 
     def swing_key(self, q0):
         """Prefer the solution whose interpolated flange path has the lowest mean x (swing through -x; J1 hard

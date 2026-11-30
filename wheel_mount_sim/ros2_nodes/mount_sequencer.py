@@ -1,7 +1,7 @@
 """Mount-cell sequencer, ROS 2 node (system ROS 2 Jazzy, Python 3.12).
 
-Order of work for the two mount robots: on each /Parking "success" it takes the wheel pair for that stop
-(1st: FL/FR at dock A, 2nd: RL/RR at dock B), sends each robot the mount steps one at a time
+Order of work for the two mount robots: on /Parking "success" (car docked at B) it takes
+the front pair FL/FR (mount robots at P+), sends each robot the mount steps one at a time
 (/mount_robot/<side>/cmd "<wheel>:<step>"), waits for "<wheel>:<step>:done" and publishes the result per wheel
 on /Mount: "<wheel>:success" or "<wheel>:fail:<reason>". A step that does not answer in time is a
 "fail:timeout". Names and formats: ../ros2_config.py (provisional).

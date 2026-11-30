@@ -6,9 +6,11 @@ from .replay import replay  # noqa: F401
 
 class CellEnv:
     def __init__(self, app, seed=42, gui=False, video=True, out=None, diag=False, diag_awake=False,
-                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, fasten=False, stage=None, dock_x=None,
-                 mount_dx=0.):
-        """stage=None: standalone (opens the cell scene, steps PhysX itself, cameras/video). stage given: attach mode
+                 usd_writeback=False, replay=False, stop_after=None, car_dynamic=None, stage=None, mount_dx=None):
+        """The car is docked once at B (process.CELL_DOCK_X) and does not move. mount_dx: mount robots built this far
+        from P0 (their carriage position); standalone default P+ (+wheelbase, front pair), the OmniGraph plant passes
+        its carriage start.
+        stage=None: standalone (opens the rail cell scene, steps PhysX itself, cameras/video). stage given: attach mode
         for the OmniGraph cell (omnigraph/cell_runtime/mount.py) — build the cell into the stage's current edit
         target, the timeline steps PhysX (Cell manual=False), no cameras/Fabric; call bind() once PhysX has the
         bodies and graph_step() every physics step."""
@@ -31,34 +33,35 @@ class CellEnv:
         self.teach_dirty = False
         print("PERCEPTION", PERCEPTION, "fixed" if FIXED else "random", f"teach points {len(self.teach)}", flush=True)
         self.units = []
-        # dock_x: where the car is parked (default dock A). The rail cell parks it once at B: car_dx starts at
-        # B - A so the taught points of the car at B (keys ...:dx2.720) apply
-        self.dock_x = process.DOCK_X if dock_x is None else float(dock_x)
-        self.car_dx = self.dock_x-process.DOCK_X   # car shift from dock A (fake index moves)
+        self.dock_x = process.CELL_DOCK_X              # B: the only dock (rail cell, 2026-11-29)
+        if mount_dx is None:
+            mount_dx = 0. if self.attached else process.WHEELBASE   # standalone: carriage at P+ (front wheels)
         # car body dynamic on the lift pads (AMR deck and lift kinematic = held by the locked dock clamps,
         # assets/README.md 2026-11-28); default kinematic as phase 1
         self.car_dynamic = (os.environ.get("MOUNT_CAR_DYNAMIC", "0") == "1") if car_dynamic is None else car_dynamic
 
         if not self.attached:
             ctx = omni.usd.get_context()
-            ctx.open_stage(str(L.SCENE_DIR/"wheel_cell.usda"))
+            # the rail cell scene (omnigraph/build_cell_graph.py: flat belt to the P+ pick point, rail carriages,
+            # fastening robots); its OmniGraph stays off here, this script steps PhysX itself
+            ctx.open_stage(str(L.SCENE_DIR/"cell_scene.usda"))
             for _ in range(30):                            # let the stage and its textures load before building
                 app.update()
             stage = ctx.get_stage()
             stage.SetEditTarget(stage.GetSessionLayer())
-            if os.environ.get("MOUNT_FLAT_BELT", "0") == "1":
+            if os.environ.get("MOUNT_FLAT_BELT", "0") == "1" and not L.flat_belt(stage):   # 장면에 이미 있으면 그대로
                 # 반복 벤치(wheel_mount_sim/bench): 레일 셀과 같은 일체형 평벨트(끝 센서로 전체 정지), 정지점은 이 고정
                 # 로봇 앞(레일 셀과 베이스 기준 같은 거리). 기본은 예전 롤러 + V 정지판(2026-11-30)
-                L.author_flat_belt(stage, L.MOUNT_BASE_X+L.PICK_DX)
+                L.author_flat_belt(stage, L.MOUNT_BASE_X+mount_dx+L.PICK_DX)   # 장착 로봇 앞(캐리지 위치 반영)
+            graph = stage.GetPrimAtPath("/World/CellGraph")
+            if graph:
+                graph.SetActive(False)
         self.stage = stage
         # diag reads wheel/tire contacts with the hubs and grippers: keep every report then
         self.cell = cell = physics.Cell(stage, seed, True, start="gate", manual=not self.attached,
                                         hub_reports=diag, mount_dx=mount_dx)
         assert L.active(stage), "cell_layout did not switch on: no belt end stop in the scene"
         self._park_car_at_dock()
-        self.fasten = fasten
-        if fasten:                        # before the first physics step: the fasten arms are articulations
-            self._add_fasten_robots()
         if diag:
             for prim in Usd.PrimRange(stage.GetPrimAtPath("/World/Live/MountSim")):
                 if prim.HasAPI(UsdPhysics.RigidBodyAPI) or prim.GetName().startswith(("link", "Tool", "Jaw")):
@@ -76,7 +79,7 @@ class CellEnv:
                 for path in (s.wheel, s.tire):
                     PhysxSchema.PhysxRigidBodyAPI.Apply(stage.GetPrimAtPath(path)).CreateSleepThresholdAttr(0.)
 
-        hub_x = process.DOCK_X+cell.stations[0].hub[0]
+        hub_x = self.dock_x+cell.stations[0].hub[0]
         self.cams = {} if self.attached else {"overview": self._camera("/World/MountCams/Overview", (-4.6, 0., 4.4), (0.1, 0., .7), 18.),
                      "left": self._camera("/World/MountCams/Left", (-2.9, 5.6, 3.1), (-.15, 2.3, .8), 20.),
                      "hub_left": self._camera("/World/MountCams/HubLeft", (hub_x+.9, 2.05, 1.25), (hub_x, .79, .94), 24.)}
@@ -132,7 +135,7 @@ class CellEnv:
                           if p.HasAPI(UsdPhysics.RigidBodyAPI)]
         for s in cell.stations:
             self.rec_paths += [s.wheel, s.tire]
-        # car, AMR deck/lift, knuckles and hubs (they move in the A->B index; the replay must move them too)
+        # car, AMR deck/lift, knuckles and hubs (dynamic on the lift pads: the replay must move them too)
         self.rec_paths += [p for p in [self.ROOT+"/CN7", self.ROOT+"/DockedAMR"]+self._car_movers() if p not in self.rec_paths]
         self.rec_t, self.rec_pose = [], []
         self.step_i = 0
@@ -174,7 +177,7 @@ class CellEnv:
         return movers
 
     def _park_car_at_dock(self):
-        """Car kinematic at dock A (car frame at DOCK_X: front hub at MOUNT_HUB_X, hub height HUB_Z), knuckles and
+        """Car kinematic at B (car frame at CELL_DOCK_X: rear hub at MOUNT_HUB_X, hub height HUB_Z), knuckles and
         hubs moved with it, the AMR deck and lift parked under it. The AMR docking is not simulated."""
         stage, ROOT = self.stage, self.ROOT
         xc = UsdGeom.XformCache()
@@ -200,22 +203,6 @@ class CellEnv:
                      (ROOT+"/CN7", ROOT+"/DockedAMR", ROOT+"/DockLift")):
             UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(path)).GetKinematicEnabledAttr().Set(True)
         self.cell.carrier.step = lambda api, dt: None     # no AMR traction, lift or clamp commands
-
-    def _add_fasten_robots(self):
-        """--fasten: the wheel_fasten_sim fastening robots and nut magazines (same cell export, B stop layout)
-        referenced at the same /World paths FastenTask expects; the scene's keyframe copies are hidden
-        (as cell_mount_run.py --process)."""
-        fasten_usd = FASTEN_DIR/"wheel_fasten_compact.usda"   # 소형 5축 헤드(TCP 144 mm)
-        nut = Sdf.Layer.FindOrOpen(str(fasten_usd)).customLayerData.get("fastenNutAsset")
-        root = self.stage.GetRootLayer()
-        if nut:                                    # fastening.py reads the reload nut asset from the root layer
-            root.customLayerData = dict(root.customLayerData, fastenNutAsset=nut)
-        for label in ("Left", "Right"):
-            for name in (f"{label}FastenRobot", f"{label}NutMagazine"):
-                self.stage.DefinePrim(f"/World/{name}").GetReferences().AddReference(str(fasten_usd), f"/World/{name}")
-                old = self.stage.GetPrimAtPath(f"/World/Factory/{name}")
-                if old:
-                    UsdGeom.Imageable(old).MakeInvisible()
 
     def _camera(self, path, eye, target, focal=24.):
         cam = UsdGeom.Camera.Define(self.stage, path)
@@ -299,12 +286,12 @@ class CellEnv:
         return Rb@Rl, pb+Rb@pl
 
     def car_offset_mm(self):
-        """Car body displacement from where it stood after parking (+ index moves), mm and yaw deg."""
+        """Car body displacement from where it stood after parking at B, mm and yaw deg."""
         r = self.cell.api.get_rigidbody_transformation(self.ROOT+"/CN7")
         p = np.array(r["position"], float)
         if not hasattr(self, "_car0"):
-            self._car0 = p-np.array([self.car_dx, 0., 0.])   # the car as it stood at dock A
-        d = (p-self._car0-np.array([self.car_dx, 0., 0.]))*1000
+            self._car0 = p                                  # the car as it stood after parking
+        d = (p-self._car0)*1000
         R = _quat_R(r["rotation"])
         return [round(float(v), 4) for v in d], round(float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))), 5)
 
@@ -319,50 +306,6 @@ class CellEnv:
     def stations(self, front):
         """{side: station} of the front (hub x > 0 in the car frame) or rear wheels."""
         return {s.side: s for s in self.cell.stations if (s.hub[0] > 0) == front}
-
-    # ---- fake index move A -> B (the AMR team owns the real one)
-    def car_move(self, dx, T=None):
-        """Generator (tick it as a control): move the kinematic car, AMR deck and lift by dx along world x with a
-        quintic profile over T s (process.INDEX_TRAVEL, 6 s). Knuckles, hubs and the wheels already on the hubs
-        are dynamic and follow through their joints and contacts. Assumption standing in for the AMR transfer.
-        Then the AMR aligns the car (car_align): the hub targets are taught in World (AGENTS.md)."""
-        T = T or process.INDEX_TRAVEL
-        self.car_moving = True
-        yield from self._deck_shift(dx, 0., T)
-        self.car_dx += dx
-        yield from self.car_align()
-        self.car_moving = False
-
-    def _deck_shift(self, dx, dy, T):
-        paths = ([] if self.car_dynamic else [self.ROOT+"/CN7"])+[self.ROOT+"/DockedAMR", self.ROOT+"/DockLift"]
-        view = self.sim_view.create_rigid_body_view(paths)
-        x0 = np.array(view.get_transforms(), float)
-        idx = np.arange(len(paths), dtype=np.int32)
-        n = max(1, int(T/self.DT))
-        for i in range(1, n+1):
-            s = i/n
-            s = 10*s**3-15*s**4+6*s**5
-            x = x0.copy()
-            x[:, 0] += dx*s
-            x[:, 1] += dy*s
-            view.set_kinematic_targets(x.astype(np.float32), idx)
-            yield
-
-    def car_align(self, tol_mm=CAR_ALIGN_TOL_MM, tries=3):
-        """AMR fine positioning after a move: the car body (dynamic on the lift pads) can slip on the pads while the
-        deck decelerates (+0.034 mm final5_s1, +0.102 mm on seed 2 with fastening, 2026-11-29) and the fixed cell
-        inserts at taught World points, so the RR wheel jammed on the pilot tip at 9 mm. Measure the car body
-        (a car datum sensor at the dock) and shift the deck back by the error. No-op below tol_mm."""
-        for k in range(tries):
-            (ex, ey, _), _ = self.car_offset_mm()
-            if np.hypot(ex, ey) <= tol_mm:
-                break
-            self.log_event(dict(t=round(self.t, 3), side="AMR", event="car_align", attempt=k+1, err_mm=[ex, ey]))
-            yield from self._deck_shift(-ex/1000., -ey/1000., CAR_ALIGN_S)
-            for _ in range(int(.2/self.DT)):          # settle on the pads
-                yield
-        (ex, ey, _), yaw = self.car_offset_mm()
-        self.log_event(dict(t=round(self.t, 3), side="AMR", event="car_aligned", err_mm=[ex, ey], yaw_deg=yaw))
 
     # ---- stepping
     def tick(self, controls):

@@ -12,7 +12,7 @@ from cell_runtime.plan import clamp, make_plan, wrap  # noqa: E402
 from cell_runtime.robots import FakeRobot, parse_cmd  # noqa: E402
 
 ROUTE = {
-    "gate_x": -7.5, "bay_y": 9.69, "slot_x": [-3.12], "stops": {"A": -.45, "B": 2.008, "C": 3.937},
+    "gate_x": -7.5, "bay_y": 9.69, "slot_x": [-3.12], "stops": {"B": 2.008},
     "exit_x": 11.1, "return_x": 13.1, "yaw": {"in": -math.pi / 2, "out": math.pi / 2},
     "charge": (-10.6, -9.49),
 }

@@ -107,3 +107,58 @@ python3 -m unittest discover -s tests -v
 ## 화면 예시 (가상 신호 테스트)
 
 ![로컬 테스트 화면](docs/ui_local_test_preview.png)
+
+
+## 2026년 11월 30일 추가 변경사항 액추에이터 분석 통합
+
+모니터의 **액추에이터 분석** 탭 안에 개발 실험실 웹페이지가 포함되어 있습니다. 별도 브라우저나 서버 실행 명령은 필요하지 않습니다. 모니터가 실행할 때 자기 컴퓨터의 임의의 빈 로컬 포트로 분석 서비스를 열고, 종료할 때 함께 닫습니다. 다른 컴퓨터에서도 이 `system_monitor` 폴더만 설치하면 됩니다. 옆의 `actuator_lab` 폴더는 필요하지 않습니다.
+
+```bash
+python3 -m pip install -e '.[db]'
+source /opt/ros/jazzy/setup.bash
+ROS_DOMAIN_ID=177 python3 -m cn7_monitor
+# 분석 탭으로 바로 열기
+ROS_DOMAIN_ID=177 python3 -m cn7_monitor --analysis
+```
+
+Python 3.10 이상과 Qt WebEngine을 포함한 PySide6 6.12 이상을 사용합니다. `requirements.txt` 또는 위 명령이 필요한 패키지를 설치합니다. Windows에서는 실제 ROS2용 Python 환경이 없으면 화면과 기존 리모컨 테스트만 가능하고, 실제 수신은 ROS2가 준비된 Ubuntu에서 확인해야 합니다.
+
+### 실제 수신 흐름
+
+모니터의 **ROS2 연결** → 장착·체결 로봇의 좌우 `joint_states` 및 `feedback` 수신 → 단위 변환과 로봇별 관측 저장 → 웹 화면이 0.5초마다 현재 수치를 갱신합니다. 수신 주기는 시뮬레이터의 `CN7_JOINT_HZ` 및 `CN7_FEEDBACK_HZ` 설정을 따릅니다. 문서 확인 당시 기본값은 각각 50 Hz 및 10 Hz입니다.
+
+| 실제 토픽 | 타입 | 표시와 사용 범위 |
+| --- | --- | --- |
+| `/mount_robot/{left,right}/joint_states` | `sensor_msgs/msg/JointState` | 이름으로 찾은 관절 6개의 각도·속도·토크 |
+| `/fasten_robot/{left,right}/joint_states` | `sensor_msgs/msg/JointState` | 관절 6개와 명시적으로 설정한 너트 회전축 속도 |
+| `/mount_robot/{left,right}/feedback` | `std_msgs/msg/String` JSON | `t`, `job`, `busy`, 발행된 수치가 있을 때만 표시 |
+| `/fasten_robot/{left,right}/feedback` | 같은 JSON | `ctrl.state`, 기록된 너트 위치·축 오차·회전수 등 |
+| 로봇별 `/cmd` 및 `/state` | `std_msgs/msg/String` | 동일 단계의 명령과 done 또는 fail 응답을 짝지어 단계 관측 저장 |
+| `/clock`, `/amr/work_station` | Clock 및 String JSON | 시각 역행·차량 공정 변경 시 관측 세션 분리 |
+| `/wheel_cell/events` | `std_msgs/msg/String` JSON | 로봇과 바퀴가 식별되는 측정 이벤트에 실제 수치가 있을 때만 사용 |
+
+기본 수집 QoS는 best effort·volatile·depth 100이며, 기존 공정 구독과 중복되는 토픽은 기존 연결 설정의 QoS를 사용합니다. 수신용이므로 reliable 발행과 sensor data 발행을 함께 관측할 수 있도록 한 설정입니다. 누락 가능성을 성공으로 메우지 않으며 화면에 수신 큐의 누락 수를 표시합니다.
+
+관절 이름 기본값은 `joint_1`부터 `joint_6`입니다. 배열 순서로 추측하지 않습니다. 이름이 다르면 **수집 설정 열기**에서 `arm_joint_names`를 실제 JointState.name에 맞춰 수정하고 **설정 적용 및 ROS2 재연결**을 누릅니다. `spindle_joint_names`는 기본 빈 배열입니다. 실제 관절 이름 5개를 확인해 입력해야 해당 회전축의 속도를 RPM으로 볼 수 있습니다. 관절 각도는 rad→도, 속도는 rad/s→도/초, 지정한 회전축 속도는 rad/s→RPM으로 변환합니다. 관절 effort는 회전 관절 토크 N·m로 표시하고 허브를 누르는 힘 N으로 바꾸지 않습니다.
+
+수집 설정 파일은 OS의 사용자 설정 폴더 `cn7_system_monitor/actuator_topics.json`입니다. 설정 파일은 특정 PC 설치 경로를 포함하지 않습니다. 원본 토픽·관절 이름과 표시 단위는 위 규칙을 따르며, 스키마가 바뀌면 코드의 `actuator_web/live.py`에서 명시적으로 수정해야 합니다.
+
+### 기록 및 현재 한계
+
+- 화면에는 로봇·좌우·현재 바퀴별 최근 60초를 표시하고 로봇당 최대 10,000개 관측을 유지합니다. 시각이 되감기거나 공정 식별자가 바뀌거나 ROS2를 다시 연결하면 관측 세션을 나눕니다. 재연결 중 놓친 데이터는 복원하지 않습니다.
+- **명령과 대응 종료 응답을 모두 본 단계**만 자동 저장합니다. 자동 저장은 이 분석 도구의 로컬 SQLite이며, 중앙 PostgreSQL이나 MinIO의 원본 수집기와 별개입니다. 중앙 DB에 중복 쓰기를 하지 않습니다. 데이터 위치는 사용자 홈의 `.cn7-actuator-lab/lab.sqlite3`이며 `CN7_LAB_DATA_DIR`로 바꿀 수 있습니다.
+- 자동 저장한 단계는 **실험 기록**과 **결과 비교**에서 사용할 수 있습니다. 완료된 차량 전체 실행이나 최종 품질 검사로 간주하지 않습니다. 적용 파라미터·시드·커밋은 현재 토픽에 없어 임의로 넣지 않습니다. 수집 시작 전 관측이 없거나 큐가 누락되어도 완전한 실행이라고 표시하지 않습니다.
+- 과거 로그 파일 가져오기, 파라미터 초안 저장과 JSON 내보내기 기능도 유지합니다. 입력 파라미터는 실제 로봇에 전송하지 않습니다. 현재 값의 변경과 실제 적용은 별개입니다.
+- 현재 장착 feedback은 주로 단계와 진행 정보를 내며 힘·간격의 연속 시계열을 모두 내지는 않습니다. 이벤트가 해당 수치를 발행하지 않는 경우에는 미수신입니다. 체결 `turns` 역시 RUN_DOWN 전체의 연속 회전 속도를 보증하지 않으므로 그 값을 임의로 RPM으로 환산하지 않습니다. 원본 목표 관절값·너트 회전축 이름·실제 적용 설정이 없으면 해당 항목은 비워 둡니다.
+- 각 수치에 마지막 수신 시각을 표시하고 3초 이상 지난 값은 마지막 관측으로 표시합니다. 관절 신호가 계속 와도 오래된 힘 측정값을 최신 값으로 갱신하지 않습니다. 리모컨의 로컬 가상 신호는 실제 분석 기록에 넣지 않습니다.
+- DB 조회 탭은 기존 중앙 PostgreSQL 요약 조회 기능 그대로입니다. MinIO MCAP을 내려받아 재생하거나 PostgreSQL 과거 실행을 자동으로 분석 시계열로 바꾸는 기능은 이 통합에 포함되지 않습니다.
+
+분석 화면은 `cn7_monitor/actuator_web`에 포함됩니다. 향후 소스 교체 시 이 폴더와 `actuator_view.py`, `ui.py`의 연결 부분을 함께 보존하세요.
+
+### 이번 통합의 검증과 미구현 범위
+
+- 모니터 단위 테스트 53개 통과. 내장 웹페이지 실행, 단위 변환, 시각 및 차량 변경 시 분리, 개별 수치의 수신 지연 표시, 격리된 시험 데이터의 수신 큐부터 그래프 및 단계 저장까지 확인했다.
+- 소스 폴더 밖에 설치한 wheel만으로 내장 HTML 및 JavaScript와 분석 API가 동작하는지 확인했다. 사용자 PC 경로와 옆의 별도 웹 프로젝트에 의존하지 않는다.
+- 실제 Isaac Sim에서 ROS2 DDS로 수신하는 통합 시험은 이 Windows 개발 환경에서 수행하지 않았다. ROS2가 준비된 Ubuntu와 도메인 177에서 추가 확인해야 한다.
+- 화면의 파라미터 변경은 실험 초안 저장 및 내보내기다. 시뮬레이터나 로봇 제어기에 적용하는 명령은 발행하지 않는다. 허용 오차에 따른 자동 합격 및 불합격 판정도 구현하지 않았다.
+- JSON, JSONL, CSV, 체결 콘솔 LOG 및 TXT 파일 가져오기를 지원한다. MCAP 파일 직접 읽기와 MinIO 과거 녹화 재생은 아직 지원하지 않는다. 해당 기능이 있는 것처럼 해석하지 않는다.

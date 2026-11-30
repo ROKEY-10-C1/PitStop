@@ -35,7 +35,7 @@ class AlignSteps:
         self.phase = "align"
         self.gap_pre = gap_pre = .12
         RG_t, oG_t = self.R_mount, self.pre
-        key = f"{st.name}:align:dx{self.env.car_dx:.3f}"
+        key = f"{st.name}:align"
         if PERCEPTION == "teach" and key in self.env.teach and not TEACH_RECORD:
             # no vision: go to the taught insertion start (taught with the robot calibration bias of that pose)
             a = self.env.teach[key]

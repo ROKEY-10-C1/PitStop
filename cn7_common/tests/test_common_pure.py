@@ -71,8 +71,10 @@ def test_cell_stops():
     try:
         from cn7_common.cell import fitment, process
         importlib.reload(process)
-        assert abs(process.INDEX_X - process.DOCK_X - fitment.WHEELBASE) < 1e-9
-        assert process.CELL_DOCK_X == process.INDEX_X              # 레일 셀은 B에 한 번 도킹
+        assert process.CELL_STOPS == (process.CELL_DOCK_X, process.EXIT_X)   # B에 한 번 도킹 → 전방 출차
+        assert abs(process.FASTEN_HUB_X - process.MOUNT_HUB_X - fitment.WHEELBASE) < 1e-9
+        assert process.MOUNT_CARRIAGE_X["P+"] - process.FASTEN_CARRIAGE_X["R"] < 2.5 < (
+            process.FASTEN_CARRIAGE_X["R"] - process.MOUNT_CARRIAGE_X["P0"])   # P+와 R은 같이 못 있음
         assert list(process.BUFFER_SLOT_X) == sorted(process.BUFFER_SLOT_X) and len(process.BUFFER_SLOT_X) == 3
         assert set(process.STATIONS) == set(C.WHEELS)
         assert len(process.CHARGE_BAY_YS) == 3                     # AMR 3대 자리
