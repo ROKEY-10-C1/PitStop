@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cn7-system-monitor"
+version = "0.2.0"
+description = "Read-only ROS2 monitor and independent local test remote for the CN7 rail cell"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["PySide6-Essentials>=6.7,<7", "psutil>=5.9"]
+
+[project.scripts]
+cn7-monitor = "cn7_monitor.__main__:main"
+cn7-remote = "cn7_monitor.test_remote:main"
+
+[tool.setuptools.packages.find]
+include = ["cn7_monitor*"]

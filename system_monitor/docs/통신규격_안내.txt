@@ -1,0 +1,109 @@
+CN7 레일 셀 통신규격 안내 v0.4 — 2026-11-30
+기준: cn7-map/main 192a865f4cb0050b2b3a90b6212fee530a959c67
+계약 원본: cn7_common/contract.py, omnigraph/build_cell_graph.py,
+omnigraph/cell_runtime/, omnigraph/tools/cell_sequencer.py.
+
+1. 담당과 연결
+Isaac Sim: 물리 설비와 장치 단위 동작. 외부 시퀀서: 공정 순서와 출차 허가.
+시스템 모니터: 구독만 한다. 명령을 발행하거나 설비를 제어하지 않는다.
+독립 리모컨: 같은 PC의 모니터에만 Qt 로컬 IPC로 테스트 값을 보낸다. ROS2 신호를 보내지 않는다.
+팀 공통 ROS_DOMAIN_ID=101. 웹 서버는 필요 없다. 서로 다른 PC는 DDS가 통신 가능한 환경이어야 한다.
+
+주의: 기준 커밋의 그래프 기본 도메인은 102다. ROS_DOMAIN_ID만 바꿔서는 그래프 도메인이 바뀌지 않는다.
+Isaac 실행 터미널:
+  CN7_ROS_DOMAIN=101 CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build --gui
+외부 시퀀서 터미널:
+  CN7_ROS_DOMAIN=101 ROS_DOMAIN_ID=101 ./omnigraph/tools/cell_sequencer.sh
+모니터 터미널(시스템 ROS2 Jazzy):
+  export ROS_DOMAIN_ID=101
+  cn7-monitor --domain-id 101
+CN7_AUTO_RELEASE=none은 외부 시퀀서 허가를 기다리게 한다. 기존 생성 그래프는 --build로 도메인을 갱신한다.
+사용자 정의 메시지 패키지는 필요 없다. 아래 표의 표준 메시지 패키지는 ROS2 설치에 있어야 한다.
+
+2. 최신 공정
+차량 적재·B 1회 도킹 → P0 전륜 집기 → P+ 전륜 장착·해제·후퇴 →
+P0 후륜 장착과 전륜 체결 병렬 → P0 재장전 → P- 후륜 체결 →
+출차와 P0 복귀 병렬 → 출고 받침대 하역(placed) → 빈 AMR 충전 주차(charging).
+한 캐리지에 같은 쪽 장착·체결 로봇이 함께 실린다. 매거진은 P0 옆 레일 바깥에 고정이다.
+left: FL/RL, right: FR/RR. P+ 전륜 장착, P0 집기·후륜 장착·전륜 체결·재장전, P- 후륜 체결.
+물리 설비와 검증 시퀀서는 현재 한 차량·한 사이클 기준이다.
+
+3. 토픽·메시지·데이터
+다음 String은 모두 std_msgs/msg/String의 data 필드다. 대소문자와 구분자 ':'를 유지한다.
+
+/mount_robot/{left|right}/cmd
+  시퀀서 → 장착 로봇. <wheel>:<step>, 예: FL:pick
+  step: prepare, wait_tire, pick, transfer, align, insert, release, home, judge
+  같은 바퀴에서 이전 단계 완료 후 다음 단계로 진행한다. judge가 장착 최종 판정이다.
+/mount_robot/{left|right}/state
+  장착 로봇 → 시퀀서·모니터.
+  예: FL:pick:done / FL:pick:busy / FL:insert:fail:order
+  done=해당 단계 완료, busy=현재 요청에 대한 바쁨 응답, fail:<reason>=단계 실패.
+
+/fasten_robot/{left|right}/cmd
+  시퀀서 → 체결 로봇. 예: FL:tighten, FL:reload, RL:tighten
+  tighten=체결·소켓 분리·후퇴까지 수행. reload=너트 재장전이며 체결 완료와 다르다.
+/fasten_robot/{left|right}/state
+  예: FL:tighten:done / FL:reload:done / RL:tighten:fail:align
+
+/rail/{left|right}/cmd
+  시퀀서 → 캐리지. P+:move / P0:move / P-:move
+/rail/{left|right}/state
+  예: P+:move:done / P0:move:busy / P-:move:fail:fasten_not_clear
+  cmd 수신은 목적지 표시, 대응하는 done 수신만 도착 위치 표시다.
+
+/amr/work_station
+  std_msgs/msg/String. AMR의 정차 식별 JSON.
+  예: {"amr":"amr_1","order":"CN7_001","cycle":"1","station":"B","pose":{...}}
+  식별자는 예시다. 실제 받은 amr/order/cycle 값을 사용하고 하드코딩하지 않는다.
+  pose는 기존 발행 형식을 유지한다. 이 모니터의 개념 배치도는 pose를 실측 지도 위치로 사용하지 않는다.
+/wheel_cell/amr_release
+  std_msgs/msg/String. 시퀀서 → AMR. 정차 식별자에 허가 플래그를 추가한 JSON.
+  {"amr":"amr_1","order":"CN7_001","cycle":"1","station":"B",
+   "work_complete":true,"robots_clear":true,"load_retained":true,"route_clear":true}
+  식별자가 현재 작업과 일치하고 플래그 4개가 모두 true인 허가를 모니터가 관측한다.
+  실제 이동 안전 판단은 시뮬레이터 내부 인터록도 수행한다.
+/amr/state
+  std_msgs/msg/String. picked / docked* / undocked / placed / charging / fault.
+  placed=완성차 하역. charging=빈 AMR 충전 칸 주차, 현재 시퀀서의 전체 성공 종료.
+/clock
+  rosgraph_msgs/msg/Clock. clock.sec / clock.nanosec. 시뮬레이션 시간.
+  시각 역행 시 이전 사이클 관측을 비운다. 수신 중단은 일시정지·네트워크 단절을 구분하지 못한다.
+
+기타 기존 발행: /ground_truth, /odom (nav_msgs/msg/Odometry),
+/tf (tf2_msgs/msg/TFMessage), /amr/dock_pose (geometry_msgs/msg/PoseStamped).
+이 모니터는 위 기타 토픽을 기본 구독해 실제 위치를 그리지 않는다. 필요하면 토픽 탐색에서 확인한다.
+
+4. QoS와 발행 시점
+AMR 정차·상태·도킹 위치, 출차 허가: 그래프에서 Reliable / Transient Local / Keep Last 10을 명시한다.
+모니터는 /amr/work_station, /amr/state, /wheel_cell/amr_release에 이 설정을 사용한다.
+로봇·레일 cmd/state: 시퀀서는 depth=10 기본 프로필. 모니터는 Reliable / Volatile / Keep Last 10으로 구독한다.
+/clock: 모니터는 Best Effort / Volatile / Keep Last 10으로 구독한다.
+장치 명령은 단계 진입 시, 응답은 완료·실패·busy 때, AMR 상태는 변화 때 발행한다.
+상태가 주기적으로 재발행된다고 가정하지 않는다. 위치·시계 발행은 그래프 물리 틱 기준이다.
+실제 발행 QoS는 실행 PC에서 ros2 topic info <topic> --verbose로 최종 확인한다.
+
+5. 모니터 해석과 한계
+기본 설정의 wire.* 행에서 토픽·타입·필드를 변경한다. 저장 후 ROS2를 재연결하면 이전 관측이 초기화된다.
+wire.*의 수신 내용은 위 계약 전용 파서가 해석한다. 일반 신호용 충족 값/조건/값 변환은 적용하지 않는다.
+형식 자체가 바뀌면 cn7_monitor/rail_observer.py의 파서도 변경해야 한다.
+화살표는 중앙의 확정 phase가 아니라 마지막으로 관측한 명령·응답에서 표시한 대표 단계다.
+좌우 단계가 다르거나 판정·이동이 겹칠 수 있으므로 좌우 장치 상태를 함께 확인한다.
+한 번 받은 완료 결과는 5초 뒤 삭제하지 않는다. /clock 수신 중단 시 마지막 관측이라는 설명을 붙인다.
+차량 식별자가 없는 로봇 응답은 B 식별 맥락과 같은 장치의 대응 cmd를 모두 본 경우만 연결한다.
+중간 접속 때 지난 명령·응답은 복원하지 않는다. 서로 다른 활성 B 식별자가 섞이면 배분을 중지한다.
+시뮬레이션 시각 역행·재연결 시 관측을 초기화한다. 모든 재시작을 구분하는 전역 run_id는 아직 없다.
+차량 색은 표시 순서대로 빨강·파랑·노랑·초록·주황·하늘색이며, 화면 테스트의 다차량 표시는 실제 다차량 제어를 보장하지 않는다.
+
+6. 오류·예외 처리
+정식 운영 정책(재시도·복구·중단·안전 등급): 후속 합의 항목으로 남긴다.
+이미 존재하는 fail/busy를 화면에 표시하는 것은 지원하나 자동 복구 명령은 발행하지 않는다.
+
+7. 팀 공유 시 맞출 항목
+① 모든 프로세스 domain 101, 특히 그래프 생성 시 CN7_ROS_DOMAIN=101.
+② 최신 계약은 cn7_common/contract.py. /Parking·/Mount 단독 시험 계약과 혼용하지 않기.
+③ 체결 단계명은 fasten이 아닌 tighten. 완료는 <wheel>:<step>:done.
+④ 레일 cmd/state와 출차 허가 JSON을 기존 형식 그대로 사용하기.
+⑤ 차량 출고 placed와 AMR 충전 복귀 charging을 별도 상태로 취급하기.
+⑥ 모니터와 검증용 시퀀서는 공정 시작 전에 연결하기. 물리 셀은 한 번에 하나만 실행하기.
+⑦ 신규 /VehicleState, /Fasten, /agv/<id>/cmd를 필수 규격으로 추가하지 않기.
