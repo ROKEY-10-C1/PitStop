@@ -1,0 +1,115 @@
+{
+  "coarse": [],
+  "fine": [
+    [
+      {
+        "offset_m": 0.0,
+        "mag_delta_xyz_m": [
+          -0.65,
+          -0.15,
+          -0.1
+        ],
+        "mag_yaw_deg": 0.0,
+        "home_deg": null,
+        "phase_index": null,
+        "reload_rise_m": 0.12,
+        "ik_seed_deg": null
+      },
+      0
+    ],
+    [
+      {
+        "offset_m": 0.0,
+        "mag_delta_xyz_m": [
+          -0.65,
+          -0.15,
+          0.0
+        ],
+        "mag_yaw_deg": 0.0,
+        "home_deg": null,
+        "phase_index": null,
+        "reload_rise_m": 0.08,
+        "ik_seed_deg": null
+      },
+      0
+    ],
+    [
+      {
+        "offset_m": 0.0,
+        "mag_delta_xyz_m": [
+          -0.65,
+          -0.15,
+          0.0
+        ],
+        "mag_yaw_deg": 25.0,
+        "home_deg": null,
+        "phase_index": null,
+        "reload_rise_m": 0.12,
+        "ik_seed_deg": null
+      },
+      0
+    ],
+    [
+      {
+        "offset_m": 0.0,
+        "mag_delta_xyz_m": [
+          -0.65,
+          -0.15,
+          0.0
+        ],
+        "mag_yaw_deg": 0.0,
+        "home_deg": null,
+        "phase_index": 0,
+        "reload_rise_m": 0.12,
+        "ik_seed_deg": null
+      },
+      0
+    ],
+    [
+      {
+        "offset_m": 0.0,
+        "mag_delta_xyz_m": [
+          -0.65,
+          -0.15,
+          0.0
+        ],
+        "mag_yaw_deg": 0.0,
+        "home_deg": null,
+        "phase_index": null,
+        "reload_rise_m": 0.12,
+        "ik_seed_deg": [
+          0.0,
+          10.76,
+          -112.7,
+          179.99,
+          -33.44,
+          -53.98
+        ]
+      },
+      0
+    ],
+    [
+      {
+        "offset_m": 0.0,
+        "mag_delta_xyz_m": [
+          -0.65,
+          -0.15,
+          0.0
+        ],
+        "mag_yaw_deg": 0.0,
+        "home_deg": [
+          -0.0,
+          4.03,
+          -51.45,
+          80.99,
+          -15.8,
+          -24.29
+        ],
+        "phase_index": null,
+        "reload_rise_m": 0.12,
+        "ik_seed_deg": null
+      },
+      0
+    ]
+  ]
+}

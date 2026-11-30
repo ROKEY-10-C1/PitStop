@@ -57,11 +57,12 @@ class Settings:
     feed_lateral_error: float = .001
     motion_timeout: float = 20.
     phase_timeout: float = 6.
+    reload_rise_m: float = .12
 
 
 # 관측 및 USD 핸들. Pose 읽기만 바꾸면 비전/TF 관측을 연결할 수 있다.
 class FastenTask:
-    def __init__(self, stage, corner="FL", robot_path=None, load=None):
+    def __init__(self, stage, corner="FL", robot_path=None, load=None, *, root="/World"):
         if corner not in ("FL", "FR", "RL", "RR"):
             raise ValueError(f"Unknown corner {corner}")
         self.stage = stage
@@ -74,11 +75,13 @@ class FastenTask:
         self._frame_cache = None
 
         self.corner = corner
+        self.root = root
         side = "Left" if corner.endswith("L") else "Right"
         self.side = 1 if side == "Left" else -1
-        self.robot = robot_path or f"/World/{side}FastenRobot"
-        self.hub = f"/World/Live/{corner}/Hub"
-        self.wheel = f"/World/Live/{corner}/Wheel"
+        self.robot = robot_path or f"{root}/{side}FastenRobot"
+        self.magazine = f"{root}/{side}NutMagazine"
+        self.hub = f"{root}/Live/{corner}/Hub"
+        self.wheel = f"{root}/Live/{corner}/Wheel"
         self.flange = self.robot + "/link_6"
         self.tcp = self.flange + "/TCP"
         self.axes = tuple(f"{self.robot}/Head/Axis_{i}" for i in range(5))
@@ -289,7 +292,7 @@ class FastenController:
             return
         if self.state != "DONE" or self.operation != "reload" or self.load is None:
             raise RuntimeError("Fastening requires a completed reload")
-        self.task = FastenTask(self.task.stage, corner, self.task.robot, self.load)
+        self.task = FastenTask(self.task.stage, corner, self.task.robot, self.load, root=self.task.root)
         self.load = None
         self.metrics = {}
         self.locked = []
@@ -340,6 +343,7 @@ class FastenController:
         """현재 자세에서 직접 연결을 우선하고, 필요한 구간에만 접은 자세를 넣는다."""
         task = self.task
         cache = UsdGeom.XformCache()
+        origin_y = 0. if task.root == "/World" else task.get_world_pose(task.root, cache).xyz[1]
         if self.link_boxes is None:
             self.link_boxes = []
             for i in range(1, 7):
@@ -347,15 +351,14 @@ class FastenController:
                 low, high = np.array(mesh.GetExtentAttr().Get())
                 self.link_boxes.append(((low+high)/2, (high-low)/2))
         side = task.side
-        label = "Left" if side > 0 else "Right"
         obstacles = []
-        for prim in task.prim(f"/World/{label}NutMagazine").GetChildren():
+        for prim in task.prim(task.magazine).GetChildren():
             shape = UsdGeom.Boundable(prim)
             if shape:
                 bbox = Gf.BBox3d(Gf.Range3d(*(Gf.Vec3d(p) for p in shape.GetExtentAttr().Get())),
                                  cache.GetLocalToWorldTransform(prim)).ComputeAlignedRange()
                 obstacles.append((np.array(bbox.GetMin()), np.array(bbox.GetMax())))
-        car = task.get_world_pose("/World/Live/CN7", cache).xyz
+        car = task.get_world_pose(f"{task.root}/Live/CN7", cache).xyz
         obstacles.append((car+[-2.46, -.93, .55], car+[2.46, .93, 2.02]))
         # 로터와 장전 너트까지 포함하는 플랜지 기준 공구 외곽.
         radius = np.max(np.abs(task.offsets[:, :2]), axis=0)+.026
@@ -370,7 +373,7 @@ class FastenController:
                 middle = obs.base.point(position+rotation @ center)
                 extent = np.abs(world_rotation) @ half
                 low, high = middle-extent, middle+extent
-                if transit and side*middle[1]-extent[1] < TRAVEL_HALF_WIDTH+TRAVEL_MARGIN:
+                if transit and side*(middle[1]-origin_y)-extent[1] < TRAVEL_HALF_WIDTH+TRAVEL_MARGIN:
                     return False
                 for lower, upper in obstacles:
                     if (np.all(high > lower) and np.all(low < upper)
@@ -427,7 +430,7 @@ class FastenController:
             self.motion_time = 0.
         return not self.motion
 
-    def target_rotation(self, obs):
+    def target_rotation(self, obs, symmetry_index=0):
         # 허브 +Z는 바깥쪽, 공구 +Z는 스터드를 향한다. 72도 대칭을 이용해 가까운 위상을 선택한다.
         outward = obs.hub.rotation[:, 2]
         nominal = obs.hub.rotation @ np.diag([1., -1., -1.])
@@ -439,7 +442,8 @@ class FastenController:
             angles = np.arctan2(np.cross(a, b) @ outward, np.sum(a*b, axis=1))
             phase = np.angle(np.exp(1j*angles).mean())
             choices.append((abs(phase), phase, ids))
-        _, phase, self.mapping = min(choices, key=lambda choice: choice[0])
+        closest = min(range(len(choices)), key=lambda i: choices[i][0])
+        _, phase, self.mapping = choices[(closest + symmetry_index) % len(choices)]
         self.metrics["stud_mapping"] = self.mapping.tolist()
         self.metrics["pattern_phase_deg"] = float(np.rad2deg(phase))
         self.hub_tool_rotation = obs.hub.rotation.T @ (
@@ -532,8 +536,9 @@ class FastenController:
     def lock(self, obs):
         # 새 관절을 모두 비활성 상태로 준비한다. 교대 중에는 물리 스텝을 진행하지 않는다.
         task = self.task
-        paths = [f"/World/FastenedJoints/{task.corner}/Nut_{i}" for i in range(5)]
-        clamp = f"/World/FastenedJoints/{task.corner}/WheelClamp"
+        root = f"{task.root}/FastenedJoints/{task.corner}"
+        paths = [f"{root}/Nut_{i}" for i in range(5)]
+        clamp = f"{root}/WheelClamp"
         if any(task.stage.GetPrimAtPath(path) for path in (*paths, clamp)):
             raise RuntimeError("A hub attachment already exists")
         try:
@@ -678,10 +683,10 @@ class FastenController:
                 if hold.GetJointEnabledAttr().Get():
                     raise RuntimeError("Socket retention remains enabled")
                 self.task.check_joint(
-                    UsdPhysics.FixedJoint.Get(self.task.stage, f"/World/FastenedJoints/{self.task.corner}/Nut_{i}"),
+                    UsdPhysics.FixedJoint.Get(self.task.stage, f"{self.task.root}/FastenedJoints/{self.task.corner}/Nut_{i}"),
                     self.task.hub, self.task.nuts[i])
             self.task.check_joint(
-                UsdPhysics.FixedJoint.Get(self.task.stage, f"/World/FastenedJoints/{self.task.corner}/WheelClamp"),
+                UsdPhysics.FixedJoint.Get(self.task.stage, f"{self.task.root}/FastenedJoints/{self.task.corner}/WheelClamp"),
                 self.task.hub, self.task.wheel)
             if max(shifts) > s.seat_error:
                 raise RuntimeError("Nut moved relative to the hub after retreat")
@@ -701,9 +706,8 @@ class FastenController:
             return
         obs = self.task.observe()
         if self.state == "RELOAD_PLAN":
-            side = "Left" if self.task.side > 0 else "Right"
             cache = UsdGeom.XformCache()
-            outlets = [UsdGeom.Cylinder.Get(self.task.stage, f"/World/{side}NutMagazine/Outlet_{i}")
+            outlets = [UsdGeom.Cylinder.Get(self.task.stage, f"{self.task.magazine}/Outlet_{i}")
                        for i in range(5)]
             if not all(outlets):
                 raise RuntimeError("Missing magazine outlets")
@@ -711,10 +715,11 @@ class FastenController:
                 [0., 0., outlet.GetHeightAttr().Get()/2]) for outlet in outlets])
             self.reload_outlets = tops
             self.reload_tcp = tops.mean(axis=0) + np.array([0., 0., .015])
-            self.reload_rotation = np.diag([1., -1., -1.])
+            magazine = self.task.get_world_pose(self.task.magazine, cache)
+            self.reload_rotation = magazine.rotation @ np.diag([1., -1., -1.])
             reach = np.linalg.norm(obs.tcp.xyz-obs.flange.xyz)
             pick = self.reload_tcp-self.reload_rotation[:, 2]*reach
-            pre = pick + np.array([0., 0., .12])
+            pre = pick + np.array([0., 0., self.config.reload_rise_m])
             self.reload_pre = self.solve(obs, pre, self.reload_rotation, fallback=True)
             self.reload_at = self.arm.solve(np.zeros(3), obs.base.rotation.T @ (pick-obs.base.xyz),
                                             side=self.task.side, previous=self.reload_pre, fallback=False,
@@ -753,19 +758,21 @@ class FastenController:
     def spawn_batch(self, obs):
         task = self.task
         stage = task.stage
-        prefix = f"/World/ReloadedNuts/{task.robot.rsplit('/', 1)[-1]}"
+        prefix = f"{task.root}/ReloadedNuts/{task.robot.rsplit('/', 1)[-1]}"
         batch = 1
         while stage.GetPrimAtPath(f"{prefix}/Batch_{batch}"):
             batch += 1
         root = f"{prefix}/Batch_{batch}"
         nuts, holds = [], []
         asset = stage.GetRootLayer().customLayerData.get("fastenNutAsset", "FastenNut.usda")
+        frame = task.get_world_pose(task.root, UsdGeom.XformCache())
         try:
             for i, (rotor, offset) in enumerate(zip(obs.rotors, task.hold_offsets)):
                 path = f"{root}/Nut_{i}"
                 nut = UsdGeom.Xform.Define(stage, path).GetPrim()
                 nut.GetReferences().AddReference(str(ASSETS / asset), "/Nut")
-                set_initial_pose(nut, rotor.point(offset), rotor.rotation)
+                set_initial_pose(nut, frame.rotation.T @ (rotor.point(offset)-frame.xyz),
+                                 frame.rotation.T @ rotor.rotation)
                 for part, material in (("Hex", "Zinc"), ("Cone", "MachinedAlloy")):
                     mesh = stage.GetPrimAtPath(f"{path}/Visual/{part}")
                     if mesh:
@@ -976,12 +983,12 @@ class FastenCell:
         # AMR 선형 경로 전체를 덮는 보수적인 횡방향 분리 검사.
         cache = UsdGeom.XformCache()
         reader = self.controllers[0].task
+        origin_y = 0. if reader.root == "/World" else reader.get_world_pose(reader.root, cache).xyz[1]
         if self.clearances is None:
             self.clearances = []
             self.static_clearance = float("inf")
             for robot in self.controllers:
-                label = "Left" if robot.task.side > 0 else "Right"
-                for root in (robot.task.robot, f"/World/{label}NutMagazine"):
+                for root in (robot.task.robot, robot.task.magazine):
                     for prim in Usd.PrimRange(self.stage.GetPrimAtPath(root)):
                         shape = UsdGeom.Boundable(prim)
                         if not shape or "/Nut/" in str(prim.GetPath()):
@@ -999,28 +1006,28 @@ class FastenCell:
                             else:
                                 self.static_clearance = min(
                                     self.static_clearance,
-                                    self.box_clearance(robot.task.side, xform, center, half),
+                                    self.box_clearance(robot.task.side, xform, center, half, origin_y),
                                 )
         # 차폭, 휠 외곽 및 여유를 포함한 통과 영역은 ±1.06 m다.
         clearance = self.static_clearance
         for side, path, center, half in self.clearances:
             xform = reader.get_world_matrix(path, cache)
-            clearance = min(clearance, self.box_clearance(side, xform, center, half))
+            clearance = min(clearance, self.box_clearance(side, xform, center, half, origin_y))
         for robot in self.controllers:
             if robot.load:
                 for path in robot.load[0]:
                     p = robot.task.get_world_pose(path, cache).xyz
-                    clearance = min(clearance, robot.task.side*p[1]-.026-TRAVEL_HALF_WIDTH)
+                    clearance = min(clearance, robot.task.side*(p[1]-origin_y)-.026-TRAVEL_HALF_WIDTH)
         self.metrics["reload_lane_clearance_mm"] = min(
             self.metrics.get("reload_lane_clearance_mm", float("inf")), clearance*1000)
         if clearance < TRAVEL_MARGIN:
             raise RuntimeError(f"Reload arm entered AMR travel corridor: {clearance*1000:.1f} mm")
 
     @staticmethod
-    def box_clearance(side, xform, center, half):
+    def box_clearance(side, xform, center, half, origin_y=0.):
         # 세 축의 Scale을 포함한 Y 투영에서 통과 영역에 가장 가까운 면을 구한다.
         half_y = sum(abs(xform[i][1])*half[i] for i in range(3))
-        return side*xform.Transform(center)[1]-half_y-TRAVEL_HALF_WIDTH
+        return side*(xform.Transform(center)[1]-origin_y)-half_y-TRAVEL_HALF_WIDTH
 
     def update(self, dt):
         if self.state in ("DONE", "FAILED"):
