@@ -66,6 +66,9 @@ class FastenTask:
         if corner not in ("FL", "FR", "RL", "RR"):
             raise ValueError(f"Unknown corner {corner}")
         self.stage = stage
+        self.vision_target = None
+        self.wrist_boxes = ()
+        self.prefit_joint = None
 
         import omni.physx
 
@@ -241,16 +244,20 @@ class FastenTask:
         flange, *rotors = Rotation.from_quat(quats).as_matrix()
         return flange, rotors
 
-    def observe(self):
+    def observe(self, *, truth=False):
         cache = UsdGeom.XformCache()
-        hub = self.get_world_pose(self.hub, cache)
-        outward = hub.rotation[:, 2]
-        tips = []
-        for stud, tip, top_z in self.studs:
-            center = self.get_world_pose(stud, cache).xyz
-            end = self.get_world_pose(tip, cache).point([0., 0., top_z])
-            tips.append(center + outward * ((end-center) @ outward))
-        tips = np.array(tips)
+        if self.vision_target is not None and not truth:
+            hub, tips = self.vision_target
+            outward = hub.rotation[:, 2]
+        else:
+            hub = self.get_world_pose(self.hub, cache)
+            outward = hub.rotation[:, 2]
+            tips = []
+            for stud, tip, top_z in self.studs:
+                center = self.get_world_pose(stud, cache).xyz
+                end = self.get_world_pose(tip, cache).point([0., 0., top_z])
+                tips.append(center + outward * ((end-center) @ outward))
+            tips = np.array(tips)
         # 시스템 모델의 안착면을 사용하고, 반경 방향으로는 각 스터드의 실측 위치를 유지한다.
         seats = tips + np.outer(NUT_SEAT - (tips-hub.xyz) @ outward, outward)
         return Observation(
@@ -367,7 +374,16 @@ class FastenController:
 
         def clear(q):
             frames = self.arm.fk(np.zeros(3), q)
-            bounds = (*zip(frames, self.link_boxes), (frames[-1], tool))
+            flange_position, flange_rotation, _ = frames[-1]
+            for wrist_center, wrist_half in task.wrist_boxes:
+                for (position, rotation, _), (center, half) in zip(frames[:-1], self.link_boxes):
+                    local_rotation = flange_rotation.T @ rotation
+                    local_center = flange_rotation.T @ (position - flange_position) + local_rotation @ center
+                    if boxes_overlap(local_center, local_rotation, half,
+                                     wrist_center - wrist_half, wrist_center + wrist_half):
+                        return False
+            bounds = (*zip(frames, self.link_boxes), (frames[-1], tool),
+                      *((frames[-1], box) for box in task.wrist_boxes))
             for (position, rotation, _), (center, half) in bounds:
                 world_rotation = obs.base.rotation @ rotation
                 middle = obs.base.point(position+rotation @ center)
@@ -541,15 +557,20 @@ class FastenController:
         clamp = f"{root}/WheelClamp"
         if any(task.stage.GetPrimAtPath(path) for path in (*paths, clamp)):
             raise RuntimeError("A hub attachment already exists")
+        # PhysX joint anchors must be expressed in the actual rigid-body frame.
+        attachment = (obs.hub if task.vision_target is None
+                      else task.get_world_pose(task.hub, UsdGeom.XformCache()))
         try:
-            enabled = [self.fixed_joint(task.stage, path, task.hub, nut, obs.hub, pose)
+            enabled = [self.fixed_joint(task.stage, path, task.hub, nut, attachment, pose)
                        for path, nut, pose in zip(paths, task.nuts, obs.nuts)]
             # 시스템 너트 체결 후의 휠 고정력을 허브-림 강체 관절로 모사한다.
             # 기존 상대 자세에서 붙잡으므로 림을 이동시키거나 물리 나사산을 계산하지 않는다.
-            enabled.append(self.fixed_joint(task.stage, clamp, task.hub, task.wheel, obs.hub, obs.wheel))
+            enabled.append(self.fixed_joint(task.stage, clamp, task.hub, task.wheel, attachment, obs.wheel))
             for hold in task.holds:
                 if not hold.CreateJointEnabledAttr().Set(False):
                     raise RuntimeError("Socket retention could not be released")
+            if task.prefit_joint is not None and not task.prefit_joint.Set(False):
+                raise RuntimeError("Temporary wheel retention could not be released")
             for attr in enabled:
                 if not attr.Set(True):
                     raise RuntimeError("Hub joint could not be enabled")
@@ -557,6 +578,8 @@ class FastenController:
         except Exception:
             for hold in task.holds:
                 hold.CreateJointEnabledAttr().Set(True)
+            if task.prefit_joint is not None:
+                task.prefit_joint.Set(True)
             for path in (*paths, clamp):
                 task.stage.RemovePrim(path)
             raise
