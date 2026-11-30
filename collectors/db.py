@@ -21,6 +21,30 @@ def connect(url, schema="public"):
     return conn
 
 
+RECORDING_COLS = ("recording_id", "run_id", "vehicle", "actor", "wheel", "step", "attempt", "reason",
+                  "bucket", "object_key", "format", "size_bytes", "sha256", "sim_start_s", "sim_end_s",
+                  "topics", "created_at")
+
+
+def insert_recording(conn, recording):
+    """MCAP 같은 원본 파일의 메타데이터만 넣는다. 파일 본문은 MinIO에 둔다."""
+    from psycopg.types.json import Jsonb
+    values = dict(recording)
+    cols = [c for c in RECORDING_COLS if c in values]
+    if not cols:
+        raise ValueError("recording에 넣을 열이 없음")
+    row = [Jsonb(values[c]) if isinstance(values[c], (dict, list)) else values[c] for c in cols]
+    sql = (f"INSERT INTO recordings ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))}) "
+           "ON CONFLICT (recording_id) DO NOTHING")
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, row)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def insert(conn, rows):
     """한 트랜잭션으로 넣는다. 실패하면 되돌리고 예외를 그대로 낸다."""
     from psycopg.types.json import Jsonb

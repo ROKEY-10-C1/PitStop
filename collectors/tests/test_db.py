@@ -68,3 +68,16 @@ def test_connect_twice_keeps_tables(conn):
     schema = fetch(conn, "SELECT current_schema()")[0][0]
     db.connect(URL, schema).close()                      # 다시 연결해도 표·자료 그대로
     assert fetch(conn, "SELECT count(*) FROM runs") == [(1,)]
+
+
+def test_recording_metadata_inserted(conn):
+    db.insert(conn, one_run())
+    rec = dict(recording_id="22222222-2222-4222-8222-222222222222", run_id=RUN, vehicle=1, actor="mount_left",
+               wheel="FL", step="judge", attempt=1, reason="fail", bucket="cn7-cell-bags",
+               object_key="runs/%s/FL/judge/1.mcap" % RUN, format="mcap", size_bytes=1234,
+               sha256="deadbeef", sim_start_s=1.0, sim_end_s=2.0, topics=["/clock", "/mount_robot/left/state"])
+    db.insert_recording(conn, rec)
+    db.insert_recording(conn, rec)                       # 같은 recording_id는 한 번만
+    assert fetch(conn, "SELECT bucket, object_key, reason, format FROM recordings") == [
+        ("cn7-cell-bags", "runs/%s/FL/judge/1.mcap" % RUN, "fail", "mcap")]
+    assert fetch(conn, "SELECT count(*) FROM recordings") == [(1,)]

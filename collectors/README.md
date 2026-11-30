@@ -4,14 +4,15 @@ ROS2 토픽을 받아 중앙 PostgreSQL(이 PC 10.10.0.4, DB `cell`)에 쌓는�
 
 ## 셀 수집기 (`collector.py`)
 
-운영 셀 PC(10.10.0.2)가 도메인 102로 내는 레일 셀 토픽 → 표 4개.
+운영 셀 PC(10.10.0.2)가 도메인 102로 내는 레일 셀 토픽 → PostgreSQL 요약. 고주파 원본(관절/F-T/pose)은 DB에 넣지 않고 MinIO의 MCAP 파일로 두며, DB에는 `recordings` 메타데이터만 남긴다.
 
 | 표 | 무엇 |
 |---|---|
 | `runs` | 실행 1회. `/clock`이 뒤로 가면 새 실행, AMR `charging`(ok)·`fault`에서 끝. `complete` = 처음부터 끝까지 받았나 |
-| `step_results` | 로봇 칸 명령(`FL:pick`, `P+:move`)과 답(`…:done`, `…:fail:<이유>`) 짝 1개 = 1줄. 실패·재시도(`attempt`)도. AMR 구간도 `actor=amr`로: `inbound`(집기→도킹), `cell_work`(도킹→언도크), `outbound`(언도크→출고 칸), `return`(출고 칸→충전 칸) |
+| `step_results` | 로봇 칸 명령(`FL:pick`, `P+:move`)과 답(`…:done`, `…:fail:<이유>`) 짝 1개 = 1줄. 실패·재시도(`attempt`)도. `metrics`(JSONB)는 단계 요약용. AMR 구간도 `actor=amr`로: `inbound`(집기→도킹), `cell_work`(도킹→언도크), `outbound`(언도크→출고 칸), `return`(출고 칸→충전 칸) |
 | `wheel_results` | 실행 끝에 바퀴마다: 장착(`judge` done), 체결(`tighten` done), 재시도 수 |
 | `events` | AMR 상태, 정차·출발 허가, 셀 이벤트, 짝 없는 답·형식이 틀린 메시지 |
+| `recordings` | MinIO MCAP 메타데이터(`bucket`, `object_key`, 토픽, 시간 범위, 크기, sha256). `reason`은 `fail`(실패 전부)·`sample`(성공 장착·체결 약 10회에 1번)·`manual`(수동). 원본 파일 본문은 MinIO에 저장 |
 
 규칙: [설계 4.1절](../docs/superpowers/specs/2026-11-30-cell-data-collector-design.md). 토픽 이름은 `cn7_common/contract.py`.
 
@@ -49,7 +50,7 @@ pm2 save                            # 목록을 바꾼 뒤(재부팅 때 이 목
 pm2 start collectors/ecosystem.config.js && pm2 save
 (crontab -l; echo '@reboot sleep 20 && PATH=/home/rokey/.cn7/node/bin:/usr/bin:/bin /home/rokey/.cn7/node/bin/pm2 resurrect >> /home/rokey/.pm2/reboot.log 2>&1') | crontab -
 ```
-- 토픽에 없어서 남기지 못하는 것: seed·설정·git 커밋, 압입 힘·거리, 바퀴 간격·기울기.
+- 토픽에 없어서 남기지 못하는 것: seed·설정·git 커밋. 압입 힘·거리·바퀴 간격·기울기 같은 단계 요약은 `step_results.metrics`(JSONB)로 붙이고, 관절/F-T/pose 원본은 MinIO MCAP + `recordings` 메타데이터로 남긴다.
 
 ## 시험
 

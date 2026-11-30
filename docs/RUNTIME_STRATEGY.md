@@ -124,9 +124,9 @@
 | 단계 결과 (시간, 성공·실패, 핵심 측정값) | 단계가 끝날 때 1줄. **성공·실패 모두** | `step_results` |
 | 바퀴 최종 결과 (간격, 기울기, 체결 여부) | 바퀴 공정이 끝날 때 1줄 | `wheel_results` |
 | 상태 변화, 알람, 인터록 | 바뀔 때만 | `events` |
-| 연속 신호 (힘, 관절, 포즈) | **실패(fail·retry) 때만**, 직전 2~3 s | `failure_snapshots` (BYTEA) |
+| 연속 신호 (힘, 관절, 포즈) | **필요 구간만** rosbag2(MCAP) 파일. DB에는 넣지 않는다 | MinIO 파일 + `recordings` 메타데이터 |
 
-성공률·실패 유형 통계는 `step_results`·`wheel_results`로 낸다. 실패 원인을 깊게 볼 때만 `failure_snapshots`를 같은 키(`run_id`, vehicle, wheel, step, attempt)로 찾는다.
+성공률·실패 유형 통계는 `step_results`·`wheel_results`로 낸다. 실패 원인을 깊게 볼 때는 `recordings`에서 같은 실행/단계의 MCAP 경로를 찾아 MinIO에서 내려받아 분석한다.
 
 단계 이름:
 - 장착: `approach`, `grip`, `lift`, `pull_in`, `upright`, `align`, `insert`, `release`, `retract`, `return` (GOALS.md 셀 단계표)
@@ -156,12 +156,11 @@ CREATE TABLE IF NOT EXISTS events (
   run_id UUID REFERENCES runs, seq INTEGER, sim_s REAL, source TEXT, code TEXT, detail TEXT,
   PRIMARY KEY (run_id, seq));
 
-CREATE TABLE IF NOT EXISTS failure_snapshots (
-  run_id UUID REFERENCES runs, vehicle SMALLINT, wheel TEXT, step TEXT, attempt SMALLINT,
-  sim_s REAL, fail_code TEXT, hz INTEGER, signals JSONB,       -- 신호 이름·단위
-  data BYTEA, bytes INTEGER,                                   -- 직전 2~3 s 신호 (npz 바이트)
-  pinned BOOLEAN DEFAULT FALSE, deleted_at TIMESTAMPTZ,
-  PRIMARY KEY (run_id, vehicle, wheel, step, attempt));
+CREATE TABLE IF NOT EXISTS recordings (
+  recording_id UUID PRIMARY KEY, run_id UUID REFERENCES runs, vehicle SMALLINT, actor TEXT, wheel TEXT,
+  step TEXT, attempt SMALLINT, reason TEXT, bucket TEXT NOT NULL, object_key TEXT NOT NULL,
+  format TEXT NOT NULL DEFAULT 'mcap', size_bytes BIGINT, sha256 TEXT, sim_start_s REAL, sim_end_s REAL,
+  topics JSONB, created_at TIMESTAMPTZ DEFAULT now());
 
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
 ```
@@ -169,7 +168,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
 - `run_id`는 Isaac PC에서 `uuid4()`로 만든다. 여러 PC가 동시에 써도 겹치지 않는다. `host`로 PC별 차이(GPU, 버전)를 비교한다.
 - 모든 테이블에 기본 키가 있어 같은 행을 두 번 보내도 `INSERT ... ON CONFLICT DO NOTHING`으로 중복이 생기지 않는다. 재전송이 안전하다.
 - `metrics`는 단계마다 측정값이 달라 JSONB로 둔다(align: 중심 mm·위상 °·기울기 °, insert: 힘 N·간격 mm). `metrics->>'gap_mm'`로 조회하고, 자주 쓰는 값은 나중에 컬럼으로 올린다.
-- 양: 차 1대에 약 100줄, 600회에 약 6만 줄. 스냅샷은 실패 1건에 약 150 KB.
+- 양: 차 1대에 약 100줄, 600회에 약 6만 줄. MCAP 원본은 MinIO에 두고 DB에는 메타데이터 행만 둔다.
 - 조회 예:
 
 ```sql
@@ -191,18 +190,20 @@ SELECT r.host, AVG(w.total_s) FROM wheel_results w JOIN runs r USING(run_id) GRO
 - 스키마는 writer가 시작할 때 `CREATE TABLE IF NOT EXISTS`로 맞추고 `schema_version`을 확인한다. 버전이 다르면 전송을 멈추고 알린다(로컬 임시 저장은 계속).
 - 백업은 관제 PC에서 하루 1번 `pg_dump`.
 
-### 저장 경로 (Isaac 안 비동기 writer, 로컬 임시 저장 → 중앙 전송)
+### 저장 경로 (요약은 PostgreSQL, 원본은 MinIO)
+
 ```
-메인 스레드 (물리 루프)             writer 스레드 (1개)
-  단계 끝 → queue.put(행)   ──▶   ① 로컬 outbox.sqlite3에 기록 (sent=0)
-  실패 → queue.put(스냅샷)  ──▶   ② 중앙 PostgreSQL로 묶어서 전송
-  (넣고 바로 다음 스텝)            ③ 성공한 행만 sent=1
-                                   연결 실패 → 로컬에 계속 쌓고, 몇 초 뒤 재시도
+ROS2 토픽
+  ├─ cmd/state/amr/clock  → collector → PostgreSQL(runs/step_results/wheel_results/events)
+  ├─ /cell/step_result    → collector → step_results.metrics(JSONB) 요약
+  └─ telemetry(선택 구간) → rosbag2(MCAP) → 로컬 SSD 임시 저장 → MinIO 업로드
+                                                └─ PostgreSQL recordings 메타데이터(object_key, 토픽, 시간, sha256)
 ```
-- 로컬 임시 저장소(`$CELL_DATA_DIR/outbox.sqlite3`, 기본 `data/`)를 먼저 쓰고 중앙으로 보낸다. 중앙 DB나 네트워크가 끊겨도 기록이 사라지지 않고, 다시 연결되면 밀린 것부터 올라간다.
-- 전송된 행은 로컬에서 7일 뒤 지운다. 실패 스냅샷 BLOB도 전송 뒤 로컬에서 지운다.
-- 제어 코드는 결과 sink 인터페이스(`sink.step_done(...)` 등)만 부른다. 저장 방식이 바뀌어도 제어 코드는 바뀌지 않는다. `/cell/step_result` 발행은 모니터링·외부 노드용으로 함께 한다.
-- 중앙 DB 없이 혼자 돌릴 때(`CELL_DB_URL` 없음)는 로컬 outbox에만 쌓인다. 나중에 접속 정보를 주고 실행하면 밀린 것이 올라간다.
+
+- PostgreSQL에는 요약과 메타데이터만 넣는다. 관절/F-T/pose 원본 시계열은 넣지 않는다.
+- MCAP는 로컬 SSD에 먼저 완전히 기록한 뒤 MinIO로 올린다. 녹화 중 네트워크 저장소를 직접 쓰지 않는다.
+- `recordings`에는 `run_id`, 단계 키, `bucket/object_key`, 토픽 목록, 시간 범위, 크기, 실패 코드/사유를 남겨 DB에서 바로 파일을 찾게 한다.
+- 대용량 MCAP 보관기간은 MinIO lifecycle로 관리하고, DB 요약은 더 길게 유지할 수 있다.
 - writer 스레드 구현 규칙:
   - 스레드는 하나만 둔다(물리 메인 스레드 + writer 1개). 로컬 SQLite와 중앙 연결 모두 이 스레드가 다룬다.
   - 메인 스레드는 `queue.put()`만 한다. `asyncio`는 쓰지 않는다(Kit 이벤트 루프와 충돌). 별도 프로세스도 두지 않는다.
@@ -213,14 +214,20 @@ SELECT r.host, AVG(w.total_s) FROM wheel_results w JOIN runs r USING(run_id) GRO
   - PostgreSQL 드라이버(`psycopg`)는 Isaac Python(3.11)에 설치한다. 설치 방법은 README에 적는다.
   - Stop·종료 때 `close()`로 종료 신호를 넣고 `join()`한다. 데몬 스레드라 그냥 끝내면 큐에 남은 기록이 사라진다. 종료 때 중앙 전송이 안 끝나도 로컬 outbox에는 남는다.
 
-### 실패 스냅샷 관리
-- 스냅샷은 파일이 아니라 중앙 DB의 `failure_snapshots.data`(BYTEA)로 저장한다. 하나가 약 150 KB(240 Hz × 3 s × 신호 약 50개, npz 압축 전)라 DB에 넣어도 부담이 없고, 메타와 데이터가 한 트랜잭션으로 들어가 반쪽 파일·고아 파일·경로 문제가 없다.
-- 보관 규칙 (관제 PC의 정리 스크립트 하나로 적용):
-  - `(step, fail_code)`마다 최근 20개만 데이터를 남긴다.
-  - 30일 지난 데이터는 지운다.
-  - 보고서·트러블슈팅에 쓴 것은 `pinned=TRUE`로 두고 지우지 않는다.
-  - 지울 때 행은 남기고 `data=NULL`, `deleted_at`만 채운다. 실패 통계는 유지한다.
-- 파일로 두는 예외: rosbag2(mcap), 녹화 영상처럼 원래 파일 형식이거나 수백 MB인 것. 이런 것만 파일로 두고 DB에는 경로를 넣는다. 녹화 영상은 실패 때 자동으로 남기지 않고 `--record` 실행에서만 만든다.
+### MCAP 원본 관리 (MinIO)
+- 원본 시계열은 rosbag2 MCAP 파일로 저장하고 MinIO에 둔다. PostgreSQL `recordings`에는 파일 본문이 아니라 메타데이터만 저장한다.
+- 권장 흐름: 로컬 SSD에 기록 완료 → sha256/크기 계산 → MinIO 업로드 → `recordings`에 `bucket/object_key` INSERT.
+- 녹화 대상(`recordings.reason`): 실패만 남기면 비교할 정상 곡선이 없으므로 성공 샘플도 남긴다. 녹화기는 최근 구간을 메모리 링 버퍼로 들고 있다가 아래 조건에서 앞뒤 구간을 파일로 쓴다.
+
+  | reason | 언제 | 양 |
+  |---|---|---|
+  | `fail` | 실패·재시도가 난 단계, 앞뒤 몇 초 포함 | 전부 |
+  | `sample` | 성공한 장착·체결 단계 | 약 10회에 1번 |
+  | `manual` | 사람이 요청할 때(시험·튜닝, ROS 서비스나 토픽으로 트리거) | 필요할 때 |
+
+  `sample`은 정상 기준선이 되어 실패 곡선과 비교하거나 이상 탐지·학습에 쓴다. 앞뒤 초와 샘플 간격은 설정으로 둔다(미정, 구현 때 정함).
+- 보관 규칙: 실패/디버그/대표 샘플은 길게 유지, 일반 디버그는 MinIO lifecycle로 만료. 파일을 지울 때도 실패 요약(`step_results`, `events`)은 DB에 남길 수 있다.
+- MinIO 접근 정보(endpoint, access key, secret, bucket)는 `.env`/환경변수로 관리하고 저장소에 커밋하지 않는다.
 
 ### 끄는 것 (성능)
 - 현재 공정 시뮬레이션·데이터 수집에는 Nav2·RViz가 필요 없다.
