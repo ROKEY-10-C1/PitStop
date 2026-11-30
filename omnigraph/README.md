@@ -66,7 +66,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 ./omnigraph/tools/cell_sequencer.sh
 ```
 
-- `CN7_AUTO_RELEASE`: A/B/C 자동 허가 시간(s, 기본 2.0), `none`이면 `/wheel_cell/amr_release`만 기다린다. 빌드 때 정해진다.
+- `CN7_AUTO_RELEASE`: B 출발 자동 허가 시간(s, 기본 2.0), `none`이면 `/wheel_cell/amr_release`만 기다린다. 빌드 때 정해진다.
 - `CN7_START=B`: 차를 실은 AMR이 B에 도킹한 상태로 시작(입고 칸~게이트 생략, 시험용). 기본은 입고 칸 1에서 출발.
 - `CN7_ROS_DOMAIN`(기본 177): 그래프 ROS2 domain. 같은 LAN(10.10.0.x)에 다른 PC의 셀이 177로 떠 있으면 `/clock`·상태가 섞이므로 혼자 시험할 때 다른 값을 쓴다. 시퀀서(`cell_sequencer.sh`)도 같은 값을 따른다.
 - `CN7_RAIL_SPEED`(기본 1.0 m/s): 캐리지 최고 속도. 2.72 m에 약 6 s.
@@ -94,7 +94,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 - 두 캐리지는 처음부터 시작 위치(장착 P+, 체결 F)에 있다(`rail.home`, `rail.fasten_home`). 집기 단계(prepare·wait_tire·pick)는 캐리지가 `rail.pick`(P+)에 있을 때만 받는다.
 - 시퀀서 순서(좌우 동시): 장착 — `P+:move` → (도킹 전) FL 집기·`stage`(허브 바깥 450 mm 대기) → (도킹) transfer … judge → RL 집기 → `RL:stage` ‖ `P0:move`(든 채, 가는 동안 세움) → RL transfer … judge → `P+:move`. 체결 — 도킹 때 `FL:tighten`, `FL:reload`, `RL:tighten`을 한꺼번에 보내고 설비가 바퀴 놓기·체결 캐리지 위치(F/R)를 맞춰 하나씩 시작한다. 후륜 장착 단계에 들어가면 B 허가.
 - 캐리지: 보이지 않는 키네마틱 강체. 로봇 `root_joint`를 캐리지에 붙이고(관절 묶음 밖 고정 관절, PhysX 제약), 장착 로봇은 관절 묶음 뿌리를 `world` 링크로 옮겨 DOF 순서(joint1~6)를 지킨다. 이동은 quintic, 2.72 m에 약 6 s.
-- 너트 매거진은 레일 바깥(y ±3.25)에 고정, 재장전은 P0. 공장 장면의 보이기용 체결 로봇·매거진 사본은 비활성화한다. A·C 바닥 클램프는 끄고 도크 바닥판은 B 한 대 분량(4.95 m)으로 줄인다.
+- 너트 매거진은 레일 바깥(y ±3.25)에 고정, 재장전은 R. 공장 장면의 보이기용 체결 로봇·매거진 사본은 비활성화한다. 공장 장면의 리플레이용 레일(`/World/Factory/<side>Rail`)은 끈다. 도크 바닥판·클램프는 처음부터 B 한 대 분량이다.
 - 새로 티칭하는 위치(P+ 전륜 등)도 레이저 정렬을 한다(시각 2회만이면 0.4 mm가 남아 파일럿 끝에서 걸렸다).
 - 집기 직후(벨트 위 50 mm)에 캐리지를 움직이면 먼저 250 mm 위로 들어 올린다(그대로 옆으로 가면 픽업 구역 가이드에 걸려 타이어가 빠졌다). 이동이 끝나면 장착 로봇 IK 기준(`set_base`)과 그 사이클의 World 점(`shift_world`)을 옮긴다.
 - 캐리지 이동 인터록: 그 쪽 두 로봇이 쉬고(장착 로봇 judge 중은 허용: 놓고 접은 뒤 휠만 관찰), 장착 로봇 마지막 단계가 집기·홈·판정, 체결 로봇이 대기·재장전 완료·PARK 복귀일 때만.
@@ -119,7 +119,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 | `/clock` | rosgraph_msgs/Clock | 시뮬레이션 시계 |
 | `/ground_truth`, `/odom` | nav_msgs/Odometry | AMR 자세 (매 물리 스텝, B~C는 물리 AMR) |
 | `/tf` | tf2_msgs/TFMessage | odom → base_link |
-| `/amr/work_station` | std_msgs/String | A/B/C 정차 JSON (`amr`, `order`, `cycle`, `station`, `pose`) |
+| `/amr/work_station` | std_msgs/String | B 정차 JSON (`amr`, `order`, `cycle`, `station`, `pose`) |
 | `/amr/state` | std_msgs/String | `picked`, `docked*`, `undocked`, `placed`, `charging`(충전 칸 주차, 공정 끝), `fault` (바뀔 때 1번) |
 | `/amr/dock_pose` | geometry_msgs/PoseStamped | 도킹 확인 위치 |
 | `/mount_robot/<side>/state`, `/fasten_robot/<side>/state` | std_msgs/String | `<wheel>:<step>:done\|fail:<r>\|busy` |

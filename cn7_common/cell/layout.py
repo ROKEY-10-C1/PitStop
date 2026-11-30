@@ -12,7 +12,8 @@ from .fitment import BODY_LENGTH, WHEELBASE
 @dataclass(frozen=True)
 class Layout:
     # Provisional design values, configurable with CELL_LAYOUT_CONFIG.
-    dock_x: float = -.45
+    # The AMR docks once at B (rail cell, 2026-11-29); the robots travel on rails.
+    dock_x: float = 2.27
     exit_x: float = 7.20
     # East return aisle: past the forward exit the loaded AMR keeps going +x to this x, then crabs -y
     # to the outbound buffer lane (mirror of the west aisle at process.AMR_GATE_X). The car body
@@ -28,8 +29,7 @@ class Layout:
 
     @property
     def stops(self):
-        return (self.dock_x, self.dock_x + WHEELBASE,
-                self.dock_x + 2 * WHEELBASE, self.exit_x)
+        return (self.dock_x, self.exit_x)
 
 
 def load_layout():
@@ -38,7 +38,7 @@ def load_layout():
     # 4.62: the ramp must start downstream of the reject gate (process.REJECT_X 4.25 + gate half 0.365);
     # the value is repeated here because process imports this module.
     if (not all(isfinite(value) for value in vars(layout).values()) or
-        layout.exit_x <= layout.stops[2] or layout.floor_rise <= 0 or
+        layout.exit_x <= layout.dock_x + WHEELBASE or layout.floor_rise <= 0 or
         layout.return_x <= layout.exit_x or
         layout.return_x-BODY_LENGTH/2 <= layout.supply_x+.55+layout.minimum_clearance or
         not 4.62 < layout.ramp_bottom_x < layout.ramp_top_x < layout.supply_x or

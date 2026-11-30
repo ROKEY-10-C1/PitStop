@@ -1,10 +1,10 @@
 """Mount control in the team cell, shared by phase 1 and phase 2.
 
-Phase 1 (cell_mount_run.py, kept as it was) has everything in one script. This module is the same control split
+Phase 1 runs it standalone (wheel_mount_sim/mount_bench.py). The control is split
 in two parts so the phase-2 ROS 2 run (cell_mount_ros2.py) can drive it step by step:
 
-- CellEnv: the team cell map with our belt end and mount robots, the car standing kinematic at a dock (A, or B
-  after the fake index move), cameras/recording, PhysX stepping at 240 Hz. This is the "robot controller and
+- CellEnv: the rail cell map with the flat belt and mount robots, the car docked once at B (it does not move),
+  cameras/recording, PhysX stepping at 240 Hz. This is the "robot controller and
   plant" side of a real cell: joint servo, 240 Hz F/T force loop and gripper stay here (not ROS).
 - MountSide: one mount robot (RS080N + SCHUNK PHL-W 63-080-S). Its cycle is cut into steps (generators, one
   yield per physics step) that a sequencer can call one after the other:

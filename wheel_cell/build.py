@@ -48,16 +48,17 @@ from physical_data import AMR_SIZE, AMR_WHEEL_RADIUS, DOCK_CLAMP_CLOSED, DOCK_CL
 from kmp1500_urdf import SCANNER_X, SCANNER_Y, SCANNER_Z, S300_SIZE
 from process import (
     AMR_BAY_Y, AMR_DOCKED, AMR_GATE_LIFT, AMR_GATE_X, AMR_LIFTED, AXLE, BELT_Z, BUFFER_CAR_Z,
-    BUFFER_SLOT_X, BUFFER_STAND_X, BUFFER_STAND_Y, CELL_Y, CN7_R16, DOCK_X, FASTEN_BASE_X, FEED_START_X, MOUNT_BASE_X, MOUNT_HUB_X, MOUNT_CLEAR, ROBOT_BASE_Y, FPS,
-    HUB_Z, INDEX_TRAVEL, LINE_Y, NUT_CYCLE, NUT_DRIVE, NUT_ENGAGE, NUT_FINAL,
+    BUFFER_SLOT_X, BUFFER_STAND_X, BUFFER_STAND_Y, CELL_DOCK_X, CELL_Y, CN7_R16, FASTEN_CARRIAGE_X, FEED_START_X,
+    CARRY_HOLD, MOUNT_CARRIAGE_X, MOUNT_HUB_X, ROBOT_BASE_Y, FPS, RAIL_TRAVEL,
+    HUB_Z, LINE_Y, NUT_CYCLE, NUT_DRIVE, NUT_ENGAGE, NUT_FINAL,
     REJECT_CRATE_Y, REJECT_GATE_HALF, REJECT_X, STATIONS, inbound_pickup, outbound_dropoff, schedule,
 )
 from layout import LAYOUT
-from process import AMR_TO_RETURN, CHARGE_BAY_SIZE, CHARGE_BAY_X, CHARGE_BAY_YS, EXIT_X, FASTEN_HUB_X, FINAL_X, INDEX_X, RETURN_X, belt_height
+from process import AMR_TO_RETURN, CHARGE_BAY_SIZE, CHARGE_BAY_X, CHARGE_BAY_YS, EXIT_X, FASTEN_HUB_X, RETURN_X, belt_height
 from wheel_geometry import barrel, center_web, hub as make_hub, nut as make_nut, wheelhouse
 from robot import Arm
-from cell_motion import (GRIP_AT, GRIP_CENTRE, HEAD_LENGTH, MAGAZINE, NUT_ADVANCE, NUT_PICK_AT, fasten_keys,
-                         mount_keys, samples, solve_plan)
+from cell_motion import (FASTEN_PLAN_X, GRIP_AT, GRIP_CENTRE, HEAD_LENGTH, MAGAZINE, MOUNT_PLAN_X, NUT_ADVANCE,
+                         fasten_keys, mount_keys, reload_keys, samples, solve_plan)
 from visuals import (ALLOY, BRUSHED, CONCRETE, DECAL_FILES, DECAL_SOURCE, GLASS, LIB, PANEL, RUBBER, ZINC, VisualAssets, add_instance,
                      copy_mesh, decal_for, decal_prototype, finish, mesh)
 
@@ -411,8 +412,8 @@ def factory(stage, arm):
     joints,south=int(FLOOR_Y//2.5),int(FLOOR_S//2.5)
     for j in range(-south,joints+1):
         box(stage,path+f"/TransverseJoint_{j+south}",(FLOOR_XMID,j*2.5,.001),(FLOOR_W-.04,.007,.002),(.17,.19,.20))
-    box(stage,path+"/DockPlate",(DOCK_X+WHEELBASE,0,-.012),(4.95+2*WHEELBASE,2.22,.024),(.15,.18,.20))
-    for i in range(int((-2.69-(AMR_GATE_X+.47))/.48)+1):     # gate -> dock arrow
+    box(stage,path+"/DockPlate",(CELL_DOCK_X,0,-.012),(4.95,2.22,.024),(.15,.18,.20))
+    for i in range(int((-2.69-(AMR_GATE_X+.47))/.48)+1):     # gate -> cell entry arrow
         box(stage,path+f"/AMR_Center_{i}",(AMR_GATE_X+.47+i*.48,0,.003),(.265,.045,.005),(.04,.54,.78))
     arrow_points=[(-2.62,0.,.004),(-3.06,.20,.004),(-3.06,.071,.004),
                   (-3.52,.071,.004),(-3.52,-.071,.004),(-3.06,-.071,.004),(-3.06,-.20,.004)]
@@ -421,12 +422,12 @@ def factory(stage, arm):
     datums, _ = xform(stage, "/World/LayoutDatums")
     datums.GetPrim().CreateAttribute("cell:amrStopsX", Sdf.ValueTypeNames.DoubleArray).Set(list(LAYOUT.stops))
     datums.GetPrim().CreateAttribute("cell:floorRise", Sdf.ValueTypeNames.Double).Set(LAYOUT.floor_rise)
-    for name, x in zip(("ParkA","IndexB","IndexC","Exit"), LAYOUT.stops):
+    for name, x in zip(("DockB","Exit"), LAYOUT.stops):
         xform(stage, f"/World/LayoutDatums/{name}", (x,0,0))
         if name!="Exit":
             box(stage,f"{path}/AMR_{name}",(x,0,.004),(.06,2.10,.004),TEAL)
     for i in range(1,5):
-        x = FINAL_X+(EXIT_X-FINAL_X)*i/5
+        x = CELL_DOCK_X+WHEELBASE+(EXIT_X-CELL_DOCK_X-WHEELBASE)*i/5
         box(stage,f"{path}/AMR_ExitLine_{i}",(x,0,.004),(.30,.045,.004),TEAL)
     for i in range(int((RETURN_X-.24-EXIT_X)/.48)+1):      # forward exit -> east return aisle
         box(stage,f"{path}/AMR_Return_{i}",(EXIT_X+.24+i*.48,0,.005),(.265,.045,.005),(.04,.54,.78))
@@ -436,7 +437,7 @@ def factory(stage, arm):
 
     cell_floor=(.36,.43,.52)  # inside-cell tint from the layout legend; the dock plate stays dark
     for name,(x0,x1,y0,y1) in (("Left",(-4.52,6.65,1.11,CELL_Y)),("Right",(-4.52,6.65,-CELL_Y,-1.11)),
-                               ("Entry",(-4.52,DOCK_X-2.475,-1.11,1.11)),("Exit",(DOCK_X+2.475+WHEELBASE,5.65,-1.11,1.11))):
+                               ("Entry",(-4.52,CELL_DOCK_X-2.475,-1.11,1.11)),("Exit",(CELL_DOCK_X+2.475,5.65,-1.11,1.11))):
         box(stage,path+f"/CellFloor_{name}",((x0+x1)/2,(y0+y1)/2,.0015),(x1-x0,y1-y0,.002),cell_floor)
     for side,label in ((1,"Left"),(-1,"Right")):
         # Inbound (+y) runs on the west aisle, outbound (-y) on the east return aisle.
@@ -454,9 +455,16 @@ def factory(stage, arm):
         parking(stage,path+f"/{label}VehicleBuffer",side)
         if side<0:
             charging_bays(stage,path+"/AMRCharging")
-        mount_flange = fixed_robot(stage, f"{path}/{label}MountRobot", arm, MOUNT_BASE_X, side, "mount")
+        # Rail and the two carriages' robots at their start positions (mount P+, fasten F). The robot roots are
+        # keyed along x as the carriages move (order()). omnigraph/build_cell_graph.py adds its own rail and
+        # deactivates this one.
+        rail = path+f"/{label}Rail"
+        for k, dy in enumerate((-.32, .32)):
+            box(stage, f"{rail}/Beam_{k}", ((RAIL_X[0]+RAIL_X[1])/2, side*ROBOT_BASE_Y+dy, .03),
+                (RAIL_X[1]-RAIL_X[0], .12, .06), (.35, .36, .38))
+        mount_flange = rail_robot(stage, f"{path}/{label}MountRobot", arm, MOUNT_CARRIAGE_X["P+"], side, "mount")
         mount_gripper(stage, mount_flange+"/PHL_W_63_080_S")
-        fasten_flange = fixed_robot(stage, f"{path}/{label}FastenRobot", arm, FASTEN_BASE_X, side, "tighten")
+        fasten_flange = rail_robot(stage, f"{path}/{label}FastenRobot", arm, FASTEN_CARRIAGE_X["F"], side, "tighten")
         fasten_head(stage, fasten_flange+"/FastenHead")
         magazine(stage, f"{path}/{label}NutMagazine", side)
         # Enclose the outboard conveyors. Maintenance doors open onto the walkway.
@@ -500,8 +508,8 @@ def factory(stage, arm):
     for name,eye,target,focal in (
             ("Overview",(-17.6,0.,16.6),(.65,0.,.44),20.8),
             ("Assembly",(-6.0,-4.35,3.34),(.18,0.,1.0),26),
-            ("WheelDetail",(DOCK_X+2.37,2.76,1.95),(DOCK_X+1.40,1.13,.82),30),
-            ("HubDetail",(DOCK_X+1.94,2.13,1.53),(DOCK_X+AXLE,.81,.97),48),
+            ("WheelDetail",(MOUNT_HUB_X+1.01,2.76,1.95),(MOUNT_HUB_X+.04,1.13,.82),30),
+            ("HubDetail",(MOUNT_HUB_X+.58,2.13,1.53),(MOUNT_HUB_X,.81,.97),48),
             ("TopView",(0.,0.,22.),(0.,0.,0.),35)):
         cam=UsdGeom.Camera.Define(stage,f"/World/{name}")
         up=Gf.Vec3d(0,1,0) if name=="TopView" else Gf.Vec3d(0,0,1)
@@ -519,7 +527,7 @@ def factory(stage, arm):
     for side,tag in ((1,"Left"),(-1,"Right")):
         for axle,kind in ((AXLE,"Front"),(-AXLE,"Rear")):
             spot=UsdLux.SphereLight.Define(stage,f"/World/Lighting/{tag}{kind}Inspection")
-            spot.AddTranslateOp().Set(Gf.Vec3d(DOCK_X+axle+.11,side*1.13,.76))
+            spot.AddTranslateOp().Set(Gf.Vec3d(CELL_DOCK_X+axle+.11,side*1.13,.76))
             spot.CreateRadiusAttr(.035)
             spot.CreateIntensityAttr(14)
             spot.CreateColorAttr((.12,.43,1.))
@@ -714,16 +722,19 @@ def rs080n_library(stage):
 
 
 ROBOT_LINKS = {}   # robot prim path -> [(translate op, orient op)] of Link_1..6
+ROBOT_ROOTS = {}   # robot prim path -> translate op of the root (keyed with the carriage)
+RAIL_X = (-4.2, 6.4)   # rail length (visual), as omnigraph/build_cell_graph.py
 
 
-def fixed_robot(stage, path, arm, base_x, side, role):
-    """Place the six RS080N links at their parked joint angles, facing the car."""
-    node,_=xform(stage,path,(base_x,side*ROBOT_BASE_Y,0.))
+def rail_robot(stage, path, arm, base_x, side, role):
+    """Place the six RS080N links at their parked joint angles, facing the car, on a rail carriage."""
+    node,root=xform(stage,path,(base_x,side*ROBOT_BASE_Y,0.))
+    ROBOT_ROOTS[path]=root
     node.AddRotateZOp().Set(180. if side>0 else 0.)
     prim=node.GetPrim()
     prim.CreateAttribute("cell:role",Sdf.ValueTypeNames.String).Set(role)
     prim.CreateAttribute("cell:model",Sdf.ValueTypeNames.String).Set("RS080N")
-    prim.CreateAttribute("cell:fixedBase",Sdf.ValueTypeNames.Bool).Set(True)
+    prim.CreateAttribute("cell:fixedBase",Sdf.ValueTypeNames.Bool).Set(False)
     add_instance(stage,path+"/Base/Housing",f"{LIB}/rs080n_Link_0")
     ops=[]
     for i,(p,rot,_) in enumerate(arm.fk((0.,0.,0.),RS080N_PARK),1):
@@ -782,7 +793,7 @@ def magazine(stage, path, side):
         cylinder(stage,path+f"/Outlet_{i}",(px+sx,py-sy,pz-.018),.020,.041,BRUSHED,"Z")
 
 
-def dock_clamps(stage, root, dock, release, *, base_x=0., prefix="DockClamp"):
+def dock_clamps(stage, root, dock, release, *, base_x=CELL_DOCK_X, prefix="DockClamp"):
     """Animate lateral locating contacts on the cell floor, clear before travel."""
     for i,x in enumerate((-.40,.40)):
         for side in (-1,1):
@@ -798,8 +809,17 @@ def dock_clamps(stage, root, dock, release, *, base_x=0., prefix="DockClamp"):
                 move(slide,t,(clamp_x,side*y,0))
 
 
+def carriage_keys(op, moves):
+    """Key a robot root along x: moves = [(t_start, x_from, x_to)], RAIL_TRAVEL each."""
+    y,z=op.Get()[1],op.Get()[2]
+    for t,x0,x1 in moves:
+        move(op,t,(x0,y,z))
+        move(op,t+RAIL_TRAVEL,(x1,y,z))
+
+
 def order(stage, assets, arm, data, record):
-    number,wheel,start,deliveries,reject,front,rear,rear_tight,front_tight,second_index,final_dock,departure,end,lane_head=data
+    number,wheel,start,deliveries=data["number"],data["wheel"],data["start"],data["deliveries"]
+    departure,end,lane_head=data["departure"],data["end"],data["lane_head"]
     vehicle=f"CN7-{number:03}"
     root=f"/World/Orders/CN7_{number:03}"
     cycle,_=xform(stage,root)
@@ -820,16 +840,11 @@ def order(stage, assets, arm, data, record):
     move(car_pos,0.,(slot_x,AMR_BAY_Y,BUFFER_CAR_Z))
     car_yaw.Set(-90.,0.)
     vehicle_body(stage,car_path,number)
-    index_start=front+MOUNT_CLEAR
-    redock=index_start+INDEX_TRAVEL
-    dock_clamps(stage,root,start+AMR_DOCKED,index_start,base_x=DOCK_X)
-    dock_clamps(stage,root,redock,second_index,base_x=INDEX_X,prefix="RearDockClamp")
-    dock_clamps(stage,root,final_dock,departure,base_x=FINAL_X,prefix="FinalDockClamp")
-    cell_route=((start+AMR_DOCKED,DOCK_X,0.,0.,AMR_GATE_LIFT),
-                (start+AMR_LIFTED,DOCK_X,0.,0.,0.),
-                (index_start,DOCK_X,0.,0.,0.),(redock,INDEX_X,0.,0.,0.),
-                (second_index,INDEX_X,0.,0.,0.),(final_dock,FINAL_X,0.,0.,0.),
-                (departure,FINAL_X,0.,0.,0.),(end,EXIT_X,0.,0.,0.),
+    # The AMR docks once at B; the four floor clamps hold it until it leaves forward.
+    dock_clamps(stage,root,data["docked"],departure)
+    cell_route=((data["docked"],CELL_DOCK_X,0.,0.,AMR_GATE_LIFT),
+                (start+AMR_LIFTED,CELL_DOCK_X,0.,0.,0.),
+                (departure,CELL_DOCK_X,0.,0.,0.),(end,EXIT_X,0.,0.,0.),
                 (end+AMR_TO_RETURN,RETURN_X,0.,0.,0.))
     for t,x,y,yaw,height in (*pickup,*cell_route,*dropoff):
         move(amr,t,(x,y,0.))
@@ -840,40 +855,50 @@ def order(stage, assets, arm, data, record):
             move(car_pos,t,(x,y,height))
             car_yaw.Set(yaw,frame(t))
     record(start,vehicle,"","order",wheel.name)
-    record(start+AMR_LIFTED,vehicle,"","docked","AMR dock and lift complete")
-    record(index_start,vehicle,"","index_start","Front wheels hung, mount arms parked; moving to stop B")
-    record(redock+2.,vehicle,"","rear_docked","Stop B: front hubs at the fastening arms, rear hubs at the mount arms")
-    record(second_index,vehicle,"","second_index","Front fastening and rear mounting complete; arms parked")
-    record(final_dock,vehicle,"","final_docked","Stop C: rear hubs at the fastening arms")
-    record(departure,vehicle,"","depart","AMR leaving the dock")
+    record(start+AMR_LIFTED,vehicle,"","docked","AMR docked at B and lifted; the car stays here")
+    record(data["mount_move"],vehicle,"","mount_rail","Mount carriages P+ -> P0 holding the rear tyres")
+    record(data["fasten_move"],vehicle,"","fasten_rail","Fasten carriages F -> R to reload and fasten the rear")
+    record(departure,vehicle,"","depart","AMR leaving B; carriages back to P+ and F")
     record(end,vehicle,"","exit","AMR reached forward exit; cell free")
     record(parked,vehicle,"","outbound",f"Vehicle placed on outbound stands in slot {number}")
     record(staged,vehicle,"","staged",f"AMR approaches inbound slot {number}")
+    for side,label in ((1,"Left"),(-1,"Right")):
+        mount=f"/World/Factory/{label}MountRobot"
+        fasten=f"/World/Factory/{label}FastenRobot"
+        carriage_keys(ROBOT_ROOTS[mount],((data["mount_move"],MOUNT_CARRIAGE_X["P+"],MOUNT_CARRIAGE_X["P0"]),
+                                          (departure,MOUNT_CARRIAGE_X["P0"],MOUNT_CARRIAGE_X["P+"])))
+        carriage_keys(ROBOT_ROOTS[fasten],((data["fasten_move"],FASTEN_CARRIAGE_X["F"],FASTEN_CARRIAGE_X["R"]),
+                                           (departure,FASTEN_CARRIAGE_X["R"],FASTEN_CARRIAGE_X["F"])))
+        for t in data["reloads"]:
+            animate_arm(stage,arm,fasten,solve_plan(arm,FASTEN_PLAN_X,side,reload_keys(side,t)))
     for name,(x,side) in STATIONS.items():
         wheel_y=side*half_track(x)
-        seated,tight=(front,front_tight) if x>0 else (rear,rear_tight)
+        axle="F" if x>0 else "R"
+        seated,tight,nut_pick=data["seat"][axle],data["tight"][axle],data["nut_pick"][axle]
         label="Left" if side>0 else "Right"
         mount=f"/World/Factory/{label}MountRobot"
         fasten=f"/World/Factory/{label}FastenRobot"
+        # The rear tyre is held from the grip while the mount carriage carries it P+ -> P0.
+        hold=CARRY_HOLD if axle=="R" else 0.
         item,pos,_,_=make_wheel(stage,assets,root+f"/SupplyWheel_{name}",wheel)
         path=deliveries[name]
         # Flat on the belt until the mount arm's jaws close on the tread.
-        visibility(item,path[0][0],seated+GRIP_AT)
+        visibility(item,path[0][0],seated+GRIP_AT-hold)
         for t,(wx,wy) in path:
             move(pos,t,(wx,wy,belt_height(wx)+wheel.width/2))
         # Carried in the PHL-W jaws: wheel axis on the flange Z, outboard face toward the flange.
         held,held_pos,held_tilt,_=make_wheel(stage,assets,mount+f"/Link_6/HeldWheel_{number:03}_{name}",wheel)
         held_pos.Set(vector((0,0,GRIP_CENTRE)))
         held_tilt.Set(180)
-        visibility(held,seated+GRIP_AT,seated)
-        animate_arm(stage,arm,mount,solve_plan(arm,MOUNT_BASE_X,side,mount_keys(side,seated,wheel)))
-        animate_arm(stage,arm,fasten,solve_plan(arm,FASTEN_BASE_X,side,fasten_keys(side,tight)))
+        visibility(held,seated+GRIP_AT-hold,seated)
+        animate_arm(stage,arm,mount,solve_plan(arm,MOUNT_PLAN_X,side,mount_keys(side,seated,wheel,hold)))
+        animate_arm(stage,arm,fasten,solve_plan(arm,FASTEN_PLAN_X,side,fasten_keys(side,tight)))
         for k,(sx,sy) in enumerate(SOCKET_LAYOUT):
             carried_root=fasten+f"/Link_6/CarriedNut_{number:03}_{name}_{k}"
             carried,_=xform(stage,carried_root,(sx,sy,HEAD_LENGTH+NUT_LENGTH))
             carried.AddRotateXOp().Set(180.)
             make_nut(stage,carried_root)
-            visibility(carried,tight+NUT_PICK_AT,tight+NUT_ENGAGE)
+            visibility(carried,nut_pick,tight+NUT_ENGAGE)
         installed,mounted,mounted_tilt,_=make_wheel(stage,assets,car_path+f"/Wheel_{name}",wheel)
         mounted.Set(vector((x,wheel_y,HUB_Z)))
         for name_key,value in fit(wheel).items():
@@ -950,11 +975,11 @@ def main():
 
     first_gate=inbound_pickup(BUFFER_SLOT_X[0])[-1][0]
     for data in schedule(args.inject_defect, args.mixed_wheel_sizes, start=first_gate):
-        margins=fit(data[1])
+        margins=fit(data["wheel"])
         if min(margins.values())<=0:
-            raise ValueError(f"Nominal wheel interference for {data[1].name}: {margins}")
+            raise ValueError(f"Nominal wheel interference for {data['wheel'].name}: {margins}")
         end_time=order(stage, assets, fasten_arm, data, record)
-        reject=data[4]
+        reject=data["reject"]
         if reject:
             closed=reject_gate.Get()
             opened=Gf.Vec3d(closed[0],closed[1],.405)

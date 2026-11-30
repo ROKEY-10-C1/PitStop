@@ -21,7 +21,7 @@ from .station import make_station
 from .wheel import collision_web
 
 
-DOCK_CLAMP="/RearDockClamp_"   # B floor clamps (build.dock_clamps), the rail-cell dock
+DOCK_CLAMP="/DockClamp_"   # B floor clamps (build.dock_clamps), the only dock
 
 
 class Cell:
@@ -76,8 +76,7 @@ class Cell:
         mass_properties(lift,(0.,0.,.58),box_inertia(AMR_LIFT_MASS,(3.52,.88,.66)))
         self.carrier=Carrier(stage,deck,lift)
         reference(stage,ROOT+"/DockedAMR/Visual",REFERENCE+"/Carrier/AMR")
-        # Dock clamps: the B floor clamps (build.dock_clamps "RearDockClamp") lock the AMR at the rail-cell dock.
-        # The A ("DockClamp") and C ("FinalDockClamp") clamps of the old A->B->C process are not built.
+        # Dock clamps: the B floor clamps (build.dock_clamps) lock the AMR at the dock.
         for axle in range(2):
             for side in (0,2):
                 clamp=f"{DOCK_CLAMP}{axle}_{side}"

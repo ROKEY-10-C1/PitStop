@@ -131,7 +131,7 @@
 단계 이름:
 - 장착: `approach`, `grip`, `lift`, `pull_in`, `upright`, `align`, `insert`, `release`, `retract`, `return` (GOALS.md 셀 단계표)
 - 체결: [체결 README](../map_fasten/README.md)의 STEP
-- AMR: `pick_buffer`, `travel`, `dock_A/B/C`, `undock`, `place_buffer`
+- AMR: `pick_buffer`, `travel`, `dock_B`, `undock`, `place_buffer`
 
 ```sql
 -- 중앙 PostgreSQL

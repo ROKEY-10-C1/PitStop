@@ -15,7 +15,6 @@ NUT_DRIVE = .75
 NUT_FINAL = .60                    # synchronized final-torque step after run-down
 NUT_CYCLE = NUT_ENGAGE+NUT_DRIVE+NUT_FINAL+.70
 AXLE = WHEELBASE/2
-INDEX_TRAVEL = 6.0  # seconds to translate the wheelbase between dock positions
 STATIONS = {"FL": (AXLE, 1), "FR": (AXLE, -1),
             "RL": (-AXLE, 1), "RR": (-AXLE, -1)}
 LINE_Y = 3.80
@@ -32,31 +31,44 @@ AMR_GATE_X = -7.5
 # plus the 0.05 m/s lift: buffer -> gate (crab), gate -> dock (straight), lift 0.12 m.
 AMR_AT_GATE = 20.                 # lateral transfer from the outer buffer
 AMR_GATE_LIFT = -.12
-AMR_DOCKED = 8.                    # order start (at the gate) -> docked
+# Rail cell (2026-11-29): the AMR docks once at B and the robots travel on rails.
+CELL_DOCK_X, EXIT_X = LAYOUT.stops
+CELL_STOPS = (CELL_DOCK_X, EXIT_X)  # AMR: dock B -> forward exit
+AMR_DOCKED = max(8., (CELL_DOCK_X-AMR_GATE_X)/.88)   # order start (at the gate) -> docked at B
 AMR_LIFTED = AMR_DOCKED+3.
-DOCK_X, INDEX_X, FINAL_X, EXIT_X = LAYOUT.stops
-# Rail cell (2026-11-29): the AMR docks once at B and the robots travel on rails. DOCK_X (A) stays the frame the
-# fixed-cell mount bench is taught in (wheel_mount_sim); the carrier docks at CELL_DOCK_X.
-CELL_DOCK_X = INDEX_X
-CELL_STOPS = (CELL_DOCK_X, EXIT_X)  # AMR: dock -> forward exit (no A/C index moves)
-AMR_OUT_GATE = max(6., (EXIT_X-FINAL_X)/.8)  # stop C -> forward exit
+AMR_OUT_GATE = max(6., (EXIT_X-CELL_DOCK_X)/.8)   # B -> forward exit
 # Forward exit -> east return aisle (straight), then crab -y to the outbound lane head as on the
 # west aisle (AMR_AT_GATE). The car no longer backs through the cell to the gate.
 RETURN_X = LAYOUT.return_x
 AMR_TO_RETURN = max(6., (RETURN_X-EXIT_X)/.8)
 AMR_OUT_BUFFER = AMR_AT_GATE
-MOUNT_HUB_X = DOCK_X+AXLE
-FASTEN_HUB_X = MOUNT_HUB_X+WHEELBASE
-MOUNT_BASE_X = MOUNT_HUB_X-1.24
-FASTEN_BASE_X = MOUNT_HUB_X+WHEELBASE/2
+# Hubs of the car docked at B. MOUNT_HUB_X (rear) is the hub the mount robot at P0 works on; from P+ it
+# works on the front hub at the same offset, so every mount plan is one plan in the carriage frame.
+MOUNT_HUB_X = CELL_DOCK_X-AXLE
+FASTEN_HUB_X = CELL_DOCK_X+AXLE
+MOUNT_BASE_X = MOUNT_HUB_X-1.24          # mount carriage P0 (rear wheels)
+FASTEN_BASE_X = MOUNT_HUB_X+WHEELBASE/2  # fasten carriage R (rear wheels, reload), reaching -x to the hub
+# Rail carriages (AGENTS.md): mount P+ = P0 + wheelbase, fasten F = R + wheelbase. Bases stay >= 2.5 m apart.
+MOUNT_CARRIAGE_X = {"P+": MOUNT_BASE_X+WHEELBASE, "P0": MOUNT_BASE_X}
+FASTEN_CARRIAGE_X = {"F": FASTEN_BASE_X+WHEELBASE, "R": FASTEN_BASE_X}
+RAIL_SPEED = 1.0                         # m/s (omnigraph rail_config speed / carry_speed)
+RAIL_TRAVEL = max(1., 1.875*WHEELBASE/RAIL_SPEED)   # s per wheelbase move (quintic, as plant.rail_move)
+# Nut presenter of the fasten robot at R: 0.90 m +x of its base, outside the rail (omnigraph MAGAZINE_OUT_Y).
+MAGAZINE_X = FASTEN_BASE_X+.90
+MAGAZINE_OUT_Y = .75
 # Tyre stop on the feed belt, behind the mount arm: the arm turns round to it. 0.64 m from the hub
 # line toward the base side keeps >= 20 deg joint margin (mirror of the x 1.86-2.16 scan, 2026-11-27).
 PICK_X = MOUNT_HUB_X-.64
+# Keyframe replay: both tyres are picked with the mount carriage at P+, at the same offset to its base.
+CARRIAGE_PICK_X = PICK_X+WHEELBASE
 FEED_START_X = PICK_X-.32          # belt end just behind the stopped tyre (radius 0.316)
 # Mount arm timing relative to the seat time (cell_motion.mount_keys): jaws close on the flat wheel,
 # arm parked again after hanging it.
 GRIP_AT = -5.3
 MOUNT_CLEAR = 4.2
+CARRY_HOLD = RAIL_TRAVEL+.4        # rear tyre held still while the mount carriage goes P+ -> P0
+RELOAD_S = 6.                      # fasten arm: park -> magazine -> park (cell_motion.reload_keys)
+RELOAD_NUTS_AT = 3.                # sockets on the nuts, this long after the reload starts
 # The rear wheel waits upstream of the stop (0.27 m tread gap, room for the jaws) until the front wheel is lifted.
 QUEUE_GAP = .90
 ROBOT_BASE_Y = 2.50
@@ -171,46 +183,58 @@ def motion(points, start, speed=SPEED):
 
 
 def schedule(inject, mixed_sizes=False, *, start=0.):
+    """Keyframe replay of the rail cell, one dict per car. The car docks once at B. Both tyres are picked with
+    the mount carriage at P+ (CARRIAGE_PICK_X); the front wheel is hung from P+, the rear tyre is carried to P0
+    (RAIL_TRAVEL, held) and hung there. The fasten carriage tightens the front at F, moves to R, reloads, tightens
+    the rear, reloads for the next car and both carriages return home while the car leaves (AGENTS.md)."""
+    mount_home = 0.      # time the mount carriage is back at P+ (previous car)
+    head_loaded = 0.     # time the five nuts for the next front wheel are in the head
     for number, wheel in enumerate(WHEELS if mixed_sizes else (CN7_R16,)*len(BUFFER_SLOT_X), 1):
         def delivery(name, launch):
-            return list(motion(route(PICK_X, STATIONS[name][1]), launch))
+            return list(motion(route(CARRIAGE_PICK_X, STATIONS[name][1]), launch))
 
         deliveries = {name: delivery(name, start+4.2*i) for i,name in enumerate(("FL","FR"))}
         reject = None
         if inject and number == 1:
             original = deliveries["FL"]
             reject_start = max(original[-1][0], deliveries["FR"][-1][0])+1.
-            reject = original + list(motion(((PICK_X,LINE_Y),(REJECT_X,LINE_Y),
+            reject = original + list(motion(((CARRIAGE_PICK_X,LINE_Y),(REJECT_X,LINE_Y),
                                               (REJECT_X,REJECT_CRATE_Y)), reject_start))
             deliveries["FL"] = delivery("FL", reject[-1][0]+1.)
-        front_seat = max(path[-1][0] for path in deliveries.values())+7.
-        # Stop A: front wheels hung, mount arms parked -> the car moves on to stop B with the front
-        # wheels hung on the studs (retention during the move is handled outside this model).
-        index_start = front_seat+MOUNT_CLEAR
-        redock = index_start+INDEX_TRAVEL
-        # Stop B: fasten the front (hub MOUNT_HUB_X+WHEELBASE) while the rear is mounted at MOUNT_HUB_X.
-        front_tighten = redock+2.
+        docked = start+AMR_LIFTED
+        # Front wheel from P+: tyre on the stop 7 s ahead, car docked and lifted before the 2.6 s approach,
+        # carriage home before the arm leaves its park (8.5 s ahead).
+        front_seat = max(max(path[-1][0] for path in deliveries.values())+7., docked+3.1, mount_home+8.5)
         # Rear wheels follow the front ones on the trunk (4.2 s apart), wait at the queue spot and
         # move onto the stop once the front wheel of their side has been lifted (0.7 s after the grip).
         last_launch = max(deliveries[name][0][0] for name in ("FL","FR"))
         for i,name in enumerate(("RL","RR")):
             side = STATIONS[name][1]
-            queued = list(motion(route(PICK_X+QUEUE_GAP, side), last_launch+4.2*(i+1)))
+            queued = list(motion(route(CARRIAGE_PICK_X+QUEUE_GAP, side), last_launch+4.2*(i+1)))
             release = max(queued[-1][0], front_seat+GRIP_AT+.8)
-            deliveries[name] = queued+list(motion(((PICK_X+QUEUE_GAP, side*LINE_Y), (PICK_X, side*LINE_Y)), release))
+            deliveries[name] = queued+list(motion(((CARRIAGE_PICK_X+QUEUE_GAP, side*LINE_Y),
+                                                   (CARRIAGE_PICK_X, side*LINE_Y)), release))
         rear_ready = max(deliveries[name][-1][0] for name in ("RL","RR"))
-        # Wheel on the stop before the grip (+0.5 s), arm leaves its park 8.5 s ahead (it parked
-        # MOUNT_CLEAR after the front seat), car docked 2 s before the 2.6 s approach.
-        rear_seat = max(rear_ready-GRIP_AT+.5, index_start+8.5, redock+2.+2.6)
-        # Rear fastening once the mount arm has left the hub (parked 4.2 s after the seat, head at the
-        # hub 1.94 s after the start) and the fasten arm is parked from the front (2.5 s after the
-        # cycle; it leaves its park 5 s before the next start).
-        second_index = max(rear_seat+MOUNT_CLEAR, front_tighten+NUT_CYCLE+2.5)
-        final_dock = second_index+INDEX_TRAVEL
-        # Fasten leaves PARK 5 s before tighten; it starts after the second stop.
-        rear_tighten = final_dock+5.5
-        departure = rear_tighten+NUT_CYCLE+8.
+        # Rear wheel: picked at P+, held while the carriage goes P+ -> P0 (CARRY_HOLD), hung from P0. The arm
+        # leaves its park 8.5 s + hold ahead of the seat, after parking from the front wheel (MOUNT_CLEAR).
+        rear_seat = max(rear_ready-GRIP_AT+.5+CARRY_HOLD, front_seat+MOUNT_CLEAR+8.5+CARRY_HOLD)
+        mount_move = rear_seat-4.6-CARRY_HOLD+.2       # just after the lift off the belt
+        # Front nuts at F once the mount arm is retreating (its jaws 0.45 m out along the axle at +2.2 s).
+        front_tight = max(front_seat+MOUNT_CLEAR-1., head_loaded+3.)
+        # Fasten carriage F -> R after the front cycle; never before the mount carriage leaves P+ (same rail,
+        # same direction and speed: the 2.6 m base gap holds).
+        fasten_move = max(front_tight+NUT_CYCLE+2.5, mount_move)
+        reload = fasten_move+RAIL_TRAVEL+.2
+        rear_tight = max(reload+RELOAD_S+3., rear_seat+MOUNT_CLEAR-1.)
+        next_reload = rear_tight+NUT_CYCLE+2.5          # nuts for the next car's front wheel
+        departure = max(next_reload+RELOAD_S, rear_seat+MOUNT_CLEAR)+1.
         end = departure+AMR_OUT_GATE          # forward exit reached: the cell is free for the next car
         lane_head = end+AMR_TO_RETURN+AMR_OUT_BUFFER
-        yield number, wheel, start, deliveries, reject, front_seat, rear_seat, rear_tighten, front_tighten, second_index, final_dock, departure, end, lane_head
+        yield dict(number=number, wheel=wheel, start=start, deliveries=deliveries, reject=reject,
+                   docked=start+AMR_DOCKED, seat={"F": front_seat, "R": rear_seat},
+                   tight={"F": front_tight, "R": rear_tight}, nut_pick={"F": head_loaded, "R": reload+RELOAD_NUTS_AT},
+                   reloads=(reload, next_reload), mount_move=mount_move, fasten_move=fasten_move,
+                   departure=departure, end=end, lane_head=lane_head)
+        mount_home = departure+RAIL_TRAVEL
+        head_loaded = next_reload+RELOAD_NUTS_AT
         start = end+1.
