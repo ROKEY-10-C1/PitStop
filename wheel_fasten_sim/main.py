@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+GUI_RENDER_INTERVAL = 1. / 30.
 
 WRITEBACK_KEYS = (
     "/physics/updateToUsd",
@@ -122,12 +123,9 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
     hz = scene.GetTimeStepsPerSecondAttr().Get()
     dt = 1. / hz
 
-    RENDER_HZ = 15
-    GUI_EVERY = max(1, round(hz / RENDER_HZ))
-
     world = World(
         physics_dt=dt,
-        rendering_dt=1. / RENDER_HZ,
+        rendering_dt=GUI_RENDER_INTERVAL,
         physics_prim_path="/World/Physics",
         set_defaults=False
     )
@@ -166,6 +164,8 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
     frame = 0
 
     wall_start = time.perf_counter()
+    next_render = wall_start
+    rendered_frames = 0
 
     prof = {
         "control": 0.0,
@@ -198,11 +198,14 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
         world.step(render=False)
         prof["physics"] += time.perf_counter() - tic
 
-        # 3. GUI 렌더링: 15Hz
-        if not headless and frame % GUI_EVERY == 0:
+        # 물리가 느린 구간에서도 고정 개수의 물리 스텝을 기다리지 않는다.
+        if not headless:
             tic = time.perf_counter()
-            world.render()
-            prof["render"] += time.perf_counter() - tic
+            if tic >= next_render:
+                world.render()
+                prof["render"] += time.perf_counter() - tic
+                rendered_frames += 1
+                next_render = tic + GUI_RENDER_INTERVAL
 
         frame += 1
 
@@ -238,9 +241,14 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
             f"  {name}: {elapsed:.2f}s ({percentage:.1f}%)",
             flush=True
         )
+    if not headless:
+        print(f"GUI render calls {rendered_frames} ({rendered_frames / max(wall_time, 1e-9):.1f}/s)",
+              flush=True)
 
     if terminal:
         world.pause()
+        if not headless:
+            world.render()
     result = controller.result()
     if not terminal:
         result.update(state="STOPPED", message="Simulation stopped before completion")
