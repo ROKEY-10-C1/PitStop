@@ -37,11 +37,6 @@ def record(app):
                 raise RuntimeError("Pose IK failed on the current branch")
             return q
 
-        def _ik(self, rotation, position, warm, fallback):
-            # 예전 동작 기록용: 재장전 삽입(reload_at)도 공용 Lula(cn7_common/kinematics.py)가 아니라 예전 수치 IK
-            return self.arm.solve(np.zeros(3), position, side=self.task.side, previous=warm, fallback=fallback,
-                                  rotation=rotation)
-
         @staticmethod
         def upright(yaw):
             pose = np.zeros(6)
