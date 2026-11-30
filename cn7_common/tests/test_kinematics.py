@@ -107,3 +107,32 @@ def test_quat_wxyz_identity_and_z90():
     assert np.allclose(quat_wxyz(np.eye(3)), (1, 0, 0, 0))
     Rz = Rotation.from_euler("z", 90, degrees=True).as_matrix()
     assert np.allclose(quat_wxyz(Rz), (np.cos(np.pi / 4), 0, 0, np.sin(np.pi / 4)))
+
+
+class FarSolver(FakeSolver):
+    """warm_start를 무시하고 같은 끝점의 다른 가지 해(far)를 'ok'로 돌려준다(Lula가 손목 가지를 바꾼 경우)."""
+
+    def __init__(self, far):
+        super().__init__()
+        self.far = far
+
+    def compute_inverse_kinematics(self, ee, p, quat, warm_start, position_tolerance, orientation_tolerance):
+        return self.far.copy(), True
+
+
+def test_local_stays_on_warm_branch():
+    R, p = target(Q0)
+    far = ARM.solve(np.zeros(3), p, 1, previous=Q0 + np.array([0, 0, 0, 3., 0, 3.]), fallback=False, rotation=R)
+    assert far is not None and float(np.max(np.abs(far - Q0))) > .5      # 정말 다른 가지
+    arm = LulaArm(FarSolver(far), ARM.lower, ARM.upper, np.random.default_rng(3))
+    warm = Q0 + .02
+    q = arm.local(R, p, warm)
+    assert float(np.max(np.abs(q - warm))) < .5
+    pos, ang = errors(arm, q, R, p)
+    assert pos < 1e-3 and ang < .5
+
+
+def test_local_none_when_no_close_solution():
+    R, p = target(Q0)
+    arm = make()
+    assert arm.local(R, p + np.array([5., 0., 0.]), Q0) is None

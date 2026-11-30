@@ -13,6 +13,7 @@ from scipy.spatial.transform import Rotation
 
 from cn7_common.cell.fitment import NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
 from cn7_common.cell.robot import Arm
+from cn7_common.kinematics import LulaArm
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 TRAVEL_HALF_WIDTH = 1.06
@@ -267,7 +268,10 @@ class FastenController:
     def __init__(self, task, config=Settings(), *, autostart=True, return_to_park=True):
         self.task = task
         self.config = config
-        self.arm = Arm(ASSETS / "rs080n.urdf")
+        self.arm = Arm(ASSETS / "rs080n.urdf")          # FK·관절 한계·속도 (Isaac 밖 도구와 같은 수치 모델)
+        # IK는 장착 로봇과 같은 공용 Lula(cn7_common/kinematics.py). 베이스 좌표로 푼다(set_base 안 함 = 단위 자세)
+        self.ik = LulaArm.lula(ASSETS / "rs080n_lula.yaml", ASSETS / "rs080n.urdf", self.arm.lower, self.arm.upper,
+                               np.random.default_rng(41))
         self.park = np.deg2rad([attr.Get() for attr in task.arm_drives])
         self.q = self.park.copy()
         self.state = "SETTLE" if autostart else "IDLE"
@@ -322,6 +326,14 @@ class FastenController:
             attr.Set(float(angle))
         self.q = q.copy()
 
+    def _ik(self, rotation, position, warm, fallback):
+        """베이스 좌표 목표의 관절 해(Lula). fallback=False면 warm과 같은 가지만(서보·짧은 이동, 예전 Arm.solve 국소 풀이),
+        True면 시드를 넓혀 관절 이동 합이 가장 작은 해(최댓값으로 고르면 J1 차이만으로 동점이 나 다른 팔꿈치를 골랐다,
+        2026-11-30 RR SETTLE). 없으면 None."""
+        if fallback:
+            return self.ik.nearest(rotation, position, warm, key=lambda q: float(np.sum(np.abs(q-warm))))
+        return self.ik.local(rotation, position, warm)
+
     def speed(self, values):
         for attr, value in zip(self.task.spindles, values):
             attr.Set(float(value))
@@ -329,8 +341,7 @@ class FastenController:
     def solve(self, obs, position, rotation, fallback=False):
         # World 목표를 관측한 베이스 좌표로 변환한다. PARK/URDF 관절 부호는 USD와 동일하다.
         base = obs.base
-        q = self.arm.solve(np.zeros(3), base.rotation.T @ (position-base.xyz), side=self.task.side,
-                           previous=self.q, fallback=fallback, rotation=base.rotation.T @ rotation)
+        q = self._ik(base.rotation.T @ rotation, base.rotation.T @ (position-base.xyz), self.q, fallback)
         if q is None:
             raise RuntimeError("Pose IK failed on the current branch")
         # 같은 플랜지 자세의 회전 후보 중 현재 손목에서 가장 가까운 값을 쓴다.
@@ -721,9 +732,8 @@ class FastenController:
             pick = self.reload_tcp-self.reload_rotation[:, 2]*reach
             pre = pick + np.array([0., 0., self.config.reload_rise_m])
             self.reload_pre = self.solve(obs, pre, self.reload_rotation, fallback=True)
-            self.reload_at = self.arm.solve(np.zeros(3), obs.base.rotation.T @ (pick-obs.base.xyz),
-                                            side=self.task.side, previous=self.reload_pre, fallback=False,
-                                            rotation=obs.base.rotation.T @ self.reload_rotation)
+            self.reload_at = self._ik(obs.base.rotation.T @ self.reload_rotation, obs.base.rotation.T @ (pick-obs.base.xyz),
+                                      self.reload_pre, fallback=False)
             if self.reload_at is None:
                 raise RuntimeError("Magazine insertion IK failed")
             approach = self.plan_motion(obs, self.reload_pre, transit=True)
