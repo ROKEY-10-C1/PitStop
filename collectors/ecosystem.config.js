@@ -11,7 +11,8 @@ module.exports = {
     exp_backoff_restart_delay: 1000,   // DB가 오래 꺼져 있으면 다시 켜는 간격을 늘림(최대 15 s)
     max_restarts: 100000,              // 연속으로 꺼져도 멈추지 않게
     min_uptime: "10s",
-    kill_timeout: 5000,                // SIGINT 뒤 진행 중 실행을 aborted로 쓰고 끝낼 시간
+    stop_exit_codes: [3],              // 관제 PC(10.10.0.4)가 아니라서 스스로 끝냄(collectors/guard.py): 다시 켜지 않음
+    kill_timeout: 15000,               // SIGINT 뒤 진행 중 실행을 aborted로 쓰고 남은 녹화를 올릴 시간(collector.py Uploader.close 10 s)
     time: true,                        // 로그에 시각
   }],
 };

@@ -50,6 +50,18 @@ Isaac Python에는 `./python.sh -m pip install "psycopg[binary]"`로 설치한�
 
 이 PC(10.10.0.4)에서 pm2로 상시 실행한다(`cell-collector`, 재부팅 뒤 자동 시작). 운영 셀(10.10.0.2)의 도메인은 `collectors/ecosystem.config.js` 한 곳(2026-11-30 기준 177). 실행·시험법은 [collectors](../collectors/README.md).
 
+## 실행 번호로 보기 (뷰)
+
+`run_id`(UUID)는 표끼리 잇는 값이라 사람이 보기 어렵다. 사람은 `runs.run_no`(1, 2, 3 … DB가 매김)와 아래 뷰를 쓴다. 뷰는 collector가 연결할 때 `collectors/schema.sql`로 만든다.
+
+```sql
+SELECT * FROM run_list LIMIT 10;                 -- 최근 실행: 번호, 시작(한국시간), 결과, 소요 s, 단계·실패 수, 장착·체결 바퀴 수
+SELECT * FROM step_list  WHERE run_no = 41;      -- 그 실행의 단계(시작 순)
+SELECT * FROM wheel_list WHERE run_no = 41;      -- 바퀴 결과
+SELECT * FROM event_list WHERE run_no = 41;      -- AMR 상태·허가·셀 이벤트
+SELECT * FROM recording_list WHERE run_no = 41;  -- MinIO MCAP 녹화 위치
+```
+
 ## 안 될 때
 
 | 증상 | 확인 |

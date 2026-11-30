@@ -22,3 +22,30 @@ CREATE TABLE IF NOT EXISTS recordings (
   topics JSONB, created_at TIMESTAMPTZ DEFAULT now());
 CREATE INDEX IF NOT EXISTS recordings_run_id_idx ON recordings (run_id);
 CREATE INDEX IF NOT EXISTS recordings_fail_idx ON recordings (run_id, wheel, step, attempt) WHERE reason = 'fail';
+
+-- 사람이 보는 실행 번호(1, 2, 3 …). run_id(UUID)는 표 연결·MinIO 키용으로 그대로 둔다. DB가 넣을 때 매긴다
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS run_no BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE;
+
+-- 보기용 뷰: run_no로 찾는다. 예) SELECT * FROM run_list LIMIT 10;  SELECT * FROM step_list WHERE run_no = 41;
+CREATE OR REPLACE VIEW run_list AS
+SELECT r.run_no, to_char(r.started_at AT TIME ZONE 'Asia/Seoul', 'MM-DD HH24:MI:SS') AS started_kst,
+       r.result, round(r.total_s::numeric, 1) AS total_s, r.complete,
+       (SELECT count(*) FROM step_results s WHERE s.run_id = r.run_id) AS steps,
+       (SELECT count(*) FROM step_results s WHERE s.run_id = r.run_id AND s.result IS DISTINCT FROM 'done') AS step_fails,
+       (SELECT count(*) FROM wheel_results w WHERE w.run_id = r.run_id AND w.mounted) AS mounted,
+       (SELECT count(*) FROM wheel_results w WHERE w.run_id = r.run_id AND w.fastened) AS fastened,
+       r.host, r.run_id
+FROM runs r ORDER BY r.run_no DESC;
+CREATE OR REPLACE VIEW step_list AS
+SELECT r.run_no, s.vehicle, s.actor, s.wheel, s.step, s.attempt, s.start_s, s.duration_s, s.result, s.fail_code, s.metrics
+FROM step_results s JOIN runs r USING (run_id) ORDER BY r.run_no DESC, s.start_s NULLS LAST;
+CREATE OR REPLACE VIEW wheel_list AS
+SELECT r.run_no, w.vehicle, w.wheel, w.mounted, w.fastened, w.retries, w.total_s
+FROM wheel_results w JOIN runs r USING (run_id) ORDER BY r.run_no DESC, w.vehicle, w.wheel;
+CREATE OR REPLACE VIEW event_list AS
+SELECT r.run_no, e.seq, e.sim_s, e.source, e.code, e.detail
+FROM events e JOIN runs r USING (run_id) ORDER BY r.run_no DESC, e.seq;
+CREATE OR REPLACE VIEW recording_list AS
+SELECT r.run_no, c.vehicle, c.actor, c.wheel, c.step, c.attempt, c.reason, c.bucket, c.object_key, c.size_bytes,
+       c.sim_start_s, c.sim_end_s, c.created_at
+FROM recordings c JOIN runs r USING (run_id) ORDER BY r.run_no DESC, c.created_at;

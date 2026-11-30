@@ -81,3 +81,12 @@ def test_recording_metadata_inserted(conn):
     assert fetch(conn, "SELECT bucket, object_key, reason, format FROM recordings") == [
         ("cn7-cell-bags", "fail/%s/FL/judge/1.mcap" % RUN, "fail", "mcap")]
     assert fetch(conn, "SELECT count(*) FROM recordings") == [(1,)]
+
+
+def test_run_no_and_views(conn):
+    db.insert(conn, one_run())
+    (run_no,) = fetch(conn, "SELECT run_no FROM runs")[0]
+    assert run_no >= 1                                   # DB가 매긴 사람이 보는 번호
+    assert fetch(conn, "SELECT run_no, result, steps, step_fails, mounted FROM run_list") == [(run_no, "ok", 1, 0, 1)]
+    assert fetch(conn, "SELECT actor, step FROM step_list WHERE run_no = %s" % run_no) == [("mount_left", "judge")]
+    assert fetch(conn, "SELECT wheel FROM wheel_list WHERE run_no = %s" % run_no) == [("FL",)]

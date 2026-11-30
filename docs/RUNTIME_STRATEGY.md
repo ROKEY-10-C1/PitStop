@@ -58,7 +58,7 @@
 - 로봇 단계 명령은 지금 형식(`<wheel>:<step>` → `<wheel>:<step>:done|fail:<r>|busy`)을 유지한다. 형식이 굳으면 ROS2 action(목표·피드백·취소)으로 옮기는 것을 검토한다.
 - 단계가 끝날 때 ②가 `/cell/step_result`(JSON: `run_id`, `seed`, `sim_time`, actor, wheel, step, attempt, result, fail_code, metrics)를 1번 발행한다. 상태 토픽(done/fail)은 제어용, step_result는 기록용으로 나눈다.
 - 시간은 모두 `/clock` 기준 sim time. DB의 `started_at`만 벽시계 시간이다.
-- 다중 PC: 같은 `ROS_DOMAIN_ID`(102). 멀티캐스트가 막힌 망이면 DDS 피어를 유니캐스트로 지정한다.
+- 다중 PC: 같은 `ROS_DOMAIN_ID`(177, 운영 collector와 같게). 멀티캐스트가 막힌 망이면 DDS 피어를 유니캐스트로 지정한다.
 
 ### 장애 대응
 - 시퀀서나 Nav2가 죽어도 ②는 진행 중 단계를 안전하게 끝내거나 멈춘다. `cmd_vel`은 0.5 s 타임아웃 뒤 정지한다.
@@ -104,7 +104,7 @@
   - Nav2와 시퀀서는 가능하면 Isaac과 다른 PC에서 돌린다.
 
 ### 데이터 수집 (DB) — 중앙 PostgreSQL
-- **2026-11-30 바뀜:** 수집은 관제 PC(10.10.0.4)의 collector 노드가 맡는다. 운영 셀 PC(10.10.0.2)가 도메인 102로 내는 레일 셀 토픽(로봇 cmd·state, AMR 상태, `/clock`)에서 실행·단계·바퀴 결과를 만든다. Isaac 안 저장 스레드는 만들지 않았다. 설계 [2026-11-30-cell-data-collector-design](superpowers/specs/2026-11-30-cell-data-collector-design.md), 코드 [collectors](../collectors/README.md). 아래 내용 중 표 열·저장 경로는 그 설계가 우선한다.
+- **2026-11-30 바뀜:** 수집은 관제 PC(10.10.0.4)의 collector 노드가 맡는다. 운영 셀 PC(10.10.0.2)가 도메인 177로 내는 레일 셀 토픽(로봇 cmd·state, AMR 상태, `/clock`)에서 실행·단계·바퀴 결과를 만든다. Isaac 안 저장 스레드는 만들지 않았다. 설계 [2026-11-30-cell-data-collector-design](superpowers/specs/2026-11-30-cell-data-collector-design.md), 코드 [collectors](../collectors/README.md). 아래 내용 중 표 열·저장 경로는 그 설계가 우선한다.
 - DB는 **관제 PC(⑨)의 PostgreSQL 하나**로 중앙 관리한다. 모든 Isaac PC가 같은 DB에 쓴다.
 - **물리 루프에서 DB에 직접 쓰지 않는다.** 물리 루프는 큐에 넣기만 하고, Isaac 안의 백그라운드 writer 스레드가 쓴다. 별도 collector 프로세스는 두지 않는다.
 - collector 노드(토픽을 구독해 저장하는 별도 프로세스)는 Isaac 밖 노드(비전, 시퀀서 판단)의 데이터도 같은 DB에 모아야 할 때 추가한다. 이때도 같은 중앙 DB에 쓴다.
@@ -218,15 +218,15 @@ ROS2 토픽
 - 저장소는 관제 PC(10.10.0.4)의 MinIO다. 커뮤니티판 배포가 끝나 호환 포크 pgsty/silo 바이너리를 버전 고정해 pm2로 띄운다. 설치·키 규칙(`<reason>/<run_id>/<wheel>/<step>/<attempt>.mcap`)·보관 기간(fail 180일, success·manual 30일)은 [collectors/minio](../collectors/minio/README.md).
 - 원본 시계열은 rosbag2 MCAP 파일로 저장하고 MinIO에 둔다. PostgreSQL `recordings`에는 파일 본문이 아니라 메타데이터만 저장한다.
 - 권장 흐름: 로컬 SSD에 기록 완료 → sha256/크기 계산 → MinIO 업로드 → `recordings`에 `bucket/object_key` INSERT.
-- 녹화 대상(`recordings.reason`): 실패만 남기면 비교할 정상 곡선이 없으므로 성공 샘플도 남긴다. 녹화기는 최근 구간을 메모리 링 버퍼로 들고 있다가 아래 조건에서 앞뒤 구간을 파일로 쓴다.
+- 녹화 대상(`recordings.reason`): 장착·체결 로봇 단계는 성공·실패 모두 녹화한다(2026-11-30, 실패만 남기면 비교할 정상 곡선이 없다). 녹화기(`collectors/recorder.py`, collector 안)는 최근 구간을 메모리 버퍼로 들고 있다가 단계 답이 오면 앞뒤 구간을 파일로 쓴다.
 
   | reason | 언제 | 양 |
   |---|---|---|
   | `fail` | 실패·재시도가 난 단계, 앞뒤 몇 초 포함 | 전부 |
-  | `sample` | 성공한 장착·체결 단계 | 약 10회에 1번 |
+  | `success` | 성공한 장착·체결 단계 | 전부 |
   | `manual` | 사람이 요청할 때(시험·튜닝, ROS 서비스나 토픽으로 트리거) | 필요할 때 |
 
-  `sample`은 정상 기준선이 되어 실패 곡선과 비교하거나 이상 탐지·학습에 쓴다. 앞뒤 초와 샘플 간격은 설정으로 둔다(미정, 구현 때 정함).
+  `success`는 정상 기준선이 되어 실패 곡선과 비교하거나 이상 탐지·학습에 쓴다. 앞뒤 여유는 기본 2 s(`CN7_REC_PRE_S`·`CN7_REC_POST_S`). 레일 캐리지 이동·AMR 구간은 녹화하지 않는다.
 - 보관 규칙: 실패/디버그/대표 샘플은 길게 유지, 일반 디버그는 MinIO lifecycle로 만료. 파일을 지울 때도 실패 요약(`step_results`, `events`)은 DB에 남길 수 있다.
 - MinIO 접근 정보(endpoint, access key, secret, bucket)는 `.env`/환경변수로 관리하고 저장소에 커밋하지 않는다.
 

@@ -67,13 +67,13 @@ done
 
 # 4) 버킷과 보관 기간. 키 규칙: <reason>/<run_id>/<wheel>/<step>/<attempt>.mcap
 #    fail 180일, success·manual 30일 (처음 값, 디스크 사용량을 보고 조정). import는 규칙 전체를 덮어쓴다
+#    끝나지 않은 multipart 업로드는 MinIO가 ilm 규칙을 받지 않고 서버가 스스로 지운다(api stale_uploads_expiry, 기본 24h)
 mc mb --ignore-existing "local/$BUCKET"
 mc ilm import "local/$BUCKET" >/dev/null <<'EOF'
 {"Rules":[
  {"ID":"fail-180d","Status":"Enabled","Filter":{"Prefix":"fail/"},"Expiration":{"Days":180}},
  {"ID":"success-30d","Status":"Enabled","Filter":{"Prefix":"success/"},"Expiration":{"Days":30}},
- {"ID":"manual-30d","Status":"Enabled","Filter":{"Prefix":"manual/"},"Expiration":{"Days":30}},
- {"ID":"abort-mpu-7d","Status":"Enabled","Filter":{"Prefix":""},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}
+ {"ID":"manual-30d","Status":"Enabled","Filter":{"Prefix":"manual/"},"Expiration":{"Days":30}}]}
 EOF
 
 # 5) 녹화 업로드용 계정: 이 버킷만 읽고 쓴다(루트 계정은 코드에 쓰지 않음)

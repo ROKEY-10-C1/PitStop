@@ -4,7 +4,7 @@ ROS2 토픽을 받아 중앙 PostgreSQL(이 PC 10.10.0.4, DB `cell`)에 쌓는�
 
 ## 셀 수집기 (`collector.py`)
 
-운영 셀 PC(10.10.0.2)가 도메인 102로 내는 레일 셀 토픽 → PostgreSQL 요약. 고주파 원본(관절/F-T/pose)은 DB에 넣지 않고 MinIO의 MCAP 파일로 두며, DB에는 `recordings` 메타데이터만 남긴다.
+운영 셀 PC(10.10.0.2)가 도메인 177로 내는 레일 셀 토픽 → PostgreSQL 요약. 고주파 원본(관절/F-T/pose)은 DB에 넣지 않고 MinIO의 MCAP 파일로 두며, DB에는 `recordings` 메타데이터만 남긴다.
 
 | 표 | 무엇 |
 |---|---|
@@ -12,9 +12,21 @@ ROS2 토픽을 받아 중앙 PostgreSQL(이 PC 10.10.0.4, DB `cell`)에 쌓는�
 | `step_results` | 로봇 칸 명령(`FL:pick`, `P+:move`)과 답(`…:done`, `…:fail:<이유>`) 짝 1개 = 1줄. 실패·재시도(`attempt`)도. `metrics`(JSONB)는 단계 요약용. AMR 구간도 `actor=amr`로: `inbound`(집기→도킹), `cell_work`(도킹→언도크), `outbound`(언도크→출고 칸), `return`(출고 칸→충전 칸) |
 | `wheel_results` | 실행 끝에 바퀴마다: 장착(`judge` done), 체결(`tighten` done), 재시도 수 |
 | `events` | AMR 상태, 정차·출발 허가, 셀 이벤트, 짝 없는 답·형식이 틀린 메시지 |
-| `recordings` | MinIO MCAP 메타데이터(`bucket`, `object_key`, 토픽, 시간 범위, 크기, sha256). `reason`은 `fail`(실패 전부)·`sample`(성공 장착·체결 약 10회에 1번)·`manual`(수동). 원본 파일 본문은 MinIO에 저장 |
+| `recordings` | MinIO MCAP 메타데이터(`bucket`, `object_key`, 토픽, 시간 범위, 크기, sha256). `reason`은 `fail`(실패한 장착·체결 단계)·`success`(성공한 장착·체결 단계, 전부)·`manual`(수동). 원본 파일 본문은 MinIO에 저장 |
 
 MCAP 원본 저장소(MinIO) 설치·키 규칙·보관 기간: [minio/README.md](minio/README.md).
+
+### 단계 녹화 (`recorder.py`)
+
+collector 안에서 같이 돈다. 장착·체결 로봇 4칸의 단계(`FL:pick` → `FL:pick:done|fail`)마다, 성공·실패 모두 그 칸의 원본 토픽을 rosbag2 MCAP으로 써서 MinIO에 올리고 `recordings`에 적는다. 레일 캐리지 이동·AMR 구간은 녹화하지 않는다.
+
+- 토픽: `/<kind>_robot/<side>/{cmd,state,joint_states,feedback}` + `/wheel_cell/events` (셀이 `CN7_JOINT_HZ`·`CN7_FEEDBACK_HZ`로 냄)
+- 구간: 단계 시작 − 2 s ~ 답 + 2 s. 답이 온 뒤 뒤여유만큼 기다렸다가 쓴다. Stop → Play(`/clock` 되감기)·종료 때는 기다리던 단계를 가진 데이터로 바로 쓴다
+- 키: `fail/<run_id>/<wheel>/<step>/<attempt>.mcap`, 성공은 `success/…` (보관 fail 180일, success 30일)
+- 흐름: 메모리 버퍼 → `~/.cn7/recorder-spool/<recording_id>/`에 MCAP → `mcli cp`(업로드 계정 `cell_recorder`) → `recordings` INSERT → 임시 삭제. 업로드·DB는 별도 스레드(자기 DB 연결)라 ROS 수신을 막지 않는다. 실패하면 10 s 간격으로 5번 다시 하고, 그래도 안 되면 임시 파일을 남기고 로그에 남긴다
+- 설정: `CN7_REC=0` 끔, `CN7_REC_PRE_S`·`CN7_REC_POST_S`(기본 2), `CN7_REC_MAX_S`(답 없는 단계가 있어도 버퍼 최대 600 s), `CN7_REC_DIR`, `CN7_MCLI`. `.env`에 `CELL_S3_*`가 없으면 녹화만 끄고 수집은 계속한다
+- 한도: 버킷(`mcli du`, 60 s마다 다시 잼)이 `CN7_REC_MAX_GB`(기본 50) 이상이면 새 녹화를 건너뛴다(쓰지도 올리지도 않음). 보관 기간 만료로 줄면 다시 녹화한다. 사용량을 못 재면(MinIO 꺼짐) 막지 않는다. 바뀔 때 `녹화 멈춤`/`녹화 다시 시작` 로그
+- 10 s 로그에 `녹화 올림 N 대기 N 포기 N 한도초과 N`이 붙고, 멈춘 동안은 `(멈춤)`
 
 규칙: [설계 4.1절](../docs/superpowers/specs/2026-11-30-cell-data-collector-design.md). 토픽 이름은 `cn7_common/contract.py`.
 
@@ -25,6 +37,7 @@ collectors/run_collector.sh                                  # 손으로 띄울 
 ```
 - 처음 켜면 표가 없을 때 만든다. 같은 줄이 다시 와도 중복이 생기지 않는다.
 - DB 연결이 끊기면 종료한다. 꺼져 있던 동안의 실행은 기록되지 않는다.
+- **관제 PC(10.10.0.4)에서만 돈다.** 다른 PC에서 켜면 같은 사이클이 두 번 기록되므로 바로 끝낸다(`guard.py`, 종료 코드 3, pm2도 다시 켜지 않음). 주소는 `CN7_COLLECTOR_IP`, 시험할 때만 `CN7_COLLECTOR_FORCE=1`.
 
 ### 상시 실행 (pm2, sudo 없이)
 
@@ -60,4 +73,4 @@ pm2 start collectors/ecosystem.config.js && pm2 save
 set -a; . ./.env; set +a
 ~/.cn7/collector-venv/bin/python -m pytest collectors/tests -q   # DB 시험은 cell_test_<임의> 스키마에 쓰고 지운다
 ```
-ROS 구독까지는 실제 셀 실행(10.10.0.2, 도메인 102)으로 확인한다. 셀 없이 볼 때는 다른 도메인에서 `ros2 topic pub --once /mount_robot/left/cmd std_msgs/String "{data: 'FL:pick'}"`처럼 몇 개만 보낸다.
+ROS 구독까지는 실제 셀 실행(10.10.0.2, 도메인 177)으로 확인한다. 셀 없이 볼 때는 다른 도메인에서 `ros2 topic pub --once /mount_robot/left/cmd std_msgs/String "{data: 'FL:pick'}"`처럼 몇 개만 보낸다.

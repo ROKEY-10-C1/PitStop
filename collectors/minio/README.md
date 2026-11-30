@@ -51,4 +51,4 @@ $MC ilm rule ls local/cn7-cell-bags
 | 멈춤 / 다시 켬 | `pm2 stop cn7-minio` / `pm2 start cn7-minio` |
 | 로그 | `pm2 logs cn7-minio --lines 50` |
 | 버전 올림 | `setup.sh`의 `VER`·파일 이름·sha256을 새 릴리스로 바꾸고 다시 실행(데이터 유지) |
-| 디스크 | `du -sh ~/.cn7/minio-data` |
+| 디스크 | `du -sh ~/.cn7/minio-data`. 녹화기는 버킷이 `CN7_REC_MAX_GB`(기본 50 GB) 이상이면 녹화를 멈춘다([collectors/README](../README.md#단계-녹화-recorderpy)) |

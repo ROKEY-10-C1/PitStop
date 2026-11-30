@@ -72,6 +72,14 @@ class Deriver:
         return list(self._cmd) + list(self._state) + list(OTHER_TOPICS)
 
     # ---- 시각
+    def now(self, wall):
+        """지금 시각(derive 기준: /clock sim 초, 없으면 wall 상대 초). 녹화기가 같은 기준을 쓴다."""
+        return self._t(wall)
+
+    def rewinds(self, sim_s):
+        """이 /clock이 새 실행으로 되감기는가(on_clock 전에 본다)."""
+        return self._sim is not None and sim_s < self._sim - RESET_S
+
     def _t(self, wall):
         if self._sim is not None:
             return self._sim

@@ -13,16 +13,16 @@
 
 | 항목 | 결정 | 누가 |
 |---|---|---|
-| ROS2 도메인 | **102 고정** | 사용자 |
+| ROS2 도메인 | **177 고정** (운영 collector·Bash 환경과 같게) | 사용자 |
 | 셀 네임스페이스 | 붙이지 않음(여러 셀 동시 실행 때 명령이 섞이는 위험은 운영으로 피함) | 사용자("상관없어") |
 | 수집 방식 | Isaac은 결과를 **ROS2 토픽으로 발행만**, 관제 PC의 **rclpy collector**가 구독해 DB에 씀 | 사용자("그렇게 해줘") |
 | collector 저장 | 로컬 SQLite 임시 저장(outbox) → 1 s마다 묶어서 PostgreSQL, `ON CONFLICT DO NOTHING` | 내 판단 |
 | 실행 조건 | 두 모드: `fixed`(공차 0, 지금 `fixed.json`) / `seeded`(seed마다 허브 공차·타이어 각도) — **기본 `seeded`** | 내 판단(사용자 답 없음, 바꿀 수 있음) |
 | Isaac 안 저장 스레드 | 이번에는 만들지 않음(RUNTIME_STRATEGY의 원래 안). collector에 빠진 기록 확인을 넣어 대신함 | 사용자 선택에 따름 |
 
-### 2.1 바뀜 (2026-11-30, 사용자: "10.10.0.2에서 오는 도메인 102로 들어오는 거 받으면 돼")
+### 2.1 바뀜 (2026-11-30, 사용자: "10.10.0.2에서 오는 도메인 177로 들어오는 거 받으면 돼")
 
-- 데이터를 보내는 곳은 운영 PC **10.10.0.2**(도메인 102, 레일 셀). collector와 중앙 DB는 이 PC(**10.10.0.4**)
+- 데이터를 보내는 곳은 운영 PC **10.10.0.2**(도메인 177, 레일 셀). collector와 중앙 DB는 이 PC(**10.10.0.4**)
 - Isaac 쪽에 새 `/cell/*` 발행을 만들지 않는다. **지금 레일 셀이 이미 내는 토픽**에서 표를 만든다(4.1절). `/cell/*`(4절)는 나중에 오면 함께 받는 자리로 남긴다
 - 그래서 `runs`의 seed·git_commit·config, `step_results.metrics`(압입 힘·거리 등)는 비게 된다(토픽에 없음)
 
@@ -34,7 +34,7 @@
 
 ## 4. 메시지 (Isaac → collector)
 
-모두 `std_msgs/String` JSON, 도메인 102, QoS reliable. 공통 키: `run_id`(uuid4, Play마다 새로), `host`, `sim_s`.
+모두 `std_msgs/String` JSON, 도메인 177, QoS reliable. 공통 키: `run_id`(uuid4, Play마다 새로), `host`, `sim_s`.
 
 | 토픽 | 언제 | 내용 | QoS |
 |---|---|---|---|
@@ -50,7 +50,7 @@
 
 ### 4.1 지금 토픽에서 만들기 (우선)
 
-구독(도메인 102, `cn7_common/contract.py` 이름): 로봇 칸 6개의 `cmd`·`state`(장착·체결 좌우, 레일 좌우), `/amr/state`, `/amr/work_station`, `/wheel_cell/amr_release`, `/wheel_cell/events`, `/clock`.
+구독(도메인 177, `cn7_common/contract.py` 이름): 로봇 칸 6개의 `cmd`·`state`(장착·체결 좌우, 레일 좌우), `/amr/state`, `/amr/work_station`, `/wheel_cell/amr_release`, `/wheel_cell/events`, `/clock`.
 
 | 표 | 만드는 규칙 |
 |---|---|
@@ -73,7 +73,7 @@
 ## 5. collector
 
 - 위치: `collectors/`(git 추적). `collector.py`(rclpy 노드), `schema.sql`, `outbox.py`(SQLite), `tests/`
-- 실행: 관제 PC(10.10.0.4)에서 상시(systemd). `ROS_DOMAIN_ID=102`, 접속은 `CELL_DB_URL`(코드·README에 비밀번호를 적지 않음, `.env` 사용)
+- 실행: 관제 PC(10.10.0.4)에서 상시(systemd). `ROS_DOMAIN_ID=177`, 접속은 `CELL_DB_URL`(코드·README에 비밀번호를 적지 않음, `.env` 사용)
 - 흐름: 구독 콜백 → JSON 검사 → outbox(SQLite, `sent=0`) → 1 s마다 또는 100줄마다 한 트랜잭션으로 PostgreSQL → 성공한 줄만 `sent=1`. DB가 끊기면 outbox에 쌓고 5 s 뒤 재시도. 보낸 줄은 7일 뒤 outbox에서 지움
 - 중복: 모든 표에 기본 키, `INSERT … ON CONFLICT DO NOTHING`. 같은 메시지가 두 번 와도 한 줄
 - 빠진 기록 확인: `/cell/run` end의 `counts`와 DB에 들어간 줄 수를 비교해 `runs.complete`(true/false)를 채운다. 대시보드는 complete=false인 실행을 표시
@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
 
 - 반복 실행기 `omnigraph/run_batch.sh`(가칭): `--runs N --mode seeded|fixed --seed0 S`. 실행마다 헤드리스(`run.sh --until-placed` 또는 `charging`까지) + 시퀀서, seed = S + i, 끝나면 다음
 - 1회 약 7~10분(Kit 시작 포함) → 시간당 6~8회. 한 Kit에서 Stop→Play 반복(시퀀서 `--loop`)으로 시작 시간을 줄이는 것은 다음 단계
-- 시험 전 도메인 102의 `/clock` 발행자가 0개인지 확인하고, 끝나면 GUI·헤드리스를 끈다(2026-11-30에 남은 GUI 때문에 시험이 섞임)
+- 시험 전 도메인 177의 `/clock` 발행자가 0개인지 확인하고, 끝나면 GUI·헤드리스를 끈다(2026-11-30에 남은 GUI 때문에 시험이 섞임)
 
 ## 7. 바꿀 파일 (예상)
 
@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
 ## 9. 남은 것 / 위험
 
 - 운영(사용자): 다른 PC들이 계속 돌려 데이터가 들어온다 → collector와 표가 먼저 준비돼 있어야 하고(구현 순서 1번), 메시지 형식(4절)을 그쪽 발행 코드와 맞춰야 한다
-- 도메인 102에서 셀을 돌리는 PC는 **하나**(사용자). 그래서 네임스페이스 없이도 로봇 명령이 섞이지 않는다. 시험용으로 다른 셀을 띄울 때는 다른 도메인을 쓰거나, 102에 남은 GUI·헤드리스가 없는지 먼저 확인한다(2026-11-30 남은 GUI로 시험이 섞임). PC를 늘리면 이 항목을 다시 본다
+- 도메인 177에서 셀을 돌리는 PC는 **하나**(사용자). 그래서 네임스페이스 없이도 로봇 명령이 섞이지 않는다. 시험용으로 다른 셀을 띄울 때는 다른 도메인을 쓰거나, 102에 남은 GUI·헤드리스가 없는지 먼저 확인한다(2026-11-30 남은 GUI로 시험이 섞임). PC를 늘리면 이 항목을 다시 본다
 - collector가 꺼져 있던 실행은 기록이 없다(Isaac 안 저장 스레드를 두지 않음). complete 표시로 드러내기만 한다
 - `cell_writer`에 CREATE 권한이 있는지 확인 필요
 - 대시보드(통계 화면·실시간 화면)는 별도 설계: Grafana로 SQL 패널을 빨리 볼지, `control_center` 웹에 붙일지
