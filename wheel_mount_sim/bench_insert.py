@@ -3,8 +3,8 @@ each copy with its own start misalignment and/or control settings. Runs only the
 aligned 120 mm in front of the hub -> force insertion (mount_control.MountSide.insert) -> release/retract -> judge.
 
 Geometry: the standalone corner/wheel/robot of scene.py (bore 144-gon: 0.072 mm radial pilot clearance, a little
-tighter than the cell's 0.08 mm). Robot base relative to the hub as the cell's left robot to FL at dock A, so the
-joint configurations are the cell's. Final checks stay in the cell (mount_control.py).
+tighter than the cell's 0.08 mm). Robot base relative to the hub as the rail cell's left mount robot to its hub (P0 to RL, P+ to FL: the
+same offset), so the joint configurations are the cell's. Final checks stay in the cell (mount_control.py).
 
     ~/isaacsim/python.sh wheel_mount_sim/bench_insert.py --set offsets --out wheel_mount_sim/output/bench/b1
     ~/isaacsim/python.sh wheel_mount_sim/bench_insert.py --variants my.json      # list of {"offset_mm": [dx, dy], "cfg": {...}}
@@ -205,7 +205,6 @@ class BenchEnv:
         self.units, self.events, self.listeners = [], [], []
         self.stop_after = None
         self.teach, self.teach_dirty = {}, False
-        self.car_dx = 0.
         self.diag = False
         self.sim_view = MC.tensors.create_simulation_view("numpy", stage_id.ToLongInt())
         self.sim_view.set_subspace_roots("/")

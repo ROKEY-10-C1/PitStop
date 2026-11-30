@@ -1,4 +1,4 @@
-"""AMR 경로 상태머신 — 입고 칸 → A/B/C(셀 허가 대기) → 전방 출차 → 동쪽 복귀 → 출고 칸 → 빈 차 복귀.
+"""AMR 경로 상태머신 — 입고 칸 → B 도킹(셀 허가 대기) → 전방 출차 → 동쪽 복귀 → 출고 칸 → 빈 차 복귀.
 
 운동학 이동이다(PhysX 힘 없음). 자세·차 위치는 session 레이어에만 쓰므로 Stop하면 되돌릴 수 있다.
 물리 설비(plant, plant.CellPlant)가 붙어 있으면 B 도킹~언도크 구간은 물리 설비로 교대한다:
@@ -112,9 +112,9 @@ class Amr:
             self.lift = self.route["lift"]["carry"]
             self.carried = (CARS[0], 0., 0., 0.)
             self.carry()
-        if start_at in ("A", "B") and CARS[0] in self.cars:
-            # 시험용: 입고 칸 1의 차를 실은 채 정차점에서 시작 (작업 높이, AMR과 같은 방향)
-            x = self.route["stops"][start_at]
+        if start_at == "B" and CARS[0] in self.cars:
+            # 시험용: 입고 칸 1의 차를 실은 채 B 도킹 자리에서 시작 (작업 높이, AMR과 같은 방향)
+            x = self.route["stops"]["B"]
             self.pose = [x, 0., 0.]
             self.lift = self.route["lift"]["work"]
             self.carried = (CARS[0], 0., 0., 0.)
@@ -277,7 +277,7 @@ class Amr:
                 UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(token)
 
     def enter_plant(self):
-        """A 도킹: 보이는 AMR·차 → 물리 설비."""
+        """B 도킹: 보이는 AMR·차 → 물리 설비."""
         self.plant.activate()
         self.physical = True
         self._visible([AMR] + ([self.carried[0]] if self.carried else []), False)

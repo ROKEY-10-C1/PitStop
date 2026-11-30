@@ -85,7 +85,6 @@ class CellPlant:
     def build(self):
         from pxr import Sdf, Usd, UsdGeom
         MC, _ = _imports()
-        from cn7_common.cell import process                # 셀 치수 (MC.process와 같은 모듈)
         self.MC, self.UsdGeom = MC, UsdGeom
         session = self.stage.GetSessionLayer()
         self.layer = Sdf.Layer.CreateAnonymous("cn7_cell_plant.usda")
@@ -95,8 +94,7 @@ class CellPlant:
             # 캐리지는 시작 위치(rail.home, 평벨트: P+)에 있다(덧씌움 레이어). 장착 로봇도 처음부터 거기에 만든다.
             home = self.rail_cfg.get("home", "P0")
             self.env = MC.CellEnv(None, int(self.config.get("seed", 1)), stage=self.stage, car_dynamic=True,
-                                  out=out, dock_x=process.INDEX_X,
-                                  mount_dx=float(self.rail_cfg["positions"][home]))
+                                  out=out, mount_dx=float(self.rail_cfg["positions"][home]))
             self._mount_on_carriages()
             # physics.Cell(start="gate")가 입고 칸 1의 차를 끈다 — 그 차는 보이는 AMR이 실어 온다
             waiting = self.stage.GetPrimAtPath(self.config["buffer_car"])

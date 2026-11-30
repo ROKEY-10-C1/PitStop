@@ -18,7 +18,7 @@
 | **너트 체결 로봇** | 너트를 체결하는 로봇팔 (좌우 각 1대, 바닥 고정) | Kawasaki RS080N + map_fasten 컴팩트 5축 헤드(235 mm), `factory/fasten_robots` (`LeftFastenRobot` / `RightFastenRobot`) |
 | **AMR** | 차체를 공정 구역 사이로 옮기는 자율주행 이동 로봇 | `Carrier`, `DockedAMR`, `DockLift` |
 | **타이어 공급 라인** | 1F에서 B1 픽업점까지 타이어를 보내는 경사·수평 공급 경로 | 로컬 시험 `LeftTieredFeed`, `RightTieredFeed`와 B1 `LeftFeed`, `RightFeed` |
-| **인덱스 이동** | AMR이 차량을 휠베이스 2.720 m만큼 밀어 허브를 고정 작업점에 맞추는 이동. A→B와 B→C에서 수행 | `WHEELBASE`는 거리, `INDEX_TRAVEL`은 재생 이동 시간 |
+| **캐리지 이동** | 차는 B에 한 번 도킹하고 움직이지 않는다. 대신 레일 캐리지가 휠베이스 2.720 m만큼 움직여 로봇을 다른 허브에 맞춘다(장착 P+↔P0, 체결 F↔R). 예전 AMR 인덱스 이동(A→B→C)은 2026-11-30에 지웠다 | `WHEELBASE`는 거리, `process.RAIL_TRAVEL`은 재생 이동 시간 |
 | **나사선** | (정의 보완 필요) | 허브 스터드 M12×1.5 (`Stud_*`) |
 
 ## 정렬 기준

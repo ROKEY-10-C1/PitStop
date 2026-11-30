@@ -17,10 +17,10 @@ HMGICS 셀 생산 방식을 참고한 Isaac Sim 5.1 물리 환경입니다. 환�
 | 구분 | 파일 | 용도 |
 |---|---|---|
 | 물리 셀 라이브러리 → **`cn7_common/cell/`로 옮김** | `physics`, `cell`, `carrier`, `conveyor`, `station`, `handling`, `gripper`, `corner`, `wheel`, `vehicle`, `layout`, `process`, `physical_data`, `fitment`, `robot`, `sim_util`, `live_params`, `live_robot`, `cell_config` | 레일 셀이 Play 뒤 장착 셀(타이어 공급·픽업·허브·차체·AMR 리프트)을 만들 때 쓴다. 이 폴더의 같은 이름 파일은 호환용 연결이라 `import process`도 그대로 된다. 데이터(`assets/`, `calibration.json`)는 이 폴더에 남는다 |
-| 장면(맵) 생성기 | `build`, `split_scene`, `visuals`, `wheel_geometry`, `cell_motion`, `kmp1500_urdf` | `scene/*.usdc`를 만든다. 실행 중에는 쓰지 않는다. 리플레이 키프레임은 아직 A·B·C 정차 기준이다 |
+| 장면(맵) 생성기 | `build`, `split_scene`, `visuals`, `wheel_geometry`, `cell_motion`, `kmp1500_urdf` | `scene/*.usdc`를 만든다. 실행 중에는 쓰지 않는다. 리플레이 키프레임도 레일 셀 기준이다(B 한 번 도킹, 로봇 루트를 캐리지 위치로 x 이동) |
 | 예전 단독 실행·도구 | `play`, `launch`, `run.sh`, `record`, `regress`, `check_physics`, `perf`, `calibrate`, `capture`, `handover` | 이 폴더 단독 시험(키프레임 리플레이, 라이브 셀, 회귀·물리 검사, 녹화). 레일 셀은 쓰지 않는다 |
 
-AMR은 B(`process.CELL_DOCK_X`)에 한 번 도킹하고 B 바닥 클램프(`RearDockClamp_*`)로 잠근다. A·C 클램프와 A→B→C 이동은 없다(2026-11-29). `process.DOCK_X`(A)는 장착 단독 시험의 티칭 기준이라 남긴다.
+AMR은 B(`process.CELL_DOCK_X`)에 한 번 도킹하고 B 바닥 클램프(`DockClamp_*`)로 잠근다. 정차점은 B와 출차점 둘이다(`layout.stops`). 리플레이(2026-11-30)에서는 장착 캐리지가 P+에서 두 타이어를 집고 전륜을 단 뒤 후륜 타이어를 든 채 P0로 가서 달고, 체결 캐리지는 F에서 전륜 체결 → R로 이동·재장전 → 후륜 체결 → 다음 차 몫 재장전을 한다. 출차와 함께 두 캐리지가 P+·F로 돌아간다. 로봇마다 관절 계획은 캐리지 기준 하나이고(장착은 P+, 체결은 R에서 풂) 캐리지 x 이동만 다르다. 장착 픽업은 P0 시절과 같은 상대 위치(`process.CARRIAGE_PICK_X`, X 2.99)여서 라이브 평벨트 정지점(X 1.89)과 다르다.
 
 ## 실행
 

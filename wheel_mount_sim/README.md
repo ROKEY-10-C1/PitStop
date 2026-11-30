@@ -6,14 +6,13 @@
 
 ## 실행 (저장소 루트에서)
 
-2026-11-28부터 셀 장착은 `mount_control.py`를 쓴다(`cell_mount_run.py`는 1단계 기록용으로 그대로 둔다).
+2026-11-28부터 셀 장착은 `mount_control.py`를 쓴다. 2026-11-30부터 단독 셀 시험도 레일 셀 장면(`scene/cell_scene.usda`, `omnigraph/build_cell_graph.py`로 생성)에서 차를 B에 한 번 세우고, 장착 로봇을 P+에 두어 평벨트에서 전륜 한 쌍을 장착한다. 차 전체(P+ 전륜 → 캐리지 P0 후륜, F·R 체결)는 `./omnigraph/run.sh`로 돌린다. 예전 A 전륜 → B 후륜 → C 체결의 가짜 차량 이동(`--car`, `--fasten`)과 1단계 실행기 `cell_mount_run.py`는 지웠다.
 **Isaac Sim은 한 번에 하나만 돌린다.** 동시에 돌리면 같은 시드라도 결과가 달라진다(TS-22).
 
 ```bash
-~/isaacsim/python.sh wheel_mount_sim/mount_control.py --seed 42 --no-video --out wheel_mount_sim/output/cell/run1        # 앞바퀴 좌우
-~/isaacsim/python.sh wheel_mount_sim/mount_control.py --seed 1 --car --car-dynamic --no-video --out .../car1           # A 앞바퀴 → 이동 → B 뒷바퀴
-MOUNT_FIXED=1 ~/isaacsim/python.sh wheel_mount_sim/mount_control.py --seed 1 --car --car-dynamic --no-video --out .../fx1   # 고정 셀, 비전 없음(티칭 + 레이저)
-MOUNT_FIXED=1 ~/isaacsim/python.sh wheel_mount_sim/mount_control.py --seed 1 --car-dynamic --fasten --no-video --out .../fxf1   # + 체결: B 전륜 너트, C 재장전·후륜 너트
+~/isaacsim/python.sh wheel_mount_sim/mount_control.py --seed 42 --no-video --out wheel_mount_sim/output/cell/run1        # B, P+에서 앞바퀴 좌우
+MOUNT_FIXED=1 ~/isaacsim/python.sh wheel_mount_sim/mount_control.py --seed 1 --car-dynamic --no-video --out .../fx1        # 고정 셀, 비전 없음(티칭 + 레이저)
+./omnigraph/run.sh                                                                                                     # 차 전체·체결: 레일 셀
 ~/isaacsim/python.sh wheel_mount_sim/bench_insert.py --gui --set offsets --out wheel_mount_sim/output/bench/b1                  # 간이 셀(어긋남 0~0.3 mm × 4방향)
 MOUNT_CAMS=zoom_left,zoom_right ~/isaacsim/python.sh wheel_mount_sim/mount_control.py --replay-video .../run1 --t0 17 --t1 31   # 확대 영상
 ./wheel_mount_sim/ros2_nodes/run_ros2_test.sh wheel_mount_sim/output/cell/ros2_1 --seed 1                              # ROS 2 (2단계)
@@ -29,15 +28,9 @@ MOUNT_CAMS=zoom_left,zoom_right ~/isaacsim/python.sh wheel_mount_sim/mount_contr
 ~/isaacsim/python.sh wheel_mount_sim/run.py --mu-hub .30 .25     # 휠-허브 마찰 민감도
 ```
 
-조립 셀 맵(`scene/`)에서 좌우 장착로봇 함께 돌리기:
+`--replay RUN_DIR`은 창에서 실제 속도로 재생, `--gui`는 계산하면서 보기다.
 
-```bash
-~/isaacsim/python.sh wheel_mount_sim/cell_mount_run.py --no-video --out wheel_mount_sim/output/cell/run1   # 계산 (~45 s)
-~/isaacsim/python.sh wheel_mount_sim/cell_mount_run.py --replay wheel_mount_sim/output/cell/run1           # 창에서 실제 속도(1.0x)로 재생, 반복
-~/isaacsim/python.sh wheel_mount_sim/cell_mount_run.py --gui        # 계산하면서 보기: 이 PC에서는 실제의 약 0.4-0.7배 속도
-```
-
-장착+체결 한 대 공정(`mount_control.py --fasten`, 2026-11-29): 최신 장착 제어(`--car`, 고정 셀) 위에 `wheel_fasten_sim`의 `FastenController`를 붙였다. A 전륜 장착 → B 이동 → **후륜 장착과 전륜 너트 체결 병렬** → 후륜 이송 고정 → C 이동 → **C에서 재장전** → 후륜 너트 체결(AGENTS.md 공정 순서). 이동 뒤에는 AMR이 차체 위치를 재서 남은 오차만큼 덱을 보정한다(`car_align`, 5 µm 이하면 생략). `MOUNT_FIXED=1` seed 1·2 모두 바퀴 4개 mounted, 너트 20개 체결, 물리 99/113 s(실제 시간의 약 0.34배).
+(기록) 장착+체결 한 대 공정(`mount_control.py --fasten`, 2026-11-29, 2026-11-30에 지움): 최신 장착 제어(`--car`, 고정 셀) 위에 `wheel_fasten_sim`의 `FastenController`를 붙였다. A 전륜 장착 → B 이동 → **후륜 장착과 전륜 너트 체결 병렬** → 후륜 이송 고정 → C 이동 → **C에서 재장전** → 후륜 너트 체결(AGENTS.md 공정 순서). 이동 뒤에는 AMR이 차체 위치를 재서 남은 오차만큼 덱을 보정한다(`car_align`, 5 µm 이하면 생략). `MOUNT_FIXED=1` seed 1·2 모두 바퀴 4개 mounted, 너트 20개 체결, 물리 99/113 s(실제 시간의 약 0.34배).
 - 고친 원인 1: 이동 감속 때 차체가 리프트 패드 위에서 미끄러지는 양이 실행마다 0~0.10 mm 달랐고, 고정 셀은 티칭한 World 위치에 끼우므로 RR이 파일럿 끝 9 mm에서 걸렸다(seed 2) → `car_align`.
 - 고친 원인 2: 이동 중 재장전이 새 너트(강체·관절)를 만들면, Fabric을 켠 상태라 PhysX가 낡은 차체 자세를 다시 읽어 차가 패드 위에서 142 mm 뒤로 튀었다 → 재장전을 C 도착 뒤로 옮김.
 - 남은 현상: 가끔 한 로봇이 허브 앞 120 mm에서부터 밀어 넣는다(기대 이동 118 mm, `final5_s1` RL에도 있음). seed 2 RL은 이때 걸림으로 판정됐다가 재시도로 mounted.
@@ -73,10 +66,9 @@ Isaac Sim에서 **File → Open**으로 열어 형상·충돌체·관절·재질
 | `tools/` | 에셋 받기, USD 구조 조사 도구 |
 | `docs/troubleshooting/` | 트러블슈팅 기록과 이미지(노션 「트러블슈팅 → 장착로봇팔」 원본) |
 | `cell_mount.py`, `cell_check.py/.sh` | 조립 셀 라이브 물리에 장착로봇·장착 물리를 넣는 모듈과 셀 안 대기 검사 ([`docs/CELL_INTEGRATION.md`](docs/CELL_INTEGRATION.md)) |
-| `cell_mount_run.py` | 조립 셀 맵에서 우리 부분만(AMR 이송 제외): 좌우 장착로봇이 벨트 끝 타이어를 집어 앞 허브에 끼움 |
 | `mount_control.py` | **장착 제어 라이브러리**(코드는 `cn7_common/mount/`로 옮김, 이 파일은 호환용 연결. `cell_mount`, `cell_layout`, `params`, `scene`, `geom`도 같음. 티칭·설정·출력은 이 폴더에 남음): `CellEnv`(셀·PhysX·기록, OmniGraph용 붙이기 모드 포함)와 `MountSide`(로봇 1대, 단계별 동작). OmniGraph 레일 셀(`omnigraph/cell_runtime`)이 이 모듈을 직접 쓴다. 분리 직후 1단계와 이벤트까지 같음을 확인했고(TS-22), 그 뒤 집기·걸림 복구·레이저 정렬 수정이 들어감 |
-| `mount_bench.py` | 장착 단독 시험 실행기(예전 `mount_control.main()`): `--car`(A 앞바퀴 → 차량 이동 → B 뒷바퀴), `--car-dynamic`, `--fasten`, `--replay-video`. `python.sh mount_control.py ...`도 이 파일을 부른다 |
-| `cell_mount_ros2.py`, `cell_mount_ros2.sh` | 2단계: Isaac Sim 쪽 로봇 제어기(서보·240 Hz 힘 제어·그리퍼)와 가짜 AMR. ROS 2로 단계 명령을 받고 `/Parking`을 보냄 |
+| `mount_bench.py` | 장착 단독 시험 실행기(예전 `mount_control.main()`): 차 B 도킹·로봇 P+에서 전륜 한 쌍, `--car-dynamic`, `--replay-video`. `python.sh mount_control.py ...`도 이 파일을 부른다 |
+| `cell_mount_ros2.py`, `cell_mount_ros2.sh` | 2단계: Isaac Sim 쪽 로봇 제어기(서보·240 Hz 힘 제어·그리퍼)와 가짜 AMR. ROS 2로 단계 명령을 받고 `/Parking`(B 도킹, 한 번)을 보냄 |
 | `ros2_nodes/mount_sequencer.py` | ROS 2 순서 노드(시스템 Jazzy): `/Parking`을 받으면 바퀴마다 단계를 명령하고 `/Mount`로 결과를 냄 |
 | `ros2_config.py` | 토픽 이름·메시지 형식(임시, 한 곳에 모음) |
 | `ros2_nodes/run_ros2_test.sh` | 제어기 + 순서 노드 + `/Mount`·`/Parking` 기록을 한 번에 돌리는 시험 |

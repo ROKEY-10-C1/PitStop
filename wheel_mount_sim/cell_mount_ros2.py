@@ -1,4 +1,4 @@
-"""Phase 2: the mount cell driven over ROS 2 (phase 1 = cell_mount_run.py, unchanged).
+"""Phase 2: the mount cell driven over ROS 2 (phase 1 = mount_bench.py).
 
 This process is the robot-controller and plant side: Isaac Sim + PhysX at 240 Hz, the two mount robots' joint
 servo, F/T force loop and gripper (mount_control.MountSide steps), and a fake AMR. It does not decide the order
@@ -7,9 +7,9 @@ ros2_config.py:
     /Parking (in, from the fake AMR here or from outside), /Mount (out, from the sequencer),
     /mount_robot/<side>/cmd  "<wheel>:<step>"  ->  /mount_robot/<side>/state  "<wheel>:<step>:done|fail:<r>|busy"
 
-Fake AMR (assumption: the AMR team owns the real transfer): publishes the 1st /Parking "success" shortly after
-start (car stands at dock A); when FL and FR are reported on /Mount it moves the car +wheelbase to dock B
-(kinematic, 6 s quintic) and publishes /Parking "success" again.
+Rail cell scene (scene/cell_scene.usda): the car is docked once at B and does not move, the mount robots stand at
+P+ and mount the front pair. Fake AMR (the AMR team owns the real one): publishes /Parking "success" shortly after
+start. The whole car (carriage P+ -> P0, rear pair, fastening) runs in the rail cell: ./omnigraph/run.sh.
 
 Run with the launcher (bundled Jazzy rclpy for Isaac's Python 3.11):
     ./wheel_mount_sim/cell_mount_ros2.sh [--no-video] [--out DIR] [--wait-parking] [--no-fake-amr]
@@ -33,8 +33,7 @@ ap.add_argument("--gui", action="store_true")
 ap.add_argument("--out", default=None)
 ap.add_argument("--basic", action="store_true")
 ap.add_argument("--wait-parking", action="store_true", help="fake AMR does not send the 1st /Parking (send it by hand)")
-ap.add_argument("--no-fake-amr", action="store_true", help="no fake AMR at all: /Parking from outside, no index move")
-ap.add_argument("--index-on-fail", action="store_true", help="fake AMR indexes even if a front wheel failed")
+ap.add_argument("--no-fake-amr", action="store_true", help="no fake AMR at all: /Parking from outside")
 ap.add_argument("--t-max", type=float, default=300., help="simulated seconds")
 ap.add_argument("--hold", type=float, default=3., help="simulated seconds to keep running after the last /Mount")
 args = ap.parse_args()
@@ -147,15 +146,12 @@ for side in units:
 class FakeAMR:
     def __init__(self):
         self.reported = {}
-        self.prog = None
-        self.first_sent = False
-        self.indexed = False
-        self.held = False
+        self.sent = False
 
-    def parking(self, where):
+    def parking(self):
         say(pub_parking, C.PARKING_OK)
-        parking_log.append(dict(t=round(env.t, 3), where=where))
-        env.log_event(dict(t=round(env.t, 3), side="AMR", event="parking", where=where))
+        parking_log.append(dict(t=round(env.t, 3), where="B"))
+        env.log_event(dict(t=round(env.t, 3), side="AMR", event="parking", where="B"))
 
     def on_mount(self, msg):
         parts = msg.data.split(":")
@@ -164,30 +160,11 @@ class FakeAMR:
         self.reported[parts[0]] = parts[1] if len(parts) > 1 else ""
 
     def tick(self):
-        if args.no_fake_amr:
+        if args.no_fake_amr or args.wait_parking or self.sent:
             return
-        if not self.first_sent and not args.wait_parking and env.t >= C.FAKE_AMR_FIRST_PARKING_S:
-            self.first_sent = True
-            self.parking("A")
-        if self.prog is None and not self.indexed and all(w in self.reported for w in C.FAKE_AMR_INDEX_ON):
-            ok = all(self.reported[w] == C.MOUNT_OK for w in C.FAKE_AMR_INDEX_ON)
-            if not ok and not args.index_on_fail:
-                if not self.held:
-                    self.held = True
-                    env.log_event(dict(t=round(env.t, 3), side="AMR", event="index_held", reported=self.reported))
-                return
-            if any(u.busy() for u in units.values()):
-                return
-            self.indexed = True
-            env.log_event(dict(t=round(env.t, 3), side="AMR", event="index_start"))
-            self.prog = env.car_move(MC.process.WHEELBASE)
-        if self.prog is not None:
-            try:
-                next(self.prog)
-            except StopIteration:
-                self.prog = None
-                env.log_event(dict(t=round(env.t, 3), side="AMR", event="index_done", car_dx_m=round(env.car_dx, 4)))
-                self.parking("B")
+        if env.t >= C.FAKE_AMR_PARKING_S:
+            self.sent = True
+            self.parking()
 
 
 amr = FakeAMR()
@@ -203,7 +180,7 @@ try:
         if env.step_i % 4 == 0:
             ex.spin_once(timeout_sec=0)
         env.tick([amr.tick]+[u.tick for u in units.values()])
-        if len(amr.reported) >= 4 and t_last is None:
+        if len(amr.reported) >= len(units) and t_last is None:
             t_last = env.t
         if t_last is not None and env.t > t_last+args.hold:
             break

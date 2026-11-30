@@ -164,13 +164,13 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         return T[key]
 
     def hub_pose(self):
-        """Hub frame at the current dock (taught per dock; vision: measured)."""
+        """Hub frame with the car docked at B (taught once; vision: measured)."""
         st = self.station
 
         def compute(noise):
             Rh, oh = self.pose(st.hub_path)
             return dict(R=Rh.tolist(), o=oh.tolist())
-        v = self.taught(f"{st.name}:hub:dx{self.env.car_dx:.3f}", compute)
+        v = self.taught(f"{st.name}:hub", compute)
         return np.array(v["R"]), np.array(v["o"])
 
     # ---- planning (IK / trajectories): the phase-2 planning node would own these

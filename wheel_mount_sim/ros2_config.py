@@ -5,8 +5,8 @@ with the AMR / fastening / integration teams). Plain Python, no ROS import: read
 All messages are std_msgs/String.
 
 Cell signals
-  /Parking   in   "success"                    car parked at a mount position: 1st = dock A (front wheels),
-                                               2nd = dock B after the index move (rear wheels)
+  /Parking   in   "success"                    car docked at B (mount robots at P+: front wheels). The car does
+                                               not move; the rear pair needs the rail carriage (omnigraph rail cell)
   /Mount     out  "<wheel>:success"            one per wheel, wheel = FL|FR|RL|RR
                   "<wheel>:fail:<reason>"      reason = pick|ik|jam|release|timeout|feed
 
@@ -29,7 +29,6 @@ ROBOT_STATE = "/mount_robot/{side}/state"
 SIDES = {"left": +1, "right": -1}           # robot side -> station side (cell y)
 WHEELS = {                                 # n-th /Parking -> wheel of each robot
     1: {"left": "FL", "right": "FR"},
-    2: {"left": "RL", "right": "RR"},
 }
 
 # steps the sequencer sends, in order (MountSide methods in mount_control.py)
@@ -38,5 +37,4 @@ STEPS = ("prepare", "wait_tire", "pick", "transfer", "align", "insert", "release
 STEP_TIMEOUT_S = {"wait_tire": 90., "default": 60.}
 
 # fake AMR in the Isaac Sim process (the AMR team owns the real one)
-FAKE_AMR_FIRST_PARKING_S = 1.0             # sim s after start: publish the 1st /Parking (car stands at A)
-FAKE_AMR_INDEX_ON = ("FL", "FR")           # move A->B once these wheels reported on /Mount (success or fail)
+FAKE_AMR_PARKING_S = 1.0                   # sim s after start: publish /Parking (car docked at B)

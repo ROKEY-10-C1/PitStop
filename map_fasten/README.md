@@ -33,7 +33,7 @@
 
 ## 체결 로봇 내부 STEP
 
-[FastenState와 TaskController](fasten_pose_check.py)의 실제 단독 시험 순서다. `--wheel-order` 기본값은 `RL FL`이며, 휠마다 01~12를 수행한 뒤 마지막 휠까지 STEP 13으로 재장전한다. 팀 통합 공정은 **B에서 전륜 체결 → C 정차 → 재장전 → 후륜 체결** 순서다. 통합 상태와 인터록은 [공정 시나리오](../docs/PROCESS_SCENARIO.md)에서 관리한다.
+[FastenState와 TaskController](fasten_pose_check.py)의 실제 단독 시험 순서다. `--wheel-order` 기본값은 `RL FL`이며, 휠마다 01~12를 수행한 뒤 마지막 휠까지 STEP 13으로 재장전한다. 팀 통합 공정은 차를 B에 한 번 도킹하고 **F에서 전륜 체결 → 캐리지 R 이동·재장전 → R에서 후륜 체결** 순서다. 통합 상태와 인터록은 [공정 시나리오](../docs/PROCESS_SCENARIO.md)에서 관리한다.
 
 | STEP | 상태 | 코드의 동작 |
 |---|---|---|
