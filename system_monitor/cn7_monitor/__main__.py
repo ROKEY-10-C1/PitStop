@@ -8,6 +8,7 @@ def main():
     config_root=Path(os.getenv('APPDATA',str(Path.home()/'AppData/Roaming'))) if os.name=='nt' else Path(os.getenv('XDG_CONFIG_HOME',str(Path.home()/'.config')))
     parser.add_argument('--config', type=Path, default=config_root/'cn7_system_monitor'/'bindings.json')
     parser.add_argument('--no-connect', action='store_true')
+    parser.add_argument('--analysis', action='store_true', help='액추에이터 분석 탭으로 열기')
     parser.add_argument('--check-config', action='store_true')
     parser.add_argument('--db-url', default=os.getenv('CELL_DB_URL'), help='DB 조회 탭의 PostgreSQL 주소(기본 CELL_DB_URL)')
     parser.add_argument('--domain-id', type=int, default=int(os.getenv('CN7_ROS_DOMAIN', os.getenv('ROS_DOMAIN_ID','177'))))
@@ -25,10 +26,13 @@ def main():
         from .ui import MainWindow, configure_fonts
     except ModuleNotFoundError as exc:
         parser.exit(1, f'필수 패키지 없음: {exc}. requirements.txt를 설치하세요.\n')
+    from PySide6.QtCore import Qt
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication([])
     configure_fonts(app)
     window = MainWindow(args.config, auto_connect=not args.no_connect, db_url=args.db_url)
     window.show()
+    if args.analysis:window.tabs.setCurrentWidget(window.actuator_page)
     raise SystemExit(app.exec())
 
 if __name__ == '__main__':
