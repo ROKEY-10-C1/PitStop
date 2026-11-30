@@ -34,8 +34,15 @@ args = ap.parse_args()
 
 from isaacsim import SimulationApp  # noqa: E402
 
+_extra = []
+if os.environ.get("CN7_KIT_PROFILE"):
+    # Kit CPU 프로파일러(측정만): 끝날 때 Chrome trace JSON을 CN7_KIT_PROFILE 경로에 쓴다. CN7_PROFILE_STOP_S(시뮬 s)에서 끝냄
+    _extra = ["--/app/profilerBackend=cpu", "--/app/profileFromStart=true", "--/profiler/enabled=true",
+              "--/app/profilerMask=1", "--/plugins/carb.profiler-cpu.plugin/saveProfile=true",
+              "--/plugins/carb.profiler-cpu.plugin/compressProfile=false",
+              "--/plugins/carb.profiler-cpu.plugin/filePath=" + os.environ["CN7_KIT_PROFILE"]]
 app = SimulationApp({"headless": not args.gui, "multi_gpu": False,
-                     "width": 1600, "height": 900})
+                     "width": 1600, "height": 900, "extra_args": _extra})
 
 import carb  # noqa: E402
 import omni.timeline  # noqa: E402
@@ -49,6 +56,14 @@ for name in ("isaacsim.ros2.bridge", "omni.graph.scriptnode"):
     enable_extension(name)
 carb.settings.get_settings().set("/app/omni.graph.scriptnode/opt_in", True)
 app.update()
+
+_threads = carb.settings.get_settings().get("/persistent/physics/numThreads")
+if os.environ.get("CN7_FABRIC") == "1" and os.environ.get("CN7_PHYSX_THREADS"):
+    # Fabric 실행기(run_fabric.sh)만: PhysX CPU 작업 스레드 수(계산 방식은 같고 나눠 돌리기만 함).
+    # 물리 장면이 만들어지기 전에 정한다. USD 실행기(run.sh)는 Isaac 기본값 그대로.
+    carb.settings.get_settings().set_int("/persistent/physics/numThreads", int(os.environ["CN7_PHYSX_THREADS"]))
+print("PHYSX threads %s -> %s" % (_threads, carb.settings.get_settings().get("/persistent/physics/numThreads")),
+      flush=True)
 
 ctx = omni.usd.get_context()
 if args.build or not os.path.exists(SCENE):
@@ -73,6 +88,42 @@ if os.environ.get("CN7_FABRIC") == "1":
     print("FABRIC on: PhysX → Fabric, USD writeback off", flush=True)
 
 timeline = omni.timeline.get_timeline_interface()
+FAST_VIEW = os.environ.get("CN7_FABRIC") == "1" and args.gui
+if FAST_VIEW:
+    # Fabric 실행기 GUI만: 물리(240 Hz)는 그대로 두고 화면 비용만 줄인다.
+    # 1) 한 프레임에 물리 몇 스텝을 할지(타임라인 프레임 = 물리 스텝 × N). 1이면 매 스텝 그림(부드러움),
+    #    크면 시뮬은 빨라지고 FPS는 낮아진다. 기본 앱은 1/60 s(=4스텝)마다 그려 10 FPS였다.
+    _hz = 240.
+    _n = max(1, int(os.environ.get("CN7_STEPS_PER_FRAME", "1")))
+    print("TIMELINE before: fps %s, every frame %s" % (timeline.get_target_framerate(), timeline.get_play_every_frame()),
+          flush=True)
+    # 한 번의 app.update()가 진행하는 시뮬 시간은 Isaac 루프 러너의 고정 스텝(기본 1/60 s = 물리 4스텝)이 정한다
+    # (isaacsim.core SimulationContext.set_simulation_dt와 같은 방법). 타임라인 프레임률만 바꿔서는 안 바뀌었다.
+    import omni.kit.loop._loop as omni_loop
+    _loop = omni_loop.acquire_loop_interface()
+    _loop.set_manual_step_size(_n / _hz)
+    _loop.set_manual_mode(True)
+    carb.settings.get_settings().set_int("/persistent/simulation/minFrameRate", int(_hz / _n))
+    timeline.set_target_framerate(_hz / _n)
+    # 2) 렌더 설정 낮추기(보기만 바뀜): 기본은 끔. 도킹 뒤 FPS가 960x540·640x360 모두 42로 같아 렌더가 병목이
+    #    아니었고(2026-11-30) 화질만 나빠져 되돌렸다. CN7_RENDER_LOW=1이면 켠다.
+    if os.environ.get("CN7_RENDER_LOW") == "1":
+        s = carb.settings.get_settings()
+        for key, value in (("/rtx/shadows/enabled", False), ("/rtx/reflections/enabled", False),
+                           ("/rtx/indirectDiffuse/enabled", False), ("/rtx/ambientOcclusion/enabled", False),
+                           ("/rtx/translucency/enabled", False), ("/rtx/raytracing/subsurface/enabled", False),
+                           ("/rtx/post/dlss/execMode", 0), ("/app/viewport/grid/enabled", False),
+                           ("/persistent/omnihydra/useSceneGraphInstancing", True)):
+            s.set(key, value)
+        try:
+            from omni.kit.viewport.utility import get_active_viewport
+            _res = [int(v) for v in os.environ.get("CN7_RENDER_RES", "960x540").split("x")]
+            get_active_viewport().set_texture_resolution(tuple(_res))
+        except Exception as error:
+            print("viewport resolution:", error, flush=True)
+    app.update()
+    print("TIMELINE after: fps %s (물리 %d스텝/프레임), 렌더 낮춤 %s" % (timeline.get_target_framerate(), _n,
+          os.environ.get("CN7_RENDER_LOW") == "1"), flush=True)
 if not args.gui or args.play:
     timeline.play()
 
@@ -102,12 +153,93 @@ def result(rt, reason):
     return out
 
 
+class PhysxProfile:
+    """물리 프로파일링(CN7_PHYSX_PROFILE=1, 측정만): PhysX 장면 통계(형상 수·접촉 쌍·활성 몸체·구속)와 PhysX 내부
+    구간별 ms, 처음 한 번 충돌체가 어디에 몰려 있는지(경로별 개수)."""
+
+    def __init__(self):
+        from omni.physx import get_physx_benchmarks_interface, get_physx_statistics_interface
+        from omni.physx.bindings._physx import PhysicsSceneStats
+        self.bench = get_physx_benchmarks_interface()
+        self.bench.enable_profile(True)
+        self.stats_if = get_physx_statistics_interface()
+        self.stats_if.enable_carb_stats_upload(True)
+        self.Stats = PhysicsSceneStats
+        self.counted = False
+
+    def _count_colliders(self, stage):
+        from collections import Counter
+        from pxr import Usd, UsdGeom, UsdPhysics
+        kinds = Counter()
+        where = Counter()
+        for prim in Usd.PrimRange(stage.GetPseudoRoot()):
+            if not prim.HasAPI(UsdPhysics.CollisionAPI):
+                continue
+            enabled = UsdPhysics.CollisionAPI(prim).GetCollisionEnabledAttr().Get()
+            if enabled is False:
+                continue
+            kind = prim.GetTypeName()
+            if prim.HasAPI(UsdPhysics.MeshCollisionAPI):
+                kind += ":" + str(UsdPhysics.MeshCollisionAPI(prim).GetApproximationAttr().Get())
+            kinds[kind] += 1
+            parts = str(prim.GetPath()).split("/")
+            key = "/".join(parts[:4]) if parts[2] in ("Live", "Factory") else "/".join(parts[:3])
+            if "/MountSim/" in str(prim.GetPath()):
+                key = "/".join(parts[:5])
+            where[key] += 1
+        print("PROFILE 충돌체 종류:", dict(kinds.most_common()), flush=True)
+        print("PROFILE 충돌체 위치(상위 25):", where.most_common(25), flush=True)
+
+    def report(self, sim, frames):
+        import omni.usd
+        from pxr import PhysicsSchemaTools
+        ctx = omni.usd.get_context()
+        stage = ctx.get_stage()
+        if not self.counted and sim > 5.:
+            self._count_colliders(stage)
+            self.counted = True
+        st = self.Stats()
+        try:
+            ok = self.stats_if.get_physx_scene_statistics(ctx.get_stage_id(), PhysicsSchemaTools.sdfPathToInt(
+                "/World/Live/Physics"), st)
+        except Exception:
+            ok = None
+        if ok:
+            keys = ("nb_dynamic_rigids", "nb_active_dynamic_rigids", "nb_kinematic_rigids", "nb_articulations",
+                    "nb_convex_shapes", "nb_trimesh_shapes", "nb_box_shapes", "nb_cylinder_shapes", "nb_capsule_shapes",
+                    "nb_discrete_contact_pairs_total", "nb_discrete_contact_pairs_with_contacts",
+                    "nb_discrete_contact_pairs_with_cache_hits", "nb_active_constraints", "nb_axis_solver_constaints",
+                    "nb_partitions", "nb_new_pairs", "nb_lost_pairs")
+            print("PROFILE 장면 sim %.0f:" % sim, {k.replace("nb_", ""): getattr(st, k) for k in keys}, flush=True)
+        else:
+            print("PROFILE 장면 통계 실패", flush=True)
+        stats = self.bench.get_profile_stats()
+        if stats:
+            items = sorted(stats.items(), key=lambda kv: -float(kv[1]) if isinstance(kv[1], (int, float)) else 0)[:15]
+            print("PROFILE 구간(ms 합, 10 s, 프레임 %d):" % frames,
+                  [(k, round(float(v), 1)) for k, v in items if isinstance(v, (int, float))], flush=True)
+
+
 wall0, last = time.perf_counter(), 0.
 reason = "closed"
 try:
+    frames, f_wall, f_sim = 0, time.perf_counter(), 0.
+    prof = PhysxProfile() if os.environ.get("CN7_PHYSX_PROFILE") == "1" else None
     while app.is_running():
         app.update()
+        if os.environ.get("CN7_PROFILE_STOP_S") and timeline.get_current_time() >= float(os.environ["CN7_PROFILE_STOP_S"]):
+            reason = "profile_done"
+            break
         if args.gui:
+            frames += 1
+            now = time.perf_counter()
+            if now - f_wall >= 10.:                  # 실제 FPS와 실시간 배수(GUI)
+                sim_now = timeline.get_current_time()
+                print("FPS %.1f, sim %.1f s, 실시간 x%.2f" % (frames / (now - f_wall), sim_now,
+                      (sim_now - f_sim) / (now - f_wall)), flush=True)
+                if prof is not None:
+                    prof.report(sim_now, frames)
+                frames, f_wall, f_sim = 0, now, sim_now
             continue
         sim = timeline.get_current_time()
         rt = runtime()
@@ -138,4 +270,6 @@ code = 0 if reason == "route_done" and not out.get("fault") else 1
 timeline.stop()
 app.update()
 sys.stdout.flush()
+if os.environ.get("CN7_KIT_PROFILE"):
+    app.close()             # 프로파일 파일은 정상 종료 때 쓴다
 os._exit(code)          # SimulationApp.close()는 종료 코드를 0으로 덮는다

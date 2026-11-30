@@ -90,6 +90,7 @@ FACTORY_FASTEN = [f"/World/Factory/{side}{kind}" for side in ("Left", "Right")
                   for kind in ("FastenRobot", "NutMagazine")]
 CELL_PHYSICS = "/World/Live/Physics"            # physics.Cell이 쓰는 물리 장면 경로(같은 값으로 미리 만든다)
 AMR = "/World/RosAmr"
+AMR2 = "/World/RosAmr2"                         # 두 번째 AMR(CN7_TWO_AMR=1, 보이기용)
 AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
@@ -117,15 +118,27 @@ def load_route_config():
         "lift": {"entry": 0., "carry": cell_process.AMR_LIFT_CARRY + offset,
                  "work": offset, "stand": cell_process.BUFFER_CAR_Z + offset},
         "yaw": {"in": -math.pi / 2, "out": math.pi / 2},
-        "speed": {"x": AMR_SPEED_X, "y": AMR_SPEED_Y, "yaw": .20,
-                  "lift": AMR_LIFT_SPEED, "accel": AMR_ACCELERATION},
+        # 직진 1.0·옆 0.56 m/s·리프트 50 mm/s는 KUKA KMP 1500 카탈로그 최대값. 제자리 회전은 카탈로그에 없다(추정):
+        # Fabric 실행기는 0.5 rad/s(CN7_AMR_YAW, 메카넘 바퀴 속도 1 m/s ÷ 회전 팔 약 1.1 m ≈ 0.9 rad/s의 절반,
+        # 적재 차 끝(2.35 m) 원심 0.59 m/s² ≪ 견인 0.4 g), USD 실행기는 예전 0.2 그대로
+        # CN7_AMR_SPEED_X/Y·CN7_AMR_LIFT: 셀 밖 운동학 이동만 빨라진다(차는 보이기로 실림, B 도킹 뒤 물리 설비 교대라
+        # 물리 결과는 그대로). Fabric 실행기는 실제 사양을 넘겨 빠르게(2026-11-30 요청), USD 실행기는 카탈로그 값
+        "speed": {"x": float(os.environ.get("CN7_AMR_SPEED_X", AMR_SPEED_X)),
+                  "y": float(os.environ.get("CN7_AMR_SPEED_Y", AMR_SPEED_Y)),
+                  "yaw": float(os.environ.get("CN7_AMR_YAW", ".20")),
+                  "lift": float(os.environ.get("CN7_AMR_LIFT", AMR_LIFT_SPEED)), "accel": AMR_ACCELERATION},
         "tol": {"pos": .005, "yaw": math.radians(.2)},
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
         # 시험용 시작 위치: CN7_START=B(레일 셀)·A(고정 셀)이면 차를 실은 AMR이 그 정차점에서 시작한다
         "start_at": os.environ.get("CN7_START", "buffer").strip().upper() or None,
+        # AMR 두 대(2026-11-30): 1번은 셀 입구(게이트)에서 1번 차를 싣고 시작, 2번은 입고 칸 2의 차를 실어 와 입구에서
+        # 대기하다가 1번 차가 나가기 시작하면(언도크) B로 들어간다(2번 차 장착·체결 물리는 없음)
+        "amr2": os.environ.get("CN7_TWO_AMR") == "1",
         "auto_release_s": AUTO_RELEASE_S,
     }
     route["start"] = (route["gate_x"], route["bay_y"], route["yaw"]["in"])
+    if route["amr2"]:
+        route["start_at"] = "GATE"                  # 1번 AMR은 셀 입구에서 차를 싣고 시작
     return route
 
 
@@ -236,27 +249,14 @@ def author(stage):
     if orders:
         UsdGeom.Imageable(orders).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
 
-    amr = UsdGeom.Xform.Define(stage, AMR)
-    amr.AddTranslateOp().Set(Gf.Vec3d(*ROUTE["start"][:2], 0.))
-    amr.AddRotateZOp().Set(math.degrees(ROUTE["start"][2]))
-    body = UsdGeom.Xform.Define(stage, AMR + "/Body").GetPrim()
-    if stage.GetPrimAtPath(AMR_SOURCE):
-        body.GetReferences().AddInternalReference(AMR_SOURCE)
-        body.SetInstanceable(True)
-    else:
-        box(stage, AMR + "/Body/Box", (0, 0, .18), (2.0, .8, .36), (.03, .43, .76))
-    hanger = UsdGeom.Xform.Define(stage, AMR + "/Hanger")
-    hanger.AddTranslateOp().Set(Gf.Vec3d(0., 0., -0.16))
-    for side in (-1, 1):
-        box(stage, AMR + f"/Hanger/SaddleRail_{side + 1}", (0, side * .29, .44),
-            (3.60, .13, .14), (.6, .6, .62))
-    for i, x in enumerate((-1.65, 1.65)):
-        box(stage, AMR + f"/Hanger/Support_{i}", (x, 0, .51), (.25, .41, .62), (.6, .6, .62))
-        box(stage, AMR + f"/Hanger/Crossmember_{i}", (x, 0, .83), (.31, .88, .072), (.85, .55, .1))
+    author_amr(stage, AMR, ROUTE["start"])
+    if ROUTE.get("amr2"):
+        author_amr(stage, AMR2, ROUTE["start"])            # 두 번째 AMR(보이기용 운동학, 2026-11-30)
 
     author_fasten(stage)
     author_rail(stage)
     author_flat_belt(stage)
+    author_lighting(stage)
 
     end = UsdGeom.XformCache(Usd.TimeCode(stage.GetEndTimeCode()))
     fitted = 0
@@ -304,6 +304,49 @@ def rail_config():
             "fasten_carriages": FASTEN_CARRIAGES, "fasten_p0_x": FASTEN_P0_X,
             "fasten_positions": {"F": ROUTE_WHEELBASE, "R": 0.}, "fasten_home": "F",
             "min_gap": 2.5}                       # 같은 레일의 두 베이스 사이 최소 간격(m), 장착이 항상 -x 쪽
+
+
+def author_amr(stage, path, start):
+    """보이는 AMR(운동학) 한 대: 몸체(주문 장면 AMR 참조)와 행거."""
+    amr = UsdGeom.Xform.Define(stage, path)
+    amr.AddTranslateOp().Set(Gf.Vec3d(*start[:2], 0.))
+    amr.AddRotateZOp().Set(math.degrees(start[2]))
+    body = UsdGeom.Xform.Define(stage, path + "/Body").GetPrim()
+    if stage.GetPrimAtPath(AMR_SOURCE):
+        body.GetReferences().AddInternalReference(AMR_SOURCE)
+        body.SetInstanceable(True)
+    else:
+        box(stage, path + "/Body/Box", (0, 0, .18), (2.0, .8, .36), (.03, .43, .76))
+    hanger = UsdGeom.Xform.Define(stage, path + "/Hanger")
+    hanger.AddTranslateOp().Set(Gf.Vec3d(0., 0., -0.16))
+    for side in (-1, 1):
+        box(stage, path + f"/Hanger/SaddleRail_{side + 1}", (0, side * .29, .44),
+            (3.60, .13, .14), (.6, .6, .62))
+    for i, x in enumerate((-1.65, 1.65)):
+        box(stage, path + f"/Hanger/Support_{i}", (x, 0, .51), (.25, .41, .62), (.6, .6, .62))
+        box(stage, path + f"/Hanger/Crossmember_{i}", (x, 0, .83), (.31, .88, .072), (.85, .55, .1))
+
+
+def author_lighting(stage):
+    """공장 조명(보이기만, 2026-11-30): 해 같은 평행광을 끄고 천장 형광 스트립(5000 K)·채움광을 밝혀 그림자 없이 고르게.
+    그림자를 모두 끄면 바퀴 아래 그림자가 없어지고 그림자 계산도 빠져 FPS가 내려가지 않는다."""
+    from pxr import UsdLux
+    sun = stage.GetPrimAtPath("/World/Ambient")
+    if sun:
+        sun.SetActive(False)                                   # 야외 느낌의 단단한 해 그림자
+    fill = stage.GetPrimAtPath("/World/Fill")
+    if fill:
+        UsdLux.DomeLight(fill).GetIntensityAttr().Set(700.)
+        UsdLux.ShadowAPI.Apply(fill).CreateShadowEnableAttr(False)
+    lighting = stage.GetPrimAtPath("/World/Lighting")
+    for prim in (lighting.GetChildren() if lighting else []):
+        if not prim.GetName().startswith("Strip_"):
+            continue
+        light = UsdLux.RectLight(prim)
+        light.GetIntensityAttr().Set(float(light.GetIntensityAttr().Get() or 500.) * 2.5)   # 더 밝게(2026-11-30)
+        light.CreateEnableColorTemperatureAttr(True)
+        light.CreateColorTemperatureAttr(5000.)
+        UsdLux.ShadowAPI.Apply(prim).CreateShadowEnableAttr(False)
 
 
 def author_flat_belt(stage):

@@ -31,6 +31,10 @@ class Runtime:
         self.config = config
         self.stage = omni.usd.get_context().get_stage()
         self.amr = Amr(self.stage, config["route"], self.io)
+        self.amr2 = None
+        if config["route"].get("amr2"):                # 두 번째 AMR(보이기용): 입고 칸 2 → 셀 입구 대기 → B
+            from .amr2 import Amr2
+            self.amr2 = Amr2(self.stage, config["route"], self.amr)
         self.plant_cfg = config.get("plant")
         self.plant = None
         self.robots = {}                       # cmd 구독 노드 이름 → (RobotSlot, state 발행 노드 이름)
@@ -97,6 +101,8 @@ class Runtime:
         self.plant = None                      # 다음 Play의 첫 물리 스텝에 새로 만든다
         self.amr.plant = None
         self.amr.reset()
+        if self.amr2 is not None:
+            self.amr2.reset()
         for robot, state_node in self.robots.values():
             robot.reset()
             self.io.set(state_node, "inputs:data", "")
@@ -157,6 +163,8 @@ class Runtime:
         # 발행 노드 준비(처음 두 스텝) 동안은 AMR을 진행하지 않는다: B에서 바로 시작하면(CN7_START=B) 첫 스텝의
         # docked·work_station이 준비 전 발행 노드로 가서 사라졌다(시퀀서가 B 도착을 못 받음, 2026-11-29)
         self.amr.step(0. if self.prime_left else dt, work, release, events)
+        if self.amr2 is not None:
+            self.amr2.step(0. if self.prime_left else dt)
         if 0. < dt <= .1:
             if self.plant is not None:
                 self.plant.step(dt)

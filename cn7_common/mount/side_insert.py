@@ -43,7 +43,8 @@ class InsertSteps:
                 # 72-170 N, wheel still within 3 um), so the 0.02 mm stillness check passed only by chance.
                 slow *= SEAT_GAIN
                 err = 0. if abs(err) < SEAT_BAND else err
-            st["s"] += v*slow/60*err
+            # 시작점보다 바깥으로는 빼지 않는다(2026-11-30 RL: 닿지 않았는데 +233 N이 읽혀 147 mm를 빼냈다)
+            st["s"] = max(st["s"]+v*slow/60*err, 0.)
             # lateral admittance only once the wheel is in contact: without contact the F/T read 4-11 N sideways
             # (tare offset after the 100 mm/s approach) and moved the wheel 0.3 mm off the axis before the pilot,
             # which jammed the bore chamfer on the pilot at 9 mm (fx_dins FR, contact Web_255MSCh | PilotTip)
@@ -61,7 +62,11 @@ class InsertSteps:
             if hasattr(self, "ins_log"):
                 rel, tilt = self.seat()
                 top = sorted(getattr(self, "now_contacts", {}).items(), key=lambda kv: -kv[1][0])[:4]
-                self.ins_log.append(dict(t=round(self.env.t, 4), s=round(st["s"]*1000, 4),
+                jf = np.asarray(self.av.get_link_incoming_joint_force()[0], float)
+                links = list(self.av.shared_metatype.link_names)
+                jaw_f = {n: [round(float(v), 1) for v in jf[links.index(n)][:3]] for n in ("JawR", "JawL", "JawB")
+                         if n in links}
+                self.ins_log.append(dict(t=round(self.env.t, 4), s=round(st["s"]*1000, 4), jaw_f=jaw_f,
                                          enc=round(float(self.fk(np.asarray(self.av.get_dof_positions()[0][:6], float))[1]@axis)*1000, 4),
                                          gap=round(float(rel[2])*1000, 3),
                                          rad=round(float(np.hypot(rel[0], rel[1]))*1000, 3), tilt=round(float(tilt), 3),
@@ -199,7 +204,11 @@ class InsertSteps:
             self.ins_log = []
         if os.environ.get("MOUNT_DIAG_INSERT") == "1":
             # contact reports from insertion start only (switching them on from the start changed the outcome)
-            for path in (st.wheel, st.tire):
+            # 그리퍼·팔 끝도(진단: 바퀴·타이어 접촉이 없는데 힘센서에 −230 N이 걸린 후륜, 2026-11-30)
+            grip = [self.prefix+p for p in ("/Tool", "/JawR", "/JawL", "/JawB", "/Arm/link6", "/Arm/link5")]
+            for path in (st.wheel, st.tire, *grip):
+                if not self.env.stage.GetPrimAtPath(path):
+                    continue
                 api = PhysxSchema.PhysxContactReportAPI.Apply(self.env.stage.GetPrimAtPath(path))
                 api.CreateThresholdAttr(0.)
                 api.CreateReportPairsRel().ClearTargets(True)   # all pairs again (Cell hub_reports=False limits them)
@@ -229,8 +238,19 @@ class InsertSteps:
         near = oG_t-axis*(gap_pre-.032)
         tare = self.ft_world()
         self.tare_free = tare
-        yield from self.move_line(RG_t, oG_t, near, .100 if FAST else .020,
-                                  stop=lambda: np.linalg.norm(self.ft_world()-tare) > F_STOP)
+        # 빠른 접근 멈춤: 스터드 끝이 닿을 수 있는 곳(남은 틈 < 32 + 10 mm)에서만 400 N. 그보다 멀면 닿을 것이 없으니
+        # 2배(800 N, 실제 충돌)에서만 멈춘다. 후륜에서 닿는 것 없이 −250~−300 N이 읽혀 접근이 바로 멈추고 86 mm를
+        # 느린 힘 제어로 밀었다(2026-11-30, 원인 조사 중) — 그런 힘은 이벤트로 남긴다.
+        flagged = {}
+
+        def stop():
+            f = float(np.linalg.norm(self.ft_world()-tare))
+            gap = float(self.seat()[0][2])
+            if f > F_STOP and gap > .032+.010 and not flagged:
+                flagged["f"] = f
+                self.event("approach_force", force_N=round(f, 1), wheel_gap_mm=round(gap*1000, 1))
+            return (f > F_STOP and gap <= .032+.010) or f > 2*F_STOP
+        yield from self.move_line(RG_t, oG_t, near, .100 if FAST else .020, stop=stop)
         expect = float((np.asarray(self.stopped_at)-(oG_t-axis*gap_pre))@axis)      # travel left to the seat
         yield from self.force_insert(RG_t, np.asarray(self.stopped_at), axis, v=.020 if FAST else .010, expect=expect)
         # jam recovery: back off out of the pilot (still on the studs), measure again and press again

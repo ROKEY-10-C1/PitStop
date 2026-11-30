@@ -75,6 +75,7 @@ class Amr:
         self.index = 0
         self.elapsed = 0.
         self.carried = self.active_order = None
+        self.reported = set()
         self.work, self.release = {}, {}
         self.log_at = 0.
         self.physical = False                  # True: B 작업 구간(물리 설비가 보임)
@@ -87,6 +88,12 @@ class Amr:
         self.io.set("StatePub", "inputs:data", "")
         self.dirty.clear()
         start_at = self.route.get("start_at")
+        if start_at == "GATE" and CARS[0] in self.cars:
+            # 셀 입구 앞에서 입고 칸 1의 차를 실은 채 시작(이송 높이, 셀 쪽 +x 방향)
+            self.pose = [self.route["gate_x"], 0., 0.]
+            self.lift = self.route["lift"]["carry"]
+            self.carried = (CARS[0], 0., 0., 0.)
+            self.carry()
         if start_at in ("A", "B") and CARS[0] in self.cars:
             # 시험용: 입고 칸 1의 차를 실은 채 정차점에서 시작 (작업 높이, AMR과 같은 방향)
             x = self.route["stops"][start_at]
@@ -118,6 +125,7 @@ class Amr:
                 "cycle": work.get("cycle", "1"), "station": station}
 
     def report(self, code):
+        self.reported.add(code)                # 두 번째 AMR이 'undocked'(셀 비움 시작)를 본다
         self.publish("StatePub", code)
         carb.log_warn("[CellGraph] AMR %s @ %s" % (code, self.plan[self.index]["name"]))
 
@@ -315,13 +323,19 @@ class Amr:
             speed, tol = self.route["speed"], self.route["tol"]
             dx, dy = target[0] - x, target[1] - y
             d_yaw = wrap(target[2] - yaw)
-            mx, my, mz = speed["x"] * dt, speed["y"] * dt, speed["yaw"] * dt
-            self.pose[0] += clamp(dx, mx)
-            self.pose[1] += clamp(dy, my)
+            # 속도 한계는 차체 방향 기준(KMP 1500: 앞뒤 1.0, 옆·대각 0.56 m/s, 2026-11-30). 예전에는 월드 x·y 축에 걸어서
+            # 옆으로 가면서 1.0을 쓰는 구간이 있었다. 직선 경로를 지키게 두 성분을 같은 비율로 줄인다.
+            c, s = math.cos(yaw), math.sin(yaw)
+            bx, by = c * dx + s * dy, -s * dx + c * dy
+            f = max(abs(bx) / (speed["x"] * dt), abs(by) / (speed["y"] * dt), 1.)
+            mx_w, my_w = dx / f, dy / f
+            mz = speed["yaw"] * dt
+            self.pose[0] += mx_w
+            self.pose[1] += my_w
             self.pose[2] = wrap(yaw + clamp(d_yaw, mz))
-            self.vel = (clamp(dx, mx) / dt, clamp(dy, my) / dt, clamp(d_yaw, mz) / dt)
+            self.vel = (mx_w / dt, my_w / dt, clamp(d_yaw, mz) / dt)
             done = (math.hypot(dx, dy) <= tol["pos"] and abs(d_yaw) <= tol["yaw"]
-                    and abs(lift - self.lift) <= 1e-3)
+                    and abs(lift - self.lift) <= step.get("lift_tol", 1e-3))
 
         self.lift += clamp(lift - self.lift, self.route["speed"]["lift"] * dt)
         if step.get("wait"):

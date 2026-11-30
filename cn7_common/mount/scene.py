@@ -72,7 +72,9 @@ S_TOUCH = .025                              # jaw opening (per side) at tread co
 JAW_Q_RANGE = (-S_TOUCH, P.GRIP["stroke"]-S_TOUCH)
 import os as _os
 SHOE = dict(r_in=P.TIRE_R, pu=.010, backing=.008, z0=-.070, z1=.085, lip=(.106, .114), lip_r0=float(_os.environ.get("MOUNT_LIP_R0", ".304")))
-PUSHER_ON = _os.environ.get("MOUNT_PUSHER", "1") == "1"
+# 웹 푸셔: 기본 끔(2026-11-30). 세 번째 손가락·착좌 힘 유지 뒤로는 놓은 뒤 자세가 같았고(뜬 거리 1.53-1.65 mm,
+# 기울기 1.26-1.36°, 켬 1.55-1.67 mm / 1.28-1.37°) 놓기가 2.8 → 1.7 s. MOUNT_PUSHER=1이면 다시 켠다.
+PUSHER_ON = _os.environ.get("MOUNT_PUSHER", "0") == "1"
 PUSHER = dict(mass=.8, pad_r=.044, pad_z=.072, stroke=.025, k=2.0e4, c=400., force=150.,
               extend_target=.040)                     # pneumatic Ø25 with a proportional regulator: 150 N while the jaws open, ramped down before the pad leaves (bench st0-3: 60 N let 5/16 kick off at jaw opening; gui_pf: 150 N rocked the wheel when the pad left)
 RCC_ON = _os.environ.get("MOUNT_RCC", "0") == "1"

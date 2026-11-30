@@ -418,7 +418,9 @@ class CellEnv:
             for u in units:
                 if u.phase in ("insert", "release", "retract", "observe") and (
                         c0.startswith(u.station.wheel) or c1.startswith(u.station.wheel)
-                        or c0.startswith(u.station.tire) or c1.startswith(u.station.tire)):
+                        or c0.startswith(u.station.tire) or c1.startswith(u.station.tire)
+                        or ((c0.startswith(u.prefix) or c1.startswith(u.prefix))       # 그리퍼가 바깥과 닿음
+                            and not (c0.startswith(u.prefix) and c1.startswith(u.prefix)))):
                     f = sum(np.linalg.norm(data[i].impulse) for i in range(h.contact_data_offset,
                             h.contact_data_offset+h.num_contact_data))*HZ
                     sep = min(data[i].separation for i in range(h.contact_data_offset,
