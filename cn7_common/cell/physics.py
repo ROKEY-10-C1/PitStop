@@ -7,7 +7,7 @@ Entry point that keeps `from physics import ...` working. The code lives in:
     sim_util.py     USD/PhysX building helpers
     wheel.py        wheel mounting-face colliders
     corner.py       hub on bearing, suspension, tolerances, ring tire, camera sensor
-    handling.py     pick zone (V-stop, photo-eyes, centering arms, lift bars)
+    handling.py     photo-eye (ray cast) for the belt-end pick point (cn7_common/mount/cell_layout.py)
     gripper.py      roller / centre-pin gripper on the mount robot flange
     station.py      wheel station: pick zone + wheel + measurement
     live_robot.py   mount and fasten robots (old rail layout, RS080N port pending)

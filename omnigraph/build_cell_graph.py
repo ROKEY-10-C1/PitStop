@@ -105,7 +105,7 @@ AMR2 = "/World/RosAmr2"                         # 두 번째 AMR(CN7_TWO_AMR=1, 
 AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
-# 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (amr_part/main_ref/wheel_cell/assets/kmp1500.urdf laser_front_left·
+# 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (wheel_cell/assets/kmp1500.urdf laser_front_left·
 # laser_rear_right 장착 자세, amr_part/tools/gz_robot.py 사양 270°·0.5°·0.1~30 m). 시험용 사람 모델 3명
 LIDARS = [("LidarFL", "scan_front_left", (.92, .32, .20), 45.), ("LidarRR", "scan_rear_right", (-.92, -.32, .20), -135.)]
 LIDAR_FOV, LIDAR_RES, LIDAR_RANGE = 270., .5, (.1, 30.)
