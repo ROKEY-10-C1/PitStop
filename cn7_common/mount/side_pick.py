@@ -37,6 +37,20 @@ class PickSteps:
         def compute(noise):
             Rw, ow = self.pose(st.wheel)
             spin = degrees(atan2(Rw[1, 0], Rw[0, 0]))
+            wrist = getattr(self.env, "wrist", {}).get(self.label)
+            if wrist is not None:
+                # 손목 카메라(반복 벤치 C 단계, MOUNT_PICK_CAMERA=1): 정답 대신 WHEEL_MODE 추정. 정답과의 차이는 기록만 한다
+                from gripper_camera import measure
+                ov, sv, res = measure(wrist, *self.grip_frame(), save=str(self.env.out/f"wrist_{st.name}"))
+                if ov is None:
+                    self.event("vision_failed", reason=getattr(res, "failure_reason", "no frame"))
+                    raise StopSide("wheel vision failed", "vision")
+                d_spin = (sv - spin + 36.) % 72. - 36.
+                self.event("vision_pick", err_mm=[round(float(v)*1000, 3) for v in ov-ow],
+                           spin_err_deg=round(float(d_spin), 3), holes=int(res.detected_feature_count),
+                           rmse_mm=round(float(res.pattern_rmse)*1000, 3), proc_s=round(res.processing_time, 3))
+                ow, spin = ov, sv
+                noise = False
             Rh, _ = self.pose(st.hub_path)
             Rk, _ = self.pose(self.contact)
             xh = Rk.T@Rh[:, 0]
@@ -55,6 +69,7 @@ class PickSteps:
         # the 5 holes leave 5 grip yaws; take the one with the jaws closest to across the flow (world y)
         self.yaws = sorted((spin+g+72.*k for k in range(5)), key=lambda a: abs((a-90.+90.) % 180.-90.))
         self.ow_pick = ow
+        self.pick_spin_world = spin                     # 집을 때 잰 회전각(실제 레이저가 그리퍼 기준으로 이어 씀)
         self.event("measured", wheel_spin_deg=round(spin, 3), hub_deg=round(hub_deg, 3), grip_yaw_deg=round(g, 3),
                    jaw_axis_deg=round(self.yaws[0] % 180., 2))
 
@@ -130,6 +145,8 @@ class PickSteps:
         RG, oG = self.grip_frame()
         _, ow_ = self.pose(st.wheel)
         self.w_in_G0 = RG.T@(ow_-oG)
+        # 그리퍼 기준 휠 회전각(측정값 + 로봇이 아는 그리퍼 자세): 실제 레이저 프로파일러는 회전각을 못 재므로 이어 쓴다
+        self.spin_in_G = float(np.radians(getattr(self, "pick_spin_world", 0.)))-atan2(RG[1, 0], RG[0, 0])
         self.phase = "lift"
         self.up = ow+np.array([0, 0, .25])
         self.clear = ow+np.array([0, 0, .05])              # straight up off the belt and the next tire first

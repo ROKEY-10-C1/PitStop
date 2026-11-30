@@ -62,6 +62,12 @@ def stop_length(speed, accel):
     return speed * T_REACT + speed * speed / (2. * max(accel, 1e-6)) + STOP_EXTRA
 
 
+def fail_safe(raw, healthy):
+    """센서 이상(인터페이스 없음, 읽기 실패, 점 없음)이면 보호 정지. 안전 스캐너가 고장 때 출력(OSSD)을 끄는 것과 같다:
+    못 본 것을 '사람 없음'으로 보면 안 된다(2026-11-30)."""
+    return raw if healthy else "stop"
+
+
 def judge(points, rect, vel, accel, field):
     """한 스캔의 판정. points: AMR 기준 (x, y) 목록, rect: 외형(실은 차 포함), vel: 가려는 속도 (vx, vy) AMR 기준.
 

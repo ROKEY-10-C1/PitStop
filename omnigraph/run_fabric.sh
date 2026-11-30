@@ -5,7 +5,11 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export CN7_FABRIC=1
-# 속도 설정은 이 실행기에서만(USD 실행기 run.sh는 그대로). 물리 결과는 바꾸지 않는 것만 둔다.
+# 속도 설정은 이 실행기에서만(USD 실행기 run.sh는 그대로).
+# 빠른 실행 설정(2026-11-30): fixed.json + 휠 웹 충돌체 병합(모양 같음, 조각 약 1/10, 접촉점 위치가 조금 다름).
+# 결과 판정(안착·체결·사이클 시간)은 정밀 설정(run.sh, fixed.json)으로 한다. 정밀로 돌리려면 CELL_CONFIG=.../fixed.json
+REPO="$(dirname "$HERE")"
+export CELL_CONFIG="${CELL_CONFIG:-$REPO/wheel_mount_sim/config/fast.json}"
 export CN7_PHYSX_THREADS="${CN7_PHYSX_THREADS:-16}"     # PhysX CPU 작업 스레드(이 PC 24코어)
 # AMR 속도: KMP 1500 실제 가능 속도(직진 1.0, 옆 0.56 m/s, 리프트 0.05 m/s — 카탈로그). 회전은 카탈로그에 없어
 # 0.5 rad/s(바퀴 1 m/s ÷ 회전 팔 약 1.1 m의 절반, build_cell_graph 주석). 빠르게 보려면 CN7_AMR_SPEED_X 등으로 덮어쓴다

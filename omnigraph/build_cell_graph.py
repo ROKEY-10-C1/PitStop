@@ -105,7 +105,7 @@ AMR2 = "/World/RosAmr2"                         # 두 번째 AMR(CN7_TWO_AMR=1, 
 AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
-# 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (amr_part/main_ref/wheel_cell/assets/kmp1500.urdf laser_front_left·
+# 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (wheel_cell/assets/kmp1500.urdf laser_front_left·
 # laser_rear_right 장착 자세, amr_part/tools/gz_robot.py 사양 270°·0.5°·0.1~30 m). 시험용 사람 모델 3명
 LIDARS = [("LidarFL", "scan_front_left", (.92, .32, .20), 45.), ("LidarRR", "scan_rear_right", (-.92, -.32, .20), -135.)]
 LIDAR_FOV, LIDAR_RES, LIDAR_RANGE = 270., .5, (.1, 30.)
@@ -427,70 +427,10 @@ def author_lighting(stage):
 
 def author_flat_belt(stage):
     """레일 셀 공급 벨트: 롤러·V 정지판 대신 일체형 평벨트. 정지점은 P+ 장착 로봇 앞(cell_layout.RAIL_PICK_X).
-    보이기와 형상만 덧씌움 레이어에 쓰고, 물리(키네마틱 몸체·표면 속도·끝 센서)는 런타임 cell_layout._EndStop이 붙인다.
-    단독 장착 시험 장면(scene/wheel_cell.usda + overrides)은 그대로 V 정지판을 쓴다."""
+    만드는 코드는 공용 cell_layout.author_flat_belt(단독 장착 벤치도 같은 평벨트를 쓴다, 2026-11-30)."""
     sys.path.insert(0, REPO)
-    from cn7_common.cell import process as P
     from cn7_common.mount import cell_layout as L
-    end_x = L.RAIL_PICK_X - L.TIRE_R - L.FLAT_END_GAP      # 벨트 끝(-x)
-    x1 = L.FLAT_BELT_X1
-    factory = stage.GetPrimAtPath("/World/Factory")
-    for side, label in ((1, "Left"), (-1, "Right")):
-        y0 = side * P.LINE_Y
-        accum = stage.GetPrimAtPath(f"/World/Factory/{label}AccumEnd")
-        if accum:
-            accum.SetActive(False)                          # V 정지판 없음
-        for prim in factory.GetChildren():
-            n = prim.GetName()
-            if not n.startswith(label + "Feed"):
-                continue
-            if "_roller" in n:
-                prim.SetActive(False)                       # 롤러 대신 평벨트(롤러 축 구동도 만들지 않음)
-            elif n.startswith(label + "Feed_rail"):
-                _cut_box_x(prim, end_x)                     # 옆 레일을 벨트 끝까지만
-        feed = stage.GetPrimAtPath(f"/World/Factory/{label}Feed")
-        for part in feed.GetChildren():
-            bb = UsdGeom.Imageable(part).ComputeWorldBound(Usd.TimeCode.Default(), "default").ComputeAlignedRange()
-            if bb.GetMax()[0] < end_x:
-                part.SetActive(False)                       # 벨트 끝 뒤의 다리·받침
-            elif part.GetName() == "Bed":
-                _cut_box_x(part, end_x)
-        root = f"/World/Factory/{label}FlatBelt"
-        belt = UsdGeom.Xform.Define(stage, root)
-        for key, value in (("pickX", L.RAIL_PICK_X), ("endX", end_x), ("speed", L.FLAT_SPEED)):
-            belt.GetPrim().CreateAttribute("cell:" + key, Sdf.ValueTypeNames.Double).Set(float(value))
-        body = UsdGeom.Xform.Define(stage, root + "/Body")
-        body.AddTranslateOp().Set(Gf.Vec3d((end_x + x1) / 2, y0, P.BELT_Z - .006))
-        shape = UsdGeom.Cube.Define(stage, root + "/Body/Shape")       # 크기는 형상에만(몸체 프레임은 회전·축척 없음)
-        shape.CreateSizeAttr(1.0)
-        shape.AddScaleOp().Set(Gf.Vec3f(x1 - end_x, .62, .012))
-        shape.CreateDisplayColorAttr([Gf.Vec3f(.06, .06, .07)])
-        for k, x in enumerate((end_x, x1)):                 # 양 끝 드럼
-            drum = UsdGeom.Cylinder.Define(stage, root + f"/Drum_{k}")
-            drum.CreateAxisAttr("Y")
-            drum.CreateRadiusAttr(.045)
-            drum.CreateHeightAttr(.64)
-            drum.AddTranslateOp().Set(Gf.Vec3d(x, y0, P.BELT_Z - .045))
-            drum.CreateDisplayColorAttr([Gf.Vec3f(.06, .06, .07)])
-        plate = UsdGeom.Cube.Define(stage, root + "/EndPlate")          # 정상 동작에서는 닿지 않는 끝 막이
-        plate.CreateSizeAttr(1.0)
-        plate.AddTranslateOp().Set(Gf.Vec3d(end_x - .02, y0, P.BELT_Z + .05))
-        plate.AddScaleOp().Set(Gf.Vec3f(.02, .66, .10))
-        plate.CreateDisplayColorAttr([Gf.Vec3f(.85, .75, .1)])
-
-
-def _cut_box_x(prim, x0):
-    """x 방향 상자(translate·scale)를 -x 끝이 x0이 되게 줄인다(+x 끝은 그대로)."""
-    t = prim.GetAttribute("xformOp:translate").Get()
-    sc = prim.GetAttribute("xformOp:scale").Get()
-    if t is None or sc is None:
-        return
-    x1 = t[0] + sc[0] / 2
-    if x1 <= x0:
-        prim.SetActive(False)
-        return
-    prim.GetAttribute("xformOp:translate").Set(Gf.Vec3d((x0 + x1) / 2, t[1], t[2]))
-    prim.GetAttribute("xformOp:scale").Set(type(sc)(x1 - x0, sc[1], sc[2]))
+    L.author_flat_belt(stage, L.RAIL_PICK_X)
 
 
 def author_rail(stage):

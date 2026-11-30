@@ -83,8 +83,12 @@ class Recorder:
             if prim:
                 world[path] = Gf.Matrix4d(cache.GetLocalToWorldTransform(prim))
         vis = {}
-        for path in self.watch_vis:
-            vis[path] = UsdGeom.Imageable(self.stage.GetPrimAtPath(path)).ComputeVisibility()
+        # 몸체(너트 포함)도 보이기를 기록한다: 체결 로봇 헤드·재장전 너트는 언도크 때 숨겨져, 기록하지 않으면 재생 내내
+        # 마지막 상태(숨김)로 남았다(2026-11-30 사용자: 끝의 너트 체결 장면 재생 오류)
+        for path in list(self.watch_vis) + self.bodies:
+            prim = self.stage.GetPrimAtPath(path)
+            if prim:
+                vis[path] = UsdGeom.Imageable(prim).ComputeVisibility()
         self.frames.append((t, world, vis))
 
 
@@ -160,6 +164,11 @@ class Player:
             for path in self.paths:
                 m = world.get(path)
                 if m is None:
+                    # 이 프레임에 아직 없는 몸체(중간에 생기는 재장전 너트)는 숨긴다
+                    spec = self.layer.GetPrimAtPath(path) or Sdf.CreatePrimInLayer(self.layer, path)
+                    attr = spec.attributes.get("visibility") or Sdf.AttributeSpec(spec, "visibility",
+                                                                                   Sdf.ValueTypeNames.Token)
+                    attr.default = "invisible"
                     continue
                 par = self.parent[path]
                 pw = world.get(par) if isinstance(par, str) else par

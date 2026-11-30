@@ -1,0 +1,353 @@
+"""장착 그리퍼 손목 카메라(D405 모델, 2026-11-30): 집기 전 위 자세에서 벨트 위 타이어를 찍어 WHEEL_MODE로 잰다.
+
+Isaac 안에서만 쓴다(단독 장착 벤치, MOUNT_PICK_CAMERA=1). 단독 실행기는 물리 몸체의 USD 자세를 갱신하지 않으므로(Fabric)
+카메라를 그리퍼 자식으로 붙이지 않고, 찍는 순간 그리퍼 PhysX 자세 × 장착 오프셋으로 카메라 자세를 정한 뒤 물리를 진행하지 않고
+렌더한다. 촬영 방식(NEW_FRAME에서 rgb·depth 함께 읽기)은 visual_pose_sim/main.py의 CameraCapture와 같다.
+
+카메라(D405 공개 사양): 깊이 FOV 87°×58°, 848×480, 측정 7–50 cm. 장착 위치는 그리퍼 프레임 G 기준 MOUNT_OFFSET(그리퍼 몸체
+아래면 옆, 아래(−z_G)를 봄)이고 실제 브래킷이 정해지면 바꾼다.
+"""
+import math
+import os
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+# D405 최대 깊이 해상도. 848×480에서 올림(2026-11-30: 체결 쪽 비전에서 영상 1.5배로 오차가 절반이 됐다)
+WIDTH, HEIGHT = (int(v) for v in os.environ.get("MOUNT_CAM_RES", "1280,720").split(","))
+HFOV_DEG = 87.
+FOCAL_MM = 1.88                      # 렌즈 초점거리(값 자체는 화각만 맞으면 무관)
+# 그리퍼 프레임 G(원점 = 잡은 휠 중심, z_G = 휠 축 바깥) 기준 카메라 위치(m). 그리퍼 몸체 아래면 높이(BODY_FRONT ≈ 0.153)에서
+# 몸체 옆으로 비켜 단다(손가락 3개를 피해). 실제 브래킷 치수가 나오면 바꾼다.
+# 그리퍼 몸체(541×164×129 mm, 아래면 z_G 0.153, y_G −0.137~0.027) 옆면(+y) 바깥. 예전 (0.09, −0.05, 0.155)는 몸체 안에
+# 묻혀 안 보였다(2026-11-30)
+MOUNT_OFFSET = np.array([float(v) for v in os.environ.get("MOUNT_CAM_OFFSET", "0.09,0.050,0.150").split(",")])
+
+
+def intrinsics():
+    f = WIDTH / 2 / math.tan(math.radians(HFOV_DEG) / 2)
+    # 주점은 (W−1)/2, (H−1)/2: OpenCV는 픽셀 중심을 정수 좌표로 본다. W/2로 두면 0.5 px 어긋나 0.3 m에서 0.34 mm가
+    # 같은 방향으로 쏠렸다(2026-11-30 첫 렌더 측정 −0.34/−0.34 mm. visual_pose_sim/main.py도 width/2를 쓴다)
+    return np.array([[f, 0., (WIDTH - 1) / 2], [0., f, (HEIGHT - 1) / 2], [0., 0., 1.]])
+
+
+# USD 카메라(x 오른쪽, y 위, −z 앞) → 광학(x 오른쪽, y 아래, z 앞)
+USD_FROM_OPTICAL = np.diag([1., -1., -1.])
+
+
+class GripperCamera:
+    def __init__(self, app, stage, label):
+        import omni.replicator.core as rep
+        import omni.usd
+        from pxr import Gf, UsdGeom
+        self.app, self.stage = app, stage
+        self.path = f"/World/MountCams/Wrist{label}"
+        cam = UsdGeom.Camera.Define(stage, self.path)
+        aperture = 2 * FOCAL_MM * math.tan(math.radians(HFOV_DEG) / 2)
+        cam.CreateFocalLengthAttr(FOCAL_MM)
+        cam.CreateHorizontalApertureAttr(aperture)
+        cam.CreateVerticalApertureAttr(aperture * HEIGHT / WIDTH)
+        cam.CreateClippingRangeAttr(Gf.Vec2f(.05, 5.))
+        xf = UsdGeom.Xformable(cam)
+        xf.ClearXformOpOrder()
+        self.op = xf.AddTransformOp()
+        self.k = intrinsics()
+        self.sync = None                   # 찍기 전에 부를 함수(단독 벤치: env.sync_proxies)
+        # 보이기 전용 D405 외형(공개 치수 42×42×23 mm, 렌즈 면이 카메라 앞(−z)): 물리 없음
+        root = UsdGeom.Xform.Define(stage, self.path + "_Body")
+        root.ClearXformOpOrder()
+        self.body_op = root.AddTransformOp()
+        shell = UsdGeom.Cube.Define(stage, self.path + "_Body/Shell")
+        shell.CreateSizeAttr(1.)
+        shell.AddScaleOp().Set(Gf.Vec3f(.042, .042, .023))
+        shell.CreateDisplayColorAttr([Gf.Vec3f(.16, .16, .17)])   # D405: 어두운 회색 알루미늄 몸체
+        face = UsdGeom.Cube.Define(stage, self.path + "_Body/Face")
+        face.CreateSizeAttr(1.)
+        face.AddTranslateOp().Set(Gf.Vec3d(0., 0., -.0117))
+        face.AddScaleOp().Set(Gf.Vec3f(.040, .040, .001))          # 앞면 검은 유리(거의 전면)
+        face.CreateDisplayColorAttr([Gf.Vec3f(.01, .01, .012)])
+        for k, x in enumerate((-.009, .009)):                       # 스테레오 렌즈 두 개
+            lens = UsdGeom.Cylinder.Define(stage, self.path + f"_Body/Lens_{k}")
+            lens.CreateRadiusAttr(.0045)
+            lens.CreateHeightAttr(.002)
+            lens.CreateAxisAttr("Z")
+            lens.AddTranslateOp().Set(Gf.Vec3d(x, 0., -.0125))
+            lens.CreateDisplayColorAttr([Gf.Vec3f(.12, .14, .20)])   # 스테레오 이미저 2개, 기준선 18 mm
+        self.inspect = None
+        if os.environ.get("MOUNT_CAM_INSPECT", "0") == "1":
+            # 임시 확인용 카메라: 손목 카메라를 그리퍼 옆 위에서 비춘다
+            self.inspect = UsdGeom.Camera.Define(stage, self.path + "_Inspect")
+            self.inspect.CreateFocalLengthAttr(18.)
+            self.inspect.CreateClippingRangeAttr(Gf.Vec2f(.02, 20.))
+            ixf = UsdGeom.Xformable(self.inspect)
+            ixf.ClearXformOpOrder()
+            self.inspect_op = ixf.AddTransformOp()
+        self.product = rep.create.render_product(self.path, (WIDTH, HEIGHT), force_new=True)
+        self.capture = _Capture(omni.usd.get_context(), self.product, rep)
+        for _ in range(2):
+            app.update()
+
+    def pose(self, RG, oG):
+        """그리퍼 프레임 G의 World 자세 → 카메라 World 자세(USD 카메라 축 = G 축: −z_G = 앞)."""
+        return np.asarray(RG, float), np.asarray(oG, float) + np.asarray(RG, float) @ MOUNT_OFFSET
+
+    def follow(self, RG, oG):
+        """카메라 자세만 그리퍼에 맞춘다(GUI 손목 화면이 그리퍼를 따라가게). 반환 (R, p)."""
+        from pxr import Gf
+        R, p = self.pose(RG, oG)
+        m = Gf.Matrix4d(1.)
+        m.SetRotateOnly(Gf.Matrix3d(*R.T.ravel()))        # USD 행 벡터 규약
+        m.SetTranslateOnly(Gf.Vec3d(*p))
+        self.op.Set(m)
+        # 외형: 렌즈 면이 카메라 위치, 몸체 중심은 뒤(+z_cam)로 13 mm(렌즈가 카메라 자체 시야를 가리지 않게)
+        b = Gf.Matrix4d(m)
+        b.SetTranslateOnly(Gf.Vec3d(*(p + R @ np.array([0., 0., .013]))))
+        self.body_op.Set(b)
+        if self.inspect is not None:
+            eye = p + R @ np.array([.32, .30, -.16])            # 그리퍼 아래 옆에서 올려다봄(그리퍼 안쪽·손가락·카메라)
+            fwd = p - eye
+            fwd /= np.linalg.norm(fwd)
+            up = np.array([0., 0., 1.])
+            x = np.cross(fwd, up)
+            x /= np.linalg.norm(x)
+            y = np.cross(x, fwd)
+            Ri = np.column_stack((x, y, -fwd))                  # USD 카메라: −z가 앞
+            mi = Gf.Matrix4d(1.)
+            mi.SetRotateOnly(Gf.Matrix3d(*Ri.T.ravel()))
+            mi.SetTranslateOnly(Gf.Vec3d(*eye))
+            self.inspect_op.Set(mi)
+        return R, p
+
+    def grab(self, RG, oG):
+        """카메라를 그리퍼 자세에 두고(물리 진행 없이) RGB-D 한 장. 반환 (rgb, depth m, K, R_cam, p_cam)."""
+        import omni.replicator.core as rep
+        if self.sync is not None:
+            self.sync()                    # 보이기용 휠·그리퍼 복사본을 지금 PhysX 자세로(화면 없이 돌면 렌더 때만 옮겨져
+            #                                카메라 아래 휠이 없었다: 2026-11-30 headless 작업자 전부 '구멍 후보 0')
+        R, p = self.follow(RG, oG)
+        rgb = depth = None
+        for _ in range(4):
+            # 시간 진행 없이 이 렌더 제품을 렌더하고 주석기를 채운다(visual_pose_sim/capture_rgbd.py와 같은 방식).
+            # NEW_FRAME 이벤트로 읽으면 단독 벤치에서 빈 배열만 왔다(2026-11-30)
+            rep.orchestrator.step(rt_subframes=2, delta_time=0.0, pause_timeline=False)
+            rgb, depth = (a.get_data() for a in self.capture.annotators[1:])
+            if getattr(rgb, "ndim", 0) == 3 and getattr(depth, "ndim", 0) == 2:
+                break
+        if getattr(rgb, "ndim", 0) != 3:
+            return None
+        return np.asarray(rgb)[..., :3], np.asarray(depth, np.float32), self.k, R, p
+
+    def figure(self, path, size=(1280, 960)):
+        """발표용: 확인용 카메라(MOUNT_CAM_INSPECT) 화면을 PNG로(물리 진행 없이 렌더)."""
+        if self.inspect is None:
+            return False
+        import cv2
+        import omni.replicator.core as rep
+        if getattr(self, "_fig", None) is None:
+            rp = rep.create.render_product(self.path + "_Inspect", size, force_new=True)
+            a = rep.AnnotatorRegistry.get_annotator("rgb")
+            a.attach([rp.path])
+            self._fig = (rp, a)
+        if self.sync is not None:
+            self.sync()
+        rgb = None
+        for _ in range(4):
+            rep.orchestrator.step(rt_subframes=4, delta_time=0.0, pause_timeline=False)
+            rgb = self._fig[1].get_data()
+            if getattr(rgb, "ndim", 0) == 3:
+                break
+        if getattr(rgb, "ndim", 0) != 3:
+            return False
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        cv2.imwrite(path, np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]))
+        return True
+
+    def close(self):
+        self.capture.close()
+        self.product.destroy()
+
+
+def measure(cam, RG, oG, save=None):
+    """그리퍼 자세에서 찍어 WHEEL_MODE로 잰 World 휠 원점·회전각(°, 72° 주기 대표값)과 PoseResult. 실패면 (None, None, result)."""
+    from scipy.spatial.transform import Rotation
+    from wheel_mode import estimate_wheel, wheel_origin
+    shot = cam.grab(RG, oG)
+    if shot is None:
+        return None, None, None
+    rgb, depth, k, R_cam, p_cam = shot
+    print("WRIST frame", getattr(rgb, "shape", None), getattr(rgb, "dtype", None), getattr(depth, "shape", None),
+          float(np.nanmin(depth)) if getattr(depth, "size", 0) else None, flush=True)
+    if save is not None:                               # 확인용: 찍은 영상(시야·손가락 가림)
+        os.makedirs(os.path.dirname(save), exist_ok=True)
+        np.save(save + "_rgb.npy", np.asarray(rgb))
+        np.save(save + "_depth.npy", np.asarray(depth))
+        try:                                           # 보기용 PNG(RGB, 깊이 색칠 0.15–0.60 m)
+            import cv2
+            cv2.imwrite(save + "_rgb.png", np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]))
+            d = np.nan_to_num(np.asarray(depth, np.float32), nan=.6, posinf=.6)
+            u8 = (255 * (1 - np.clip((d - .15) / .45, 0, 1))).astype(np.uint8)
+            cv2.imwrite(save + "_depth.png", cv2.applyColorMap(u8, cv2.COLORMAP_JET))
+        except Exception as error:
+            print("WRIST png", error, flush=True)
+    if getattr(rgb, "ndim", 0) != 3 or getattr(depth, "ndim", 0) != 2:
+        return None, None, None
+    R = R_cam @ USD_FROM_OPTICAL                       # 광학 → World
+    outward = R.T @ np.array([0., 0., 1.])             # 누운 휠 바깥면 = World 위
+    res = estimate_wheel(rgb, depth, k, outward=outward)
+    if not res.valid:
+        return None, None, res
+    origin = R @ wheel_origin(res) + p_cam
+    x = R @ Rotation.from_quat(res.orientation_quaternion).as_matrix()[:, 0]
+    return origin, math.degrees(math.atan2(x[1], x[0])), res
+
+
+class WristView:
+    """GUI 화면 셋(2026-11-30 사용자 요청): 메인 뷰포트 = 옆모습, 창 'Wrist RGB' = 손목 카메라 뷰포트, 창 'Wrist Depth' =
+    같은 카메라의 깊이(가까울수록 빨강, DEPTH_RANGE m 밖은 검정). 깊이 창은 EVERY 프레임마다 갱신."""
+    DEPTH_RANGE = (.15, .60)
+    EVERY = 6
+
+    def __init__(self, cam, side_camera=None):
+        import omni.ui as ui
+        from omni.kit.viewport.utility import create_viewport_window, get_active_viewport
+        self.cam, self.n = cam, 0
+        if side_camera:
+            vp = get_active_viewport()
+            if vp is not None:
+                vp.camera_path = side_camera
+        self.rgb = create_viewport_window("Wrist RGB", width=560, height=340, position_x=1040, position_y=40,
+                                          camera_path=cam.path)
+        if cam.inspect is not None:
+            self.mount_view = create_viewport_window("Wrist mount (임시)", width=420, height=300, position_x=600,
+                                                     position_y=40, camera_path=cam.path + "_Inspect")
+        self.win = ui.Window("Wrist Depth", width=560, height=340, position_x=1040, position_y=400)
+        self.provider = ui.ByteImageProvider()
+        with self.win.frame:
+            ui.ImageWithProvider(self.provider, fill_policy=ui.IwpFillPolicy.IWP_PRESERVE_ASPECT_FIT)
+
+    def capture(self, tag):
+        """발표용: 지금 화면을 그대로 PNG로(메인 옆모습, 확인용 창). 새 렌더 제품으로 찍으면 노출이 안 맞아 검게 나왔다."""
+        from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
+        out = []
+        for name, vp in (("side", get_active_viewport()), ("mount", getattr(getattr(self, "mount_view", None),
+                                                                            "viewport_api", None)),
+                         ("wrist_rgb", getattr(self.rgb, "viewport_api", None))):
+            if vp is not None:
+                capture_viewport_to_file(vp, f"{tag}_{name}.png")
+                out.append(name)
+        return out
+
+    def update(self):
+        self.n += 1
+        if self.n % self.EVERY:
+            return
+        import cv2
+        depth = self.cam.capture.annotators[2].get_data()
+        if getattr(depth, "ndim", 0) != 2 or not depth.size:
+            return
+        lo, hi = self.DEPTH_RANGE
+        d = np.nan_to_num(np.asarray(depth, np.float32), nan=hi, posinf=hi)
+        u8 = (255 * (1 - np.clip((d - lo) / (hi - lo), 0, 1))).astype(np.uint8)
+        rgb = cv2.applyColorMap(u8, cv2.COLORMAP_JET)[..., ::-1]
+        rgb[(d < lo) | (d > hi)] = 0
+        rgba = np.dstack([rgb, np.full(d.shape, 255, np.uint8)])
+        self.provider.set_data_array(np.ascontiguousarray(rgba), [d.shape[1], d.shape[0]])
+
+
+class _Capture:
+    """visual_pose_sim/main.py CameraCapture와 같은 방식(ROS 없이)."""
+
+    def __init__(self, context, product, rep):
+        import omni.graph.core as og
+        import omni.syntheticdata._syntheticdata as syntheticdata
+        import omni.usd
+        self.og = og.Controller
+        self.sdg = syntheticdata.acquire_syntheticdata_interface()
+        self.path = product.path
+        self.annotators = [rep.AnnotatorRegistry.get_annotator(n)
+                           for n in ("ReferenceTime", "rgb", "distance_to_image_plane")]
+        for a in self.annotators:
+            a.attach([self.path])
+        self.graph = self.og.graph("/Render/PostProcess/SDGPipeline")
+        self.frame, self.requested = None, False
+        self.event = context.get_rendering_event_stream().create_subscription_to_pop_by_type(
+            int(omni.usd.StageRenderingEventType.NEW_FRAME), self.on_frame, name="cn7.mount.wrist", order=1000)
+
+    def on_frame(self, event):
+        if not self.requested:
+            return
+        data = self.sdg.parse_rendered_simulation_event(event.payload["product_path_handle"], event.payload["results"])
+        if data[0] == self.path:
+            self.og.evaluate_sync(graph_id=self.graph)
+            ref, rgb, depth = (a.get_data() for a in self.annotators)
+            self.frame = ref, rgb, depth
+            if ref is not None and getattr(rgb, "size", 0) and getattr(depth, "size", 0):
+                self.requested = False
+
+    def read(self, render, tries=6):
+        render()                                   # 카메라 자세를 바꾼 뒤 한 장은 버린다
+        self.frame, self.requested = None, True
+        try:
+            for _ in range(tries):
+                render()
+                if not self.requested:
+                    break
+            return self.frame
+        finally:
+            self.requested = False
+
+    def close(self):
+        self.event = None
+        for a in reversed(self.annotators):
+            a.detach([self.path])
+
+
+class FigureCams:
+    """발표용 카메라 둘(2026-11-30): 'fig_back' = 그리퍼 뒤에서 휠·허브 쪽(사용자 캡처 각도), 'fig_gap' = 옆에서 그리퍼와 휠 사이
+    (레이저 부채꼴이 보이는 각도). 그리퍼를 따라가고 각자 조명이 있다(그 자리가 어두워 검게 나왔다). 동영상 카메라처럼
+    env.writers에 등록해 env.render() 때 함께 렌더된다(MOUNT_FIG_DIR + 동영상 켠 실행)."""
+    VIEWS = {"fig_back": ((0., -.10, .62), (0., .0, .05)),      # 그리퍼 프레임 G 기준 (눈, 볼 곳)
+             "fig_gap": ((.30, .32, .11), (0., .01, .10))}
+
+    def __init__(self, env, size=(1280, 720)):
+        import omni.replicator.core as rep
+        from pxr import Gf, UsdGeom, UsdLux
+        self.env, self.ops = env, {}
+        for name in self.VIEWS:
+            path = f"/World/MountCams/{name}"
+            cam = UsdGeom.Camera.Define(env.stage, path)
+            cam.CreateFocalLengthAttr(16.)
+            cam.CreateClippingRangeAttr(Gf.Vec2f(.01, 30.))
+            xf = UsdGeom.Xformable(cam)
+            xf.ClearXformOpOrder()
+            lamp = UsdLux.SphereLight.Define(env.stage, path + "_lamp")
+            lamp.CreateRadiusAttr(.04)
+            lamp.CreateIntensityAttr(40000.)
+            lxf = UsdGeom.Xformable(lamp)
+            lxf.ClearXformOpOrder()
+            self.ops[name] = (xf.AddTransformOp(), lxf.AddTranslateOp())
+            rp = rep.create.render_product(path, size)
+            a = rep.AnnotatorRegistry.get_annotator("rgb")
+            a.attach(rp)
+            env.writers[name] = (a, [])
+
+    def follow(self, RG, oG):
+        from pxr import Gf
+        RG, oG = np.asarray(RG, float), np.asarray(oG, float)
+        for name, (eye_g, tgt_g) in self.VIEWS.items():
+            eye, tgt = oG + RG @ np.array(eye_g), oG + RG @ np.array(tgt_g)
+            fwd = (tgt - eye) / np.linalg.norm(tgt - eye)
+            up = RG @ np.array([0., 1., 0.]) if abs(fwd @ (RG @ [0., 1., 0.])) < .95 else np.array([0., 0., 1.])
+            x = np.cross(fwd, up)
+            x /= np.linalg.norm(x)
+            y = np.cross(x, fwd)
+            m = Gf.Matrix4d(1.)
+            m.SetRotateOnly(Gf.Matrix3d(*np.column_stack((x, y, -fwd)).T.ravel()))
+            m.SetTranslateOnly(Gf.Vec3d(*eye))
+            op, lop = self.ops[name]
+            op.Set(m)
+            lop.Set(Gf.Vec3d(*(eye + .05 * y)))

@@ -25,6 +25,7 @@ def main():
     ap.add_argument("--transfer-speed", type=float, default=None)
     ap.add_argument("--no-video", action="store_true")
     ap.add_argument("--gui", action="store_true")
+    ap.add_argument("--close", action="store_true", help="GUI도 끝나면 닫는다(반복 벤치 wheel_mount_sim/bench)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--stop-after", default=None)
     ap.add_argument("--diag", action="store_true")
@@ -57,6 +58,27 @@ def main():
         MC.replay(env, args.replay)
         app.close()
         return
+    import os
+    if os.environ.get("MOUNT_PICK_CAMERA", "0") == "1":
+        # 반복 벤치 C 단계: 장착 그리퍼 손목 카메라(D405 모델) + WHEEL_MODE (wheel_mount_sim/vision)
+        sys.path.insert(0, str(HERE/"vision"))
+        from gripper_camera import GripperCamera
+        env.wrist = {lab: GripperCamera(app, env.stage, lab) for lab in env.cell.mount_arms}
+        for cam in env.wrist.values():
+            cam.sync = env.sync_proxies
+    wrist_view = None
+    if os.environ.get("MOUNT_FIG_DIR") and getattr(env, "writers", None):
+        # 발표용 카메라 둘(그리퍼 뒤, 그리퍼–휠 틈 옆): 측정 순간 PNG(side_align._figure)
+        sys.path.insert(0, str(HERE/"vision"))
+        from gripper_camera import FigureCams
+        env.fig_cams = FigureCams(env)
+    if os.environ.get("MOUNT_LASER_REAL", "0") == "1":
+        # 반복 벤치 C 단계: 그리퍼 레이저 프로파일러 2대(실제 빔 레이캐스트, wheel_mount_sim/vision/laser_profiler.py)
+        sys.path.insert(0, str(HERE/"vision"))
+        import numpy as _np
+        from laser_profiler import LaserProfiler
+        env.laser = {lab: LaserProfiler(env.stage, lab, _np.random.default_rng([args.seed, k, 7]))
+                     for k, lab in enumerate(env.cell.mount_arms)}
     prof = MC.Profile(args.basic, args.speed, args.transfer_speed)
     front = env.stations(front=True)
     units = [MC.MountSide(env, lab, info, front[info["side"]], prof) for lab, info in env.cell.mount_arms.items()
@@ -65,6 +87,25 @@ def main():
     for u in units:
         u.command()
     env.warmup()
+    extra = []
+    if getattr(env, "wrist", None) and args.gui:
+        # GUI 화면 셋: 옆모습(메인) + 왼쪽 손목 카메라 RGB·깊이. 손목 카메라는 그리퍼를 따라간다(보기용, 측정은 grab)
+        from gripper_camera import WristView
+        wrist_view = WristView(env.wrist["Left"], side_camera=env.cams.get("left") and "/World/MountCams/Left")
+        env.wrist_view = wrist_view
+        by_label = {u.label: u for u in units}
+
+        def follow_wrists(n=[0]):
+            n[0] += 1
+            if n[0] % 4:
+                return
+            for lab, cam in env.wrist.items():
+                if lab in by_label:
+                    cam.follow(*by_label[lab].grip_frame())
+                    if getattr(env, "laser", None):
+                        env.laser[lab].follow(*by_label[lab].grip_frame())   # 빔은 측정할 때만 켜짐
+            wrist_view.update()
+        extra.append(follow_wrists)
 
     def sequence():
         """Front pair at B (robots at P+)."""
@@ -84,13 +125,13 @@ def main():
                 seq_done[0] = True
     try:
         while env.t < t_max and not seq_done[0]:
-            env.tick([seq_tick]+[u.tick for u in units])
+            env.tick([seq_tick]+[u.tick for u in units]+extra)
     except Exception as exc:
         print("ERROR", exc, flush=True)
         import traceback
         traceback.print_exc()
     env.finish(dict(wheels={k: v for u in units for k, v in u.results.items()}))
-    if args.gui:
+    if args.gui and not args.close:
         while app.is_running():
             app.update()
     env.cell.close()

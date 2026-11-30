@@ -49,6 +49,10 @@ class CellEnv:
                 app.update()
             stage = ctx.get_stage()
             stage.SetEditTarget(stage.GetSessionLayer())
+            if os.environ.get("MOUNT_FLAT_BELT", "0") == "1" and not L.flat_belt(stage):   # 장면에 이미 있으면 그대로
+                # 반복 벤치(wheel_mount_sim/bench): 레일 셀과 같은 일체형 평벨트(끝 센서로 전체 정지), 정지점은 이 고정
+                # 로봇 앞(레일 셀과 베이스 기준 같은 거리). 기본은 예전 롤러 + V 정지판(2026-11-30)
+                L.author_flat_belt(stage, L.MOUNT_BASE_X+mount_dx+L.PICK_DX)   # 장착 로봇 앞(캐리지 위치 반영)
             graph = stage.GetPrimAtPath("/World/CellGraph")
             if graph:
                 graph.SetActive(False)
@@ -231,7 +235,8 @@ class CellEnv:
             self.proxies.append((s.wheel, ops))
         layer = stage.GetSessionLayer()
         for unit in ("Left", "Right"):
-            for part in ("Tool", "JawR", "JawL"):
+            # JawB(세 번째 손가락, 2026-11-30)도: 빠져 있어 단독 실행 GUI에서 손가락이 두 개로 보였다(물리는 세 개)
+            for part in ("Tool", "JawR", "JawL", "JawB"):
                 body = stage.GetPrimAtPath(f"/World/Live/MountSim/{unit}/{part}")
                 if not body:
                     continue

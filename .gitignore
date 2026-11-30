@@ -36,3 +36,6 @@ scene/cell_runtime.json
 
 # 녹화 파일(크기 큼, 필요한 것만 git add -f)
 docs/replay/*.npz
+
+# 반복 벤치 결과(크기 큼)
+wheel_mount_sim/bench/output/

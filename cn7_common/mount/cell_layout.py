@@ -14,8 +14,8 @@ base the J1 margin is >= 18.8 deg for every jaw angle (team criterion 15 deg, do
 
 USD part: tools/extend_belt_end.py writes the belt extension and the end stop into scene/overrides/factory.usda
 (the hand-edit layer a scene rebuild never overwrites).
-Live part: pre_build()/post_build() are called by wheel_cell/cell.py; they switch on whenever the opened stage
-has the end stop (/World/Factory/LeftAccumEnd), otherwise the original pick zones stay.
+Live part: pre_build()/post_build() are called by cn7_common/cell/cell.py; the opened stage must have the end
+stop (/World/Factory/LeftAccumEnd) or the flat belt, otherwise pre_build() refuses it (the team pick zone is gone).
 
 Flat-belt mode (rail cell, 2026-11-30): when the stage has /World/Factory/LeftFlatBelt (authored by
 omnigraph/build_cell_graph.py into the rail cell's overlay only, the standalone scene keeps the V stop),
@@ -97,33 +97,103 @@ def active(stage):
     return bool(stage.GetPrimAtPath("/World/Factory/LeftAccumEnd") or flat_belt(stage))
 
 
+def author_flat_belt(stage, pick_x):
+    """일체형 평벨트(롤러·V 정지판 대신; 2026-11-30 omnigraph/build_cell_graph.py에서 옮김). pick_x: 맨 앞 타이어 정지점
+    (레일 셀 RAIL_PICK_X, 단독 장착 벤치 MOUNT_BASE_X+PICK_DX). 보이기와 형상만 현재 편집 레이어에 쓰고, 물리(키네마틱 몸체·
+    표면 속도·끝 센서)는 런타임 _EndStop._flat이 붙인다. 끝 센서가 타이어를 보면 벨트 전체가 멈춘다(끝 막이는 닿지 않음)."""
+    from pxr import Gf, Sdf, Usd, UsdGeom
+    from ..cell import process as P
+    end_x = pick_x - TIRE_R - FLAT_END_GAP                # 벨트 끝(-x)
+    x1 = FLAT_BELT_X1
+    factory = stage.GetPrimAtPath("/World/Factory")
+    for side, label in ((1, "Left"), (-1, "Right")):
+        y0 = side * P.LINE_Y
+        accum = stage.GetPrimAtPath(f"/World/Factory/{label}AccumEnd")
+        if accum:
+            accum.SetActive(False)                          # V 정지판 없음
+        for prim in factory.GetChildren():
+            n = prim.GetName()
+            if not n.startswith(label + "Feed"):
+                continue
+            if "_roller" in n:
+                prim.SetActive(False)                       # 롤러 대신 평벨트(롤러 축 구동도 만들지 않음)
+            elif n.startswith(label + "Feed_rail"):
+                _cut_box_x(prim, end_x)                     # 옆 레일을 벨트 끝까지만
+        feed = stage.GetPrimAtPath(f"/World/Factory/{label}Feed")
+        for part in feed.GetChildren():
+            bb = UsdGeom.Imageable(part).ComputeWorldBound(Usd.TimeCode.Default(), "default").ComputeAlignedRange()
+            if bb.GetMax()[0] < end_x:
+                part.SetActive(False)                       # 벨트 끝 뒤의 다리·받침
+            elif part.GetName() == "Bed":
+                _cut_box_x(part, end_x)
+        root = f"/World/Factory/{label}FlatBelt"
+        belt = UsdGeom.Xform.Define(stage, root)
+        for key, value in (("pickX", pick_x), ("endX", end_x), ("speed", FLAT_SPEED)):
+            belt.GetPrim().CreateAttribute("cell:" + key, Sdf.ValueTypeNames.Double).Set(float(value))
+        body = UsdGeom.Xform.Define(stage, root + "/Body")
+        body.AddTranslateOp().Set(Gf.Vec3d((end_x + x1) / 2, y0, P.BELT_Z - .006))
+        shape = UsdGeom.Cube.Define(stage, root + "/Body/Shape")       # 크기는 형상에만(몸체 프레임은 회전·축척 없음)
+        shape.CreateSizeAttr(1.0)
+        shape.AddScaleOp().Set(Gf.Vec3f(x1 - end_x, .62, .012))
+        shape.CreateDisplayColorAttr([Gf.Vec3f(.06, .06, .07)])
+        for k, x in enumerate((end_x, x1)):                 # 양 끝 드럼
+            drum = UsdGeom.Cylinder.Define(stage, root + f"/Drum_{k}")
+            drum.CreateAxisAttr("Y")
+            drum.CreateRadiusAttr(.045)
+            drum.CreateHeightAttr(.64)
+            drum.AddTranslateOp().Set(Gf.Vec3d(x, y0, P.BELT_Z - .045))
+            drum.CreateDisplayColorAttr([Gf.Vec3f(.06, .06, .07)])
+        plate = UsdGeom.Cube.Define(stage, root + "/EndPlate")          # 정상 동작에서는 닿지 않는 끝 막이
+        plate.CreateSizeAttr(1.0)
+        plate.AddTranslateOp().Set(Gf.Vec3d(end_x - .02, y0, P.BELT_Z + .05))
+        plate.AddScaleOp().Set(Gf.Vec3f(.02, .66, .10))
+        plate.CreateDisplayColorAttr([Gf.Vec3f(.85, .75, .1)])
+
+
+def _cut_box_x(prim, x0):
+    """x 방향 상자(translate·scale)를 -x 끝이 x0이 되게 줄인다(+x 끝은 그대로)."""
+    from pxr import Gf
+    t = prim.GetAttribute("xformOp:translate").Get()
+    sc = prim.GetAttribute("xformOp:scale").Get()
+    if t is None or sc is None:
+        return
+    x1 = t[0] + sc[0] / 2
+    if x1 <= x0:
+        prim.SetActive(False)
+        return
+    prim.GetAttribute("xformOp:translate").Set(Gf.Vec3d((x0 + x1) / 2, t[1], t[2]))
+    prim.GetAttribute("xformOp:scale").Set(type(sc)(x1 - x0, sc[1], sc[2]))
+
+
 _ORIGINAL = {}
 _SIDES = {}
 
 
 def pre_build(stage):
-    """Before the cell builds its factory and stations: on our copy, swap the pick zone for the end stop and
-    shorten the side guides. On any other stage restore the team modules (a Kit session can open both)."""
+    """Before the cell builds its factory and stations: set the pick point (V stop or flat belt) and shorten the
+    side guides. A stage with neither has no tire pick point and is refused."""
     from ..cell import conveyor
-    from ..cell import handling
-    _ORIGINAL.setdefault("PickZone", handling.PickZone)
     _ORIGINAL.setdefault("FEED_START_X", conveyor.FEED_START_X)
     _ORIGINAL.setdefault("PICK_X", conveyor.PICK_X)
     _SIDES.clear()
     global FLAT, PICK_X, GUIDE_START_X
     FLAT = bool(flat_belt(stage))
-    PICK_X = RAIL_PICK_X if FLAT else MOUNT_BASE_X+PICK_DX
-    GUIDE_START_X = PICK_X+.30
-    if active(stage):
-        handling.PickZone = EndStopZone
-        conveyor.FEED_START_X = GUIDE_START_X
-        # conveyor.py leaves the belt rollers at x <= PICK_X+0.33 without physics (the pick zone brings its own);
-        # with no pick zone every roller down to the end stop must convey
-        conveyor.PICK_X = -1e9
+    if FLAT:
+        # 평벨트가 정한 정지점(author_flat_belt의 cell:pickX): 레일 셀 RAIL_PICK_X, 단독 벤치 MOUNT_BASE_X+PICK_DX
+        attr = flat_belt(stage).GetAttribute("cell:pickX")
+        PICK_X = float(attr.Get()) if attr and attr.Get() is not None else RAIL_PICK_X
     else:
-        handling.PickZone = _ORIGINAL["PickZone"]
+        PICK_X = MOUNT_BASE_X+PICK_DX
+    GUIDE_START_X = PICK_X+.30
+    if not active(stage):
         conveyor.FEED_START_X = _ORIGINAL["FEED_START_X"]
         conveyor.PICK_X = _ORIGINAL["PICK_X"]
+        raise RuntimeError("feed belt end missing: open scene/wheel_cell.usda (V stop in overrides/factory.usda) "
+                           "or the rail cell (flat belt); the team mid-belt pick zone was removed on 2026-11-30")
+    conveyor.FEED_START_X = GUIDE_START_X
+    # conveyor.py leaves the belt rollers at x <= PICK_X+0.33 without physics (the old pick zone brought its own);
+    # with the belt end every roller down to the end stop must convey
+    conveyor.PICK_X = -1e9
     return active(stage)
 
 
@@ -234,8 +304,7 @@ class _EndStop:
 
 
 class EndStopZone:
-    """Takes the place of handling.PickZone for one station (same constructor and the attributes the cell
-    uses). Stations of one side share the belt end; a station is pick_ready when its tire is the head of the
+    """Tire pick zone of one station (station.make_station). Stations of one side share the belt end; a station is pick_ready when its tire is the head of the
     queue, the eye in the V is blocked and the tire has stopped for SEATED_TIME."""
 
     def __init__(self, stage, root, axle, side, roller_material, guide_material):

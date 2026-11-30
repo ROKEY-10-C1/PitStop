@@ -251,6 +251,11 @@ class InsertSteps:
                 self.event("approach_force", force_N=round(f, 1), wheel_gap_mm=round(gap*1000, 1))
             return (f > F_STOP and gap <= .032+.010) or f > 2*F_STOP
         yield from self.move_line(RG_t, oG_t, near, .100 if FAST else .020, stop=stop)
+        if getattr(self.env, "laser", None) and not flagged:
+            # 실제 레이저(반복 벤치 C): 스터드 직전에서 휠–허브 상대 측정 후 옆으로 맞추고 삽입
+            yield from self.relative_align(RG_t, np.asarray(self.stopped_at), axis)
+            self.stopped_at = self.rel_o
+            oG_t = self.oG_t
         expect = float((np.asarray(self.stopped_at)-(oG_t-axis*gap_pre))@axis)      # travel left to the seat
         yield from self.force_insert(RG_t, np.asarray(self.stopped_at), axis, v=.020 if FAST else .010, expect=expect)
         # jam recovery: back off out of the pilot (still on the studs), measure again and press again

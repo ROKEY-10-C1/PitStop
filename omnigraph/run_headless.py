@@ -106,25 +106,9 @@ if FAST_VIEW:
     _loop.set_manual_mode(True)
     carb.settings.get_settings().set_int("/persistent/simulation/minFrameRate", int(_hz / _n))
     timeline.set_target_framerate(_hz / _n)
-    # 2) 렌더 설정 낮추기(보기만 바뀜): 기본은 끔. 도킹 뒤 FPS가 960x540·640x360 모두 42로 같아 렌더가 병목이
-    #    아니었고(2026-11-30) 화질만 나빠져 되돌렸다. CN7_RENDER_LOW=1이면 켠다.
-    if os.environ.get("CN7_RENDER_LOW") == "1":
-        s = carb.settings.get_settings()
-        for key, value in (("/rtx/shadows/enabled", False), ("/rtx/reflections/enabled", False),
-                           ("/rtx/indirectDiffuse/enabled", False), ("/rtx/ambientOcclusion/enabled", False),
-                           ("/rtx/translucency/enabled", False), ("/rtx/raytracing/subsurface/enabled", False),
-                           ("/rtx/post/dlss/execMode", 0), ("/app/viewport/grid/enabled", False),
-                           ("/persistent/omnihydra/useSceneGraphInstancing", True)):
-            s.set(key, value)
-        try:
-            from omni.kit.viewport.utility import get_active_viewport
-            _res = [int(v) for v in os.environ.get("CN7_RENDER_RES", "960x540").split("x")]
-            get_active_viewport().set_texture_resolution(tuple(_res))
-        except Exception as error:
-            print("viewport resolution:", error, flush=True)
+    # 렌더 설정 낮추기(그림자·반사·해상도)는 효과가 없어 지웠다(2026-11-30, docs/troubleshooting/performance.md).
     app.update()
-    print("TIMELINE after: fps %s (물리 %d스텝/프레임), 렌더 낮춤 %s" % (timeline.get_target_framerate(), _n,
-          os.environ.get("CN7_RENDER_LOW") == "1"), flush=True)
+    print("TIMELINE after: fps %s (물리 %d스텝/프레임)" % (timeline.get_target_framerate(), _n), flush=True)
 if not args.gui or args.play:
     timeline.play()
 
