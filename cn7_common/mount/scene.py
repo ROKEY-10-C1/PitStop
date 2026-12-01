@@ -85,7 +85,7 @@ RCC_ON = _os.environ.get("MOUNT_RCC", "0") == "1"
 # gripper body. Closes with the jaws at a gentle force, then its rod lock holds the position so the finger carries
 # the wheel weight and the transfer inertia (the two jaws only hold by friction). Pick: on the upstream side of the belt.
 BOTTOM_ON = _os.environ.get("MOUNT_BOTTOM_FINGER", "1") == "1"
-WIDE_SHOE = _os.environ.get("MOUNT_WIDE_SHOE", "0") == "1"   # 시험 셀: 넓은 슈(수평 아래 WIDE_LOW°~위 WIDE_UP°) + 슈 아래 끝 손가락
+WIDE_SHOE = _os.environ.get("MOUNT_WIDE_SHOE", "1") == "1"   # 기본(2026-12-01 사용자): 넓은 슈(수평 아래 WIDE_LOW°~위 WIDE_UP°) + 슈 아래 끝 손가락
 WIDE_LOW, WIDE_UP = 60., 80.
 BOTTOM = dict(stroke=.040, over=.010, f_close=300., f_lock=2000., mass=1.2)
 RCC = dict(mass=1.5, travel=.001, k=2.5e4, k_lock=1.0e7, c=2.0e3)   # k = SCHUNK AGE-F XY spring rate 25 N/mm (catalogue); AGE-F 080 is rated 32 kg < ~40 kg here -> larger size to verify; mass, travel, damping estimated
@@ -472,7 +472,7 @@ def robot(stage, M, V, sync=True, rp="/World/Robot", base=None, yaw=0., prefix="
         # finger: aluminium plate from the jaw, outboard of the contact, back to the shoe
         f0, f1 = SHOE["z0"], BODY_FRONT-JAW_BLOCK
         if WIDE_SHOE:
-            # 시험(2026-12-01 사용자, 시험 셀 전용 MOUNT_WIDE_SHOE=1): 받침 손가락 없이 넓은 슈 + 슈 아래 끝 손가락.
+            # 기본(2026-12-01 사용자, 옛 좁은 슈는 MOUNT_WIDE_SHOE=0): 받침 손가락 없이 넓은 슈 + 슈 아래 끝 손가락.
             # 슈 원호 수평 아래 WIDE_LOW°~위 WIDE_UP°(휠하우스: 놓을 때 조 22 mm 벌려도 바깥 356 mm < 라이너 365 mm),
             # 손가락은 슈 아래 끝(수평 −60°) 바로 아래 원호 조각이라 휠을 ±32° 돌려도 라이너 끝(−9.9°) 밑에 있다.
             # 립(바깥 턱)은 원래 범위만(넓히면 놓은 뒤 물러날 때 타이어 어깨에 걸린다)
