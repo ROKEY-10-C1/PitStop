@@ -20,9 +20,9 @@ def vector(value,n):
     return [finite(x) for x in value]
 
 ALIASES={'f_axial_N':'force_n','f_ax':'force_n','rad':'radial_mm','gap':'gap_mm','tilt':'tilt_deg'}
-ARRAYS={'q_deg':6,'q_target_deg':6,'dq_deg_s':6,'dq_target_deg_s':6,'spindle_rpm':5,'spindle_target_rpm':5,
+ARRAYS={'q_deg':6,'q_target_deg':6,'dq_deg_s':6,'dq_target_deg_s':6,'joint_torque_nm':6,'spindle_rpm':5,'spindle_target_rpm':5,
         'turns':5,'required_turns':5,'tool_xyz_mm':3,'target_xyz_mm':3,'wheel_G_mm':3}
-SCALARS=('gap_mm','radial_mm','tilt_deg','phase_err_deg','force_n','jaw_N','seat_error_mm','nut_drift_mm')
+SCALARS=('gap_mm','radial_mm','tilt_deg','phase_err_deg','force_n','jaw_N','seat_error_mm','axis_error_deg','pattern_error_deg','nut_drift_mm')
 
 def point(row):
     raw=row.get('t',row.get('time_s'))
