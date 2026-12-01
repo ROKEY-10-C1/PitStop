@@ -85,6 +85,8 @@ RCC_ON = _os.environ.get("MOUNT_RCC", "0") == "1"
 # gripper body. Closes with the jaws at a gentle force, then its rod lock holds the position so the finger carries
 # the wheel weight and the transfer inertia (the two jaws only hold by friction). Pick: on the upstream side of the belt.
 BOTTOM_ON = _os.environ.get("MOUNT_BOTTOM_FINGER", "1") == "1"
+WIDE_SHOE = _os.environ.get("MOUNT_WIDE_SHOE", "0") == "1"   # 시험 셀: 넓은 슈(수평 아래 WIDE_LOW°~위 WIDE_UP°) + 슈 아래 끝 손가락
+WIDE_LOW, WIDE_UP = 60., 80.
 BOTTOM = dict(stroke=.040, over=.010, f_close=300., f_lock=2000., mass=1.2)
 RCC = dict(mass=1.5, travel=.001, k=2.5e4, k_lock=1.0e7, c=2.0e3)   # k = SCHUNK AGE-F XY spring rate 25 N/mm (catalogue); AGE-F 080 is rated 32 kg < ~40 kg here -> larger size to verify; mass, travel, damping estimated
 R_FG = np.diag([1., -1., -1.])              # flange axes in G
@@ -469,39 +471,78 @@ def robot(stage, M, V, sync=True, rp="/World/Robot", base=None, yaw=0., prefix="
         box(stage, jp+"/Base", tuple(g2f(origin_g+(0, 0, -JAW_BLOCK/2))), (.09, .12, JAW_BLOCK), phys=M["steel"], vis=V["dark"])
         # finger: aluminium plate from the jaw, outboard of the contact, back to the shoe
         f0, f1 = SHOE["z0"], BODY_FRONT-JAW_BLOCK
-        # finger hangs under the shoe: its top stays below the arch end (-9.9 deg) at r < 365 mm
-        low = -pi/2+side*(SHOE_A-P.SHOE_ARC/2)
-        fx = side*(SHOE["r_in"]+SHOE["pu"]+SHOE["backing"]+.0125)*abs(cos(low))
-        fy = CHORD_Y-.075
-        fc = g2f((fx, fy, (f0+f1)/2))
-        flen = f1-f0
-        box(stage, jp+"/Finger", tuple(fc), (.025, .10, flen), phys=M["steel"], vis=V["alu"])
-        # finger arm: base jaw -> finger, just outboard of the sidewall bulge (z 102.9 mm; arm 107.5-127.5 mm)
-        ax0, ax1 = JAW_BASE_X, abs(fx)+.0125
-        box(stage, jp+"/Arm", tuple(g2f((side*(ax0+ax1)/2, fy, f1-.010))), (ax1-ax0, .10, .020), phys=M["steel"],
-            vis=V["alu"])
-        finger_mass = .025*.10*flen*P.ALU_DENSITY+(ax1-ax0)*.10*.020*P.ALU_DENSITY
-        # shoe: PU face on an aluminium backing, arc centred at +-45 deg below the centre
-        centre = -pi/2+side*SHOE_A
-        a0, a1 = centre-P.SHOE_ARC/2, centre+P.SHOE_ARC/2
-        # 아래 끝·손가락은 그대로 두고 원호 위 끝만 수평 위로 SHOE_UP_DEG 늘린다(위 부분이 휠을 감싸 이송 중 들뜸을 막는다)
-        up = radians(SHOE_UP_DEG)
-        if side > 0:
-            a1 += up
+        if WIDE_SHOE:
+            # 시험(2026-12-01 사용자, 시험 셀 전용 MOUNT_WIDE_SHOE=1): 받침 손가락 없이 넓은 슈 + 슈 아래 끝 손가락.
+            # 슈 원호 수평 아래 WIDE_LOW°~위 WIDE_UP°(휠하우스: 놓을 때 조 22 mm 벌려도 바깥 356 mm < 라이너 365 mm),
+            # 손가락은 슈 아래 끝(수평 −60°) 바로 아래 원호 조각이라 휠을 ±32° 돌려도 라이너 끝(−9.9°) 밑에 있다.
+            # 립(바깥 턱)은 원래 범위만(넓히면 놓은 뒤 물러날 때 타이어 어깨에 걸린다)
+            f0, f1 = SHOE["z0"], BODY_FRONT-JAW_BLOCK
+            ri, rpu, rb = SHOE["r_in"], SHOE["r_in"]+SHOE["pu"], SHOE["r_in"]+SHOE["pu"]+SHOE["backing"]
+            lo_a, up_a = radians(90.-WIDE_LOW), radians(90.+WIDE_UP)          # 바닥(−y)에서 잰 각
+            if side > 0:
+                a0, a1 = -pi/2+lo_a, -pi/2+up_a
+                fa0, fa1 = a0-radians(8.), a0
+            else:
+                a0, a1 = -pi/2-up_a, -pi/2-lo_a
+                fa0, fa1 = a1, a1+radians(8.)
+            for k in range(10):
+                b0, b1 = a0+(a1-a0)*k/10, a0+(a1-a0)*(k+1)/10
+                for part, (r0, r1, m, v) in {"PU": (ri, rpu, M["pu"], V["pu"]), "Back": (rpu, rb, M["steel"], V["alu"])}.items():
+                    loop = annulus_sector(r0, r1, b0, b1, 2)
+                    prism(stage, jp+f"/{part}_{k}", [tuple(g2f((x, y, SHOE["z0"]))) for x, y in loop],
+                          [tuple(g2f((x, y, SHOE["z1"]))) for x, y in loop], phys=m, vis=v)
+            c0 = -pi/2+side*SHOE_A
+            l0, l1 = c0-P.SHOE_ARC/2, c0+P.SHOE_ARC/2
+            for k in range(4):
+                b0, b1 = l0+(l1-l0)*k/4, l0+(l1-l0)*(k+1)/4
+                loop = annulus_sector(SHOE["lip_r0"], rb, b0, b1, 2)
+                prism(stage, jp+f"/Lip_{k}", [tuple(g2f((x, y, SHOE["lip"][0]))) for x, y in loop],
+                      [tuple(g2f((x, y, SHOE["lip"][1]))) for x, y in loop], phys=M["pu"], vis=V["pu"])
+            loop = annulus_sector(rb, rb+.020, fa0, fa1, 2)
+            prism(stage, jp+"/Finger", [tuple(g2f((x, y, f0))) for x, y in loop], [tuple(g2f((x, y, f1))) for x, y in loop],
+                  phys=M["steel"], vis=V["alu"])
+            am = (fa0+fa1)/2
+            fx, fy = (rb+.010)*cos(am), (rb+.010)*sin(am)
+            bx = side*JAW_BASE_X
+            box(stage, jp+"/Arm", tuple(g2f(((bx+fx)/2, (CHORD_Y+fy)/2, f1-.010))),
+                (abs(fx-bx)+.025, abs(fy-CHORD_Y)+.025, .020), phys=M["steel"], vis=V["alu"])
+            finger_mass = 3.0
+            shoe_vol = (rb**2-ri**2)/2*(a1-a0)*(SHOE["z1"]-SHOE["z0"])
+            UsdPhysics.MassAPI.Apply(jaw).CreateMassAttr(1.6+finger_mass+shoe_vol*1800.)
         else:
-            a0 -= up
-        ri, rpu, rb = SHOE["r_in"], SHOE["r_in"]+SHOE["pu"], SHOE["r_in"]+SHOE["pu"]+SHOE["backing"]
-        for k in range(4):
-            b0, b1 = a0+(a1-a0)*k/4, a0+(a1-a0)*(k+1)/4
-            for part, (r0, r1, m, v) in {"PU": (ri, rpu, M["pu"], V["pu"]), "Back": (rpu, rb, M["steel"], V["alu"])}.items():
-                loop = annulus_sector(r0, r1, b0, b1, 2)
-                prism(stage, jp+f"/{part}_{k}", [tuple(g2f((x, y, SHOE["z0"]))) for x, y in loop],
-                      [tuple(g2f((x, y, SHOE["z1"]))) for x, y in loop], phys=m, vis=v)
-            loop = annulus_sector(SHOE["lip_r0"], rb, b0, b1, 2)
-            prism(stage, jp+f"/Lip_{k}", [tuple(g2f((x, y, SHOE["lip"][0]))) for x, y in loop],
-                  [tuple(g2f((x, y, SHOE["lip"][1]))) for x, y in loop], phys=M["pu"], vis=V["pu"])
-        shoe_vol = (rb**2-ri**2)/2*(a1-a0)*(SHOE["z1"]-SHOE["z0"])
-        UsdPhysics.MassAPI.Apply(jaw).CreateMassAttr(1.6+finger_mass+shoe_vol*1800.)
+            # finger hangs under the shoe: its top stays below the arch end (-9.9 deg) at r < 365 mm
+            low = -pi/2+side*(SHOE_A-P.SHOE_ARC/2)
+            fx = side*(SHOE["r_in"]+SHOE["pu"]+SHOE["backing"]+.0125)*abs(cos(low))
+            fy = CHORD_Y-.075
+            fc = g2f((fx, fy, (f0+f1)/2))
+            flen = f1-f0
+            box(stage, jp+"/Finger", tuple(fc), (.025, .10, flen), phys=M["steel"], vis=V["alu"])
+            # finger arm: base jaw -> finger, just outboard of the sidewall bulge (z 102.9 mm; arm 107.5-127.5 mm)
+            ax0, ax1 = JAW_BASE_X, abs(fx)+.0125
+            box(stage, jp+"/Arm", tuple(g2f((side*(ax0+ax1)/2, fy, f1-.010))), (ax1-ax0, .10, .020), phys=M["steel"],
+                vis=V["alu"])
+            finger_mass = .025*.10*flen*P.ALU_DENSITY+(ax1-ax0)*.10*.020*P.ALU_DENSITY
+            # shoe: PU face on an aluminium backing, arc centred at +-45 deg below the centre
+            centre = -pi/2+side*SHOE_A
+            a0, a1 = centre-P.SHOE_ARC/2, centre+P.SHOE_ARC/2
+            # 아래 끝·손가락은 그대로 두고 원호 위 끝만 수평 위로 SHOE_UP_DEG 늘린다(위 부분이 휠을 감싸 이송 중 들뜸을 막는다)
+            up = radians(SHOE_UP_DEG)
+            if side > 0:
+                a1 += up
+            else:
+                a0 -= up
+            ri, rpu, rb = SHOE["r_in"], SHOE["r_in"]+SHOE["pu"], SHOE["r_in"]+SHOE["pu"]+SHOE["backing"]
+            for k in range(4):
+                b0, b1 = a0+(a1-a0)*k/4, a0+(a1-a0)*(k+1)/4
+                for part, (r0, r1, m, v) in {"PU": (ri, rpu, M["pu"], V["pu"]), "Back": (rpu, rb, M["steel"], V["alu"])}.items():
+                    loop = annulus_sector(r0, r1, b0, b1, 2)
+                    prism(stage, jp+f"/{part}_{k}", [tuple(g2f((x, y, SHOE["z0"]))) for x, y in loop],
+                          [tuple(g2f((x, y, SHOE["z1"]))) for x, y in loop], phys=m, vis=v)
+                loop = annulus_sector(SHOE["lip_r0"], rb, b0, b1, 2)
+                prism(stage, jp+f"/Lip_{k}", [tuple(g2f((x, y, SHOE["lip"][0]))) for x, y in loop],
+                      [tuple(g2f((x, y, SHOE["lip"][1]))) for x, y in loop], phys=M["pu"], vis=V["pu"])
+            shoe_vol = (rb**2-ri**2)/2*(a1-a0)*(SHOE["z1"]-SHOE["z0"])
+            UsdPhysics.MassAPI.Apply(jaw).CreateMassAttr(1.6+finger_mass+shoe_vol*1800.)
         pj = joint(stage, f"{prefix}/Jaw{name}Slide", "prismatic", tool.GetPath(), jaw.GetPath())
         pj.CreateAxisAttr("X")
         lo, hi = JAW_Q_RANGE

@@ -75,6 +75,8 @@ DOCK_MM = float(os.environ.get("MOUNT_DOCK_MM", "0"))          # AMR 도킹 오�
 DOCK_YAW = float(os.environ.get("MOUNT_DOCK_YAW_DEG", "0"))    # AMR 진입 각 오차 ±(°), 차 가운데 기준 yaw
 STUD_VISION = os.environ.get("MOUNT_STUD_VISION", "1") == "1"   # 허브 앞 D405 스터드 위상 측정·회전(2026-12-01)
 STUD_DONE_DEG = float(os.environ.get("MOUNT_STUD_DONE_DEG", ".3"))   # 이 안이면 끝(구멍 여유 약 ±1°)
+STUD_SEARCH_DEG = float(os.environ.get("MOUNT_STUD_SEARCH_DEG", "0"))  # 스터드가 안 보이면 0→+S→−S→+2S→−2S 자리에서 다시 찍기(0 = 안 함)
+LASER_SWEEP = os.environ.get("MOUNT_LASER_SWEEP", "0") == "1"   # 확인 시험: 34 mm에서 돌리며 레이저 치우침 각도별 기록(시험 셀)
 STUD_LAT_MM = .1                                                      # 옆 어긋남이 이 안이면 스터드 위상을 본다
 STUD_ROT_SPEED = .05                                                  # 위상 회전 속도 배율
 APPROACH_GAP = float(os.environ.get("MOUNT_APPROACH_GAP_MM", "34"))/1000      # 레이저 상대 측정 위치(남은 틈)

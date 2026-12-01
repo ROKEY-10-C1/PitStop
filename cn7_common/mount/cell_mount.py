@@ -18,6 +18,8 @@ import os
 import sys
 from math import cos, pi, sin, tau
 
+import os as _os
+
 import numpy as np
 
 from ..paths import MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (cn7_common/paths.py)
@@ -99,6 +101,14 @@ def _hub(stage, station, M, V):
         arc = [(k*m+i)*tau/n for i in range(m+1)]
         loop = [(0., 0.)]+[(radius*cos(a), radius*sin(a)) for a in arc]
         extrude(stage, hub+f"/MountSimPilot_{k}", loop, zb, zm, phys=M["steel"], vis=V["steel"], offset=po)
+    # 끝 모따기(1 mm)는 조각을 따로 나눈다(2026-12-01 레이저 회전 시험): 45° 조각 하나에 원호 점 19개를 줘도 PhysX 쿠킹이 거의 평평한
+    # 비스듬한 면을 합쳐 조각마다 면 약 2개(약 22°)가 되고, 레이저가 그 면 위에서 파일럿 경계를 찾아 현 중점이 회전각에 따라 톱니처럼
+    # ±0.2 mm 치우쳤다. 조각을 tip_w개로 나누면 면이 360/tip_w°보다 넓어질 수 없다(MOUNT_PILOT_TIP_WEDGES, 기본 72: 레이저 상대 오차 평균 0.10 → 0.025 mm)
+    tip_w = int(_os.environ.get("MOUNT_PILOT_TIP_WEDGES", "72"))
+    mt = max(n//tip_w, 1)
+    for k in range(tip_w):
+        arc = [(k*mt+i)*tau/(mt*tip_w) for i in range(mt+1)]
+        loop = [(0., 0.)]+[(radius*cos(a), radius*sin(a)) for a in arc]
         prism(stage, hub+f"/MountSimPilotTip_{k}", [(x, y, zm) for x, y in loop],
               [(0., 0., zt)]+[((radius-.001)*cos(a), (radius-.001)*sin(a), zt) for a in arc],
               phys=M["steel"], vis=V["steel"], offset=po)

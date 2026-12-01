@@ -21,7 +21,7 @@ agg = {k: [] for k in ("cam_mm", "cam_deg", "cam_s", "laser_mm", "nom_mm", "nom_
                        "gap_err_mm", "tilt0_mrad", "tilt1_mrad", "tilt_true_mrad", "passes", "one_sided",
                        "jam", "final_rad", "final_gap", "mount_s", "all4_s", "hole_mm",
                        "dock_yaw", "dock_xy", "dock_z", "hub_axial_mm", "search_steps", "search_s", "search_gap_err",
-                       "stud_before", "stud_meas_err", "stud_after", "stud_s")}
+                       "stud_before", "stud_meas_err", "stud_after", "stud_s", "stud_search")}
 results = []
 for r in runs:
     f = os.path.join(r, "events.jsonl")
@@ -61,6 +61,8 @@ for r in runs:
                 agg["dock_yaw"].append(abs(e["yaw_deg"]))
                 agg["dock_xy"].append(float(np.hypot(e["dx_mm"], e["dy_mm"])))
                 agg["dock_z"].append(abs(e["dz_mm"]))
+            elif n == "stud_search":
+                agg["stud_search"].append(abs(e["searched_deg"]) if e["found"] else -1)
             elif n == "stud_phase" and e.get("found"):
                 agg["stud_after"].append(abs(e["true_after_deg"]))
         srch = [e for e in we if e["event"] == "laser_search"]
@@ -124,7 +126,7 @@ lab = {"dock_yaw": "AMR 진입 각 오차 |yaw| (°)", "dock_xy": "AMR 위치 �
        "tilt1_mrad": "보정 뒤 휠–허브 기울기(측정, mrad)", "tilt_true_mrad": "측정 허브 축 vs 실제 허브 축(mrad)",
        "gap_err_mm": "레이저 허브 거리 측정 오차(mm)", "passes": "허브 앞 레이저 측정 횟수", "one_sided": "한쪽 경계 어림 측정 횟수",
        "stud_before": "스터드 위상: 보정 전 실제 오차(°)", "stud_meas_err": "스터드 위상: D405 측정 오차(°)",
-       "stud_after": "스터드 위상: 보정 뒤 실제 오차(°)", "stud_s": "스터드 위상 확인 시간(물리 s, 근사)",
+       "stud_after": "스터드 위상: 보정 뒤 실제 오차(°)", "stud_search": "스터드 찾으며 돌린 각(°, −1 = 못 찾음)", "stud_s": "스터드 위상 확인 시간(물리 s, 근사)",
        "hole_mm": "120 mm 정렬 뒤 구멍–스터드 최대 어긋남(mm, 레이저 보정 전)",
        "jam": "걸림 재시도", "final_rad": "놓은 뒤 휠 반경 어긋남(판정, mm)", "final_gap": "놓은 뒤 축 방향 틈(판정, mm)",
        "mount_s": "바퀴당 장착 시간(측정→압입 끝, 물리 s)", "all4_s": "모든 바퀴 장착 판정까지(물리 s)",
@@ -133,7 +135,7 @@ lab = {"dock_yaw": "AMR 진입 각 오차 |yaw| (°)", "dock_xy": "AMR 위치 �
 SECTIONS = (("[입력] AMR 도킹 오차와 그 결과 허브 오차", ("dock_yaw", "dock_xy", "dock_z", "nom_mm", "nom_deg", "hub_axial_mm", "rel0_mm")),
             ("[흡수 1] 레이저로 찾으며 다가가기", ("search_steps", "search_s", "search_gap_err", "gap_err_mm")),
             ("[흡수 2] 허브 앞 레이저 옆·기울기 보정", ("rel1_mm", "tilt0_mrad", "tilt1_mrad", "tilt_true_mrad", "passes", "one_sided")),
-            ("[흡수 3] 손목 D405 스터드 위상", ("stud_before", "stud_meas_err", "stud_after", "stud_s")),
+            ("[흡수 3] 손목 D405 스터드 위상", ("stud_before", "stud_meas_err", "stud_after", "stud_s", "stud_search")),
             ("[결과] 장착", ("jam", "final_rad", "final_gap", "mount_s", "all4_s")),
             ("[참고] 집기·그리퍼 안 측정", ("cam_mm", "cam_deg", "cam_s", "laser_mm", "hole_mm")))
 for title, keys in SECTIONS:

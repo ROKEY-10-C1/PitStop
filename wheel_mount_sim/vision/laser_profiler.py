@@ -138,7 +138,10 @@ class LaserProfiler:
         sq = get_physx_scene_query_interface()
         d_world = tuple(float(v) for v in RG @ np.array([0., 0., -1.]))
         out = []
+        self.last_paths = []                                   # 확인 시험용: 점마다 맞은 충돌 형상 경로
         for u, off in zip(self.lines, self.offsets):
+            paths = [None]*len(self.s)
+            self.last_paths.append(paths)
             hit = np.zeros(len(self.s), bool)
             pts = np.full((len(self.s), 3), np.nan)
             dist_all = np.full(len(self.s), np.nan)
@@ -147,6 +150,7 @@ class LaserProfiler:
                 o_w = np.asarray(oG) + RG @ o_g
                 r = sq.raycast_closest(tuple(float(v) for v in o_w), d_world, STANDOFF + RANGE)
                 if r.get("hit"):
+                    paths[i] = r.get("collision")
                     dist = float(r["distance"])
                     if dist >= STANDOFF - RANGE:              # 측정 범위 안만(그 밖은 응답 없음)
                         dist += self.rng.normal(0., Z_SIGMA)

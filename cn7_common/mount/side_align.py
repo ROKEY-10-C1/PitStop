@@ -147,7 +147,8 @@ class AlignSteps:
             Rw = RG@R_GW
             x = Rh.T@Rw[:, 0]
             phi = degrees(atan2(x[1], x[0]))
-            Rw_des = Rh@S.rot((0, 0, 1), phi-((phi+36.) % 72.-36.))
+            # 스터드 찾으며 돌리기 시험(STUD_SEARCH_DEG): 설계 위상을 믿지 않으니 지금 위상 그대로(축·중심만 맞춤)
+            Rw_des = Rh@S.rot((0, 0, 1), phi if STUD_SEARCH_DEG else phi-((phi+36.) % 72.-36.))
             RG_t = Rw_des@R_GW.T
             oG_t = oh+Rh@np.array([0, 0, gap])-RG_t@p_GW
             yield from self.move_joints(self.solve(RG_t, oG_t, self.q[:6]), scale=.2 if FAST else .08)
@@ -199,6 +200,9 @@ class AlignSteps:
                        true_tilt_mrad=round(float(np.arccos(np.clip((RG.T@Rh[:, 2])@n_h, -1, 1)))*1000, 3),
                        true_e_mm=[round(float(v)*1000, 4) for v in true_e[:2]], true_radial_mm=round(gt, 4),
                        line_tilt_mrad=diag.get("tilt_mrad"), line_gap_mm=diag.get("hub_gap_mm"))
+            if it == 1 and LASER_SWEEP:
+                yield from self._laser_sweep(R_t, o, p_G, axis_m)
+                raise StopSide("laser sweep done (test)", "laser")
             getattr(self, "laser_status", {}).update(rel_mm=float(np.linalg.norm(e))*1000, tilt_mrad=ang*1000,
                                                      hub_gap_mm=gap_m*1000)   # 화면 표시용(측정값)
             lat_ok = float(np.linalg.norm(e))*1000 < done_mm
@@ -231,6 +235,61 @@ class AlignSteps:
         self.axis_meas = axis_m
         self.hub_gap_meas = gap_m
         real.follow(*self.grip_frame(), beam_on=False)
+
+    def _laser_sweep(self, R_t, o, p_G, axis_w, step=4., half=36.):
+        """확인 시험(2026-12-01, MOUNT_LASER_SWEEP=1, 시험 셀 전용): 허브 34 mm 앞에서 꽂지 않고 그리퍼를 허브 축 둘레로 −half → +half
+        step°씩 돌리며 레이저 상대 측정(옆 어긋남)과 정답의 차이를 각도별로 남긴다. 치우침이 45° 주기(파일럿 8조각 충돌체)인지,
+        기울기 측정과 같이 움직이는지(k·D 항) 가린다."""
+        real = self.env.laser[self.label]
+        cur = 0.
+        for target in np.arange(-half, half+1e-6, step):
+            R_new = S.rot(axis_w, float(target-cur))@R_t
+            o_new = o+R_t@p_G-R_new@p_G
+            yield from self.move_joints(self.solve(R_new, o_new, self.q[:6]), scale=STUD_ROT_SPEED)
+            yield from self.wait(.15)
+            R_t, o, cur = R_new, o_new, float(target)
+            RG, oG = self.grip_frame()
+            real.follow(RG, oG, beam_on=True)
+            e, diag = real.measure_relative(RG, oG)
+            Rh, oh = self.pose(self.station.hub_path)
+            _, ow = self.pose(self.station.wheel)
+            d = oh-ow
+            d = d-Rh[:, 2]*(d@Rh[:, 2])
+            true_e = RG.T@d
+            xh = Rh.T@RG[:, 0]
+            roll = float(np.degrees(np.arctan2(xh[1], xh[0])))
+            if e is None:
+                self.event("laser_sweep", rot_deg=cur, hub_roll_deg=round(roll, 2), reason=diag.get("reason"))
+                continue
+            err = np.array([e[0], e[1], 0.])-np.array([true_e[0], true_e[1], 0.])
+            self.event("laser_sweep", rot_deg=cur, hub_roll_deg=round(roll, 2),
+                       e_mm=[round(float(v)*1000, 4) for v in e[:2]], true_e_mm=[round(float(v)*1000, 4) for v in true_e[:2]],
+                       err_G_mm=[round(float(v)*1000, 4) for v in err[:2]],
+                       err_hub_mm=[round(float(v)*1000, 4) for v in (Rh.T@RG@err)[:2]],
+                       line_tilt_mrad=diag.get("tilt_mrad"), line_gap_mm=diag.get("hub_gap_mm"),
+                       one_sided=diag.get("one_sided"), pilot_edges_mm=diag.get("pilot_edges_mm"),
+                       bore_edges_mm=diag.get("bore_edges_mm"), pilot_chord_mm=diag.get("pilot_chord_mm"),
+                       edge_hits=self._edge_hits(real, diag))
+        real.follow(*self.grip_frame(), beam_on=False)
+
+    @staticmethod
+    def _edge_hits(real, diag):
+        """파일럿 경계 바로 안(−0.2 mm)·밖(+0.2 mm) 점이 맞은 충돌 형상 이름(선마다, 양 끝)."""
+        out = []
+        for k, edges in enumerate(diag.get("pilot_edges_mm") or []):
+            sk = real.last[k][0]*1000
+            paths = real.last_paths[k]
+            row = []
+            for j, edge in enumerate(edges):
+                sgn = 1. if j == 0 else -1.                      # 안쪽 방향
+                pick = []
+                for dlt in (.2*sgn, -.2*sgn):
+                    i = int(np.argmin(np.abs(sk-(edge+dlt))))
+                    pth = paths[i]
+                    pick.append(None if pth is None else str(pth).split("/")[-1])
+                row.append(pick)
+            out.append(row)
+        return out
 
     def stud_align(self, R_t, o, p_G):
         """스터드 위상(2026-12-01): 허브 34 mm 앞에서 손목 D405로 볼트 구멍 너머 스터드 끝을 보고 휠을 허브 축 둘레로 돌린다.
@@ -267,6 +326,24 @@ class AlignSteps:
             return self._save_hub_shot(shot, e, n_h, gap, tag=tag), RG@n_h
         meas, axis_w = yield from shoot("s0")
         n_shots = 1
+        searched = 0.
+        if meas is None and STUD_SEARCH_DEG:
+            # 찾으며 돌리기(2026-12-01 시험 셀, MOUNT_STUD_SEARCH_DEG): 34 mm에서 보이는 범위가 약 ±10°라 0 → +S → −S → +2S → −2S
+            # 자리에서 다시 찍고 보이면 멈춘다(S 16°면 ±42°를 덮음, 스터드 5개라 ±36°면 충분). 넓은 슈·아래 끝 손가락
+            # (MOUNT_WIDE_SHOE=1)이어야 큰 회전에도 조 손가락이 휠하우스 라이너에 안 걸린다
+            ax_s = self.grip_frame()[0][:, 2] if axis_w is None else axis_w
+            for target in (STUD_SEARCH_DEG, -STUD_SEARCH_DEG, 2*STUD_SEARCH_DEG, -2*STUD_SEARCH_DEG):
+                self.stud_status.update(t=self.env.t, text="Stud phase (D405): not visible\nsearching, rotate to %+.0f deg" % target)
+                yield from rotate(target-searched, ax_s)
+                searched = target
+                meas, axis_w = yield from shoot(f"s{n_shots}")
+                n_shots += 1
+                if meas is not None:
+                    break
+            if meas is None and searched:
+                yield from rotate(-searched, ax_s)             # 못 찾으면 처음 자리로
+                searched = 0.
+            self.event("stud_search", found=meas is not None, searched_deg=searched, shots=n_shots)
         hist = [] if meas is None else [meas]                 # 창 글자: 처음 잰 값 → 돌린 뒤 잰 값(D405 측정값만)
 
         def seq():
@@ -289,8 +366,9 @@ class AlignSteps:
             meas, axis_w = m2, a2
             hist.append(meas)
         self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): %s deg\nCOMPLETE (done <= %.2f deg%s)"
-                                % (seq(), STUD_DONE_DEG, ", no rotation" if len(hist) == 1 else ""))
-        self.event("stud_phase", found=True, first_deg=round(first, 3), final_deg=round(meas, 3), shots=n_shots,
+                                % (seq(), STUD_DONE_DEG, (", searched %+.0f" % searched) if searched else
+                                   (", no rotation" if len(hist) == 1 else "")))
+        self.event("stud_phase", found=True, first_deg=round(first, 3), final_deg=round(meas, 3), shots=n_shots, searched_deg=searched,
                    true_after_deg=round(float(self.phase_error()), 3))
         return R_t, o, p_G
 

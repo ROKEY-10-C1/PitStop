@@ -19,6 +19,7 @@ _VISION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
                        "wheel_mount_sim", "vision")
 CAMERA_PHASES = ("wait_tire", "approach", "descend")
 APPROACH_MM = float(os.environ.get("MOUNT_APPROACH_GAP_MM", "34"))   # 스터드 위상 확인 거리(control_base.APPROACH_GAP과 같은 값)
+PICK_CENTER_MM = 1.                         # 집기 창: 그리퍼 중심–타이어 중심(D405) 수평 어긋남 완료 기준
 HOLD_S = 1.5                                # 카메라 구간이 끝난 뒤에도 창을 더 보이는 시간(물리 s)
 LASER_PHASES = ("align",)                   # 빨간 빔(측정)은 정렬 동안만
 LASER_WINDOW_PHASES = ("align", "insert")   # 확대 창은 끼워 넣기 끝(장착 완료)까지(2026-12-01 사용자 요청)
@@ -27,7 +28,6 @@ EVERY = 4                                   # 창 글자·보이기는 4스텝�
 TITLE = {"Left": "Wrist RGB L", "Right": "Wrist RGB R"}   # Isaac UI 글꼴에 한글이 없다(?? 로 보임)
 LASER_TITLE = {"Left": "Laser L", "Right": "Laser R"}
 WIN_W, WIN_H = 540, 360                     # 2026-12-01 사용자 배치: 앱 창 오른쪽, L 위·R 아래
-PICK_DONE_DEG = .5                          # 화면 표시: 집기 자세까지 남은 각도가 이 아래면 Complete
 PILOT_CLEAR_MM = .08                        # 파일럿–보어 반경 여유(params: Ø66.94 / Ø67.1)
 
 
@@ -121,15 +121,14 @@ class MountSensors:
                 return "Hub ahead: stud check at 34 mm\n(D405 through the bolt holes)"
             src = "laser" if getattr(u, "gap_corr", None) is not None else "est."
             return "Hub gap %.0f mm (%s)\nstud check at %.0f mm" % (max(gap, 0.), src, APPROACH_MM)
-        target = getattr(u, "R_pick", None)
-        if u.phase == "wait_tire" or target is None:
-            spin = getattr(u, "pick_spin_world", None)
-            return "Measuring tire" if spin is None else "Tire spin %.1f deg (measured)" % (spin % 360.)
-        c = (np.trace(np.asarray(target).T @ np.asarray(RG)) - 1.) / 2.
-        deg = float(np.degrees(np.arccos(np.clip(c, -1., 1.))))
-        if u.phase != "approach" or deg < PICK_DONE_DEG:
-            return "Pick angle %.1f deg  COMPLETE\n(done <= %.1f deg)" % (deg, PICK_DONE_DEG)
-        return "Pick angle %.1f deg\n(done <= %.1f deg)" % (deg, PICK_DONE_DEG)
+        # 집기(2026-12-01 사용자): 집는 각도가 아니라 '제대로 집는지'가 중요 → 그리퍼 중심과 D405가 잰 타이어 중심의 수평 어긋남
+        ow = getattr(u, "ow_pick", None)
+        if u.phase == "wait_tire" or ow is None or oG is None:
+            return "Measuring tire (D405)" if ow is None else "Tire center found (D405)"
+        off = float(np.hypot(*(np.asarray(oG, float) - np.asarray(ow, float))[:2])) * 1000.
+        if off <= PICK_CENTER_MM or u.phase != "approach":
+            return "Pick: gripper on tire center %.1f mm\nPICK READY (done <= %.0f mm)" % (off, PICK_CENTER_MM)
+        return "Pick: gripper to tire center %.0f mm\n(done <= %.0f mm)" % (off, PICK_CENTER_MM)
 
     def _laser_text(self, side, u, beam):
         """레이저 확대 창 글자: 레이저가 잰 값만(정답 아님). 정렬 = 그리퍼 안 휠 측정 변화와 완료 기준(side_align.laser_align),

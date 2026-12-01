@@ -69,6 +69,10 @@ class PickSteps:
         g = ((180. if self.side > 0 else 0.)-hub_deg) % 72.
         # the 5 holes leave 5 grip yaws; take the one with the jaws closest to across the flow (world y)
         self.yaws = sorted((spin+g+72.*k for k in range(5)), key=lambda a: abs((a-90.+90.) % 180.-90.))
+        if STUD_SEARCH_DEG:
+            # 스터드 찾으며 돌리기 시험(2026-12-01 사용자): 스터드 각도를 모른다고 보니 설계 위상으로 돌려 집을 이유가 없다 →
+            # 조가 벨트를 가로지르게(world y) 그냥 집고, 허브 34 mm 앞 D405가 찾아 돌린다
+            self.yaws = [90., -90.]
         self.ow_pick = ow
         self.pick_spin_world = spin                     # 집을 때 잰 회전각(실제 레이저가 그리퍼 기준으로 이어 씀)
         self.event("measured", wheel_spin_deg=round(spin, 3), hub_deg=round(hub_deg, 3), grip_yaw_deg=round(g, 3),
@@ -140,6 +144,8 @@ class PickSteps:
             raise StopSide(f"no grip force ({jf:.0f} N)", "pick")
         self.lock_bottom()
         jq = self.av.get_dof_positions()[0]
+        # 넓은 슈(시험 MOUNT_WIDE_SHOE)는 원호 끝이 먼저 닿아 잡은 자리 조가 3–5 mm 벌어져 있다: 미끄럼 판정은 잡은 자리 대비 변화로
+        self.jaw_q_grip = float(jq[self.JR]) if S.WIDE_SHOE else 0.
         self.event("gripped", close_s=round(t_contact, 3), jaw_mm=[round(float(jq[self.JR])*1000, 2),
                                       round(float(jq[self.dofs.index("JawLSlide")])*1000, 2)],
                    bottom_mm=None if self.JB is None else round(float(jq[self.JB])*1000, 2))
@@ -156,7 +162,7 @@ class PickSteps:
         rise = float(ow_up[2]-ow[2])                       # ground truth, for the log only
         jq = float(self.av.get_dof_positions()[0][self.JR])
         jf = float(self.av.get_dof_projected_joint_forces()[0][self.JR])
-        if jq > .0015 or abs(jf) < GRIP_MIN_N:             # jaws opened or lost force: the wheel slipped out
+        if jq-getattr(self, "jaw_q_grip", 0.) > .0015 or abs(jf) < GRIP_MIN_N:             # jaws opened or lost force: the wheel slipped out
             self.event("pick_lost", rise_mm=round(rise*1000, 1), jaw_mm=round(jq*1000, 2), jaw_N=round(jf, 1))
             raise StopSide(f"wheel slipped in the jaws after lifting (jaw {jq*1000:.1f} mm, {jf:.0f} N)", "pick")
         st.zone.picked()                                   # the next tire moves into the stop
