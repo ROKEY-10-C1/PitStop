@@ -476,6 +476,10 @@ def author_fasten(stage):
     from cn7_common.fasten import author_phase_zero_home
     for side, label in ((1, "Left"), (-1, "Right")):
         author_phase_zero_home(stage, f"/World/{label}FastenRobot", side)
+    # 손목 D455(통합 비전 체결, 2026-12-01): 단독 비전 체결과 같은 배치. 물리 전에 달아야 link_6 충돌체로 함께 읽힌다
+    from cell_runtime.vision_fasten import author_wrist_camera
+    for side, label in ((1, "Left"), (-1, "Right")):
+        author_wrist_camera(stage, f"/World/{label}FastenRobot", side, SCENE_DIR)
     for path in FACTORY_FASTEN:
         prim = stage.GetPrimAtPath(path)
         if prim:
