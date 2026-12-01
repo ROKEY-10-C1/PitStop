@@ -120,7 +120,7 @@ python3 -m pytest tire_anomaly/tests/test_anomaly.py -q   # AUROC 계산, crop, 
 
 ## 판별 모델: YOLO, 맵 카메라 데이터 (2026-12-01)
 
-배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11s 결함 검출(`yolo11s_mapcap3`)**을 쓴다. 2026-12-01 라이브 셀(omnigraph) 배출구 프록시에서는 정상 타이어를 11장 모두 NG(0.76~0.80)로 봐 잠시 `yolo11n_mapcap2`로 되돌렸지만, 공정 타이어를 wheel_cell 타이어로 통일하고 라이브 셀 프록시 타이어는 쓰지 않기로 해 wheel_cell 리플레이에서 검증한 `yolo11s_mapcap3`로 다시 바꿨다(라이브 프록시 오검출 원인은 확인하지 않음). 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
+배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11n 결함 검출(`yolo11n_mapcap2`)**을 쓴다(2026-12-01 `yolo11s_mapcap3`에서 되돌림: 라이브 셀(omnigraph)의 정상 타이어를 11장 모두 NG(0.76~0.80)로 봐 교체 타이어만 계속 나갔다. 라이브 프록시의 차량 휠 자산은 맵 `Wheel_16`을 복사한 것이라 메시·재질·자세가 같다. 원인은 조명·위치 등 촬영 조건 차이로 보고 조사 중). 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
 
 ### 모델 선정 과정 (요약)
 
@@ -258,7 +258,7 @@ CN7_MODELS="yolo11n.pt yolo11s.pt" CN7_REAL_BG=~/real_bg/images SKIP_BUILD=1 bas
 - 위에서만 보므로 아랫면 옆면과 트레드 결함은 볼 수 없다.
 - 변형(deformation)은 맵 데이터에 없다(SDG 학습분만).
 
-### 3차: 실사 대응 무늬 + 11n·11s 비교 (`yolo11s_mapcap3`, 현재 판별)
+### 3차: 실사 대응 무늬 + 11n·11s 비교 (`yolo11s_mapcap3`, 라이브 셀 오검출로 판별에서 내림)
 
 실사 바퀴 정면 사진(Wikimedia Commons, 맵 구도로 자르거나 벨트 위에 합성)으로 `yolo11n_mapcap2`를 시험했더니 정상 12장 중 11장(합성)·8장(원래 배경)을 불량으로 판정했다. 먼지 낀 고무, 사이드월 글자, 반사를 이질 재질로 보고, 휠 반사광을 휠 긁힘으로, 철제 휠의 원래 구멍을 구멍으로 봤다. 맵 렌더에만 맞춰져 있었다.
 
@@ -285,9 +285,9 @@ CN7_MODELS="yolo11n.pt yolo11s.pt" CN7_REAL_BG=~/real_bg/images SKIP_BUILD=1 bas
 
 | 모델 | 구조 | 출처·가중치 | 학습 데이터 | 클래스 | 라이선스 |
 |---|---|---|---|---|---|
-| `yolo11s_mapcap3` (우리, 현재 판별) | YOLO11s 검출 | `tire_anomaly/models/yolo11s_mapcap3/weights/best.pt`(19 MB, git에 있음, 학습 기록 10.10.0.2 `~/yolo_runs/yolo11s_mapcap3`) | 3차 데이터(위), `yolo11s.pt`에서 40 epoch | 긁힘, 구멍, 이질 재질, 휠 긁힘, 휠 찍힘, 변형 | 우리 |
+| `yolo11s_mapcap3` (우리, 라이브 셀 오검출로 내림) | YOLO11s 검출 | `tire_anomaly/models/yolo11s_mapcap3/weights/best.pt`(19 MB, git에 있음, 학습 기록 10.10.0.2 `~/yolo_runs/yolo11s_mapcap3`) | 3차 데이터(위), `yolo11s.pt`에서 40 epoch | 긁힘, 구멍, 이질 재질, 휠 긁힘, 휠 찍힘, 변형 | 우리 |
 | `yolo11n_mapcap3` (우리) | YOLO11n 검출 | `~/yolo_runs/yolo11n_mapcap3/weights/best.pt` | 같음, `yolo11n.pt`에서 40 epoch | 같음 | 우리 |
-| `yolo11n_mapcap2` (우리) | YOLO11n 검출 | `tire_anomaly/models/yolo11n_mapcap2/weights/best.pt` | 2차·1차 촬영 + 맵 배경(SDG→mapbg→mapcap→mapcap2 이어 학습) | 같음 | 우리 |
+| `yolo11n_mapcap2` (우리, 현재 판별) | YOLO11n 검출 | `tire_anomaly/models/yolo11n_mapcap2/weights/best.pt` | 2차·1차 촬영 + 맵 배경(SDG→mapbg→mapcap→mapcap2 이어 학습) | 같음 | 우리 |
 | colcar 타이어 | YOLOv8m 검출(ONNX) | [beaunix/colcar-vision](https://huggingface.co/beaunix/colcar-vision) `tyres_defect_model.onnx` | Roboflow [Tyre defect detection](https://universe.roboflow.com/landebeau7/tyre-defect-detection-ewz6t) | 정상, 부풀음, 균열, 편마모, 패임, 펑크 | AGPL-3.0 |
 | Inspection | YOLO 검출 | [shihabudheensha/Inspection](https://github.com/shihabudheensha/Inspection) `runs/detect/tyre_defect-2/weights/best.pt` | 쓰던 타이어 60장(6종 × 10장) | 부풀음, 깊은 찢김, 트레드 마모, 코드 노출, 사이드월 균열, 편마모 | AGPL-3.0 |
 | Grounding DINO tiny | 글로 찾는 검출(학습 없음) | Hugging Face `IDEA-Research/grounding-dino-tiny` | 일반 이미지(COCO 등) | 글로 준다: scratch on tire, hole in tire, discolored patch on tire, scratch on wheel rim, dent on wheel rim, crack | Apache-2.0 |
