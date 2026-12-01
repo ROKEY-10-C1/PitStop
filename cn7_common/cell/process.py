@@ -18,12 +18,24 @@ AXLE = WHEELBASE/2
 STATIONS = {"FL": (AXLE, 1), "FR": (AXLE, -1),
             "RL": (-AXLE, 1), "RR": (-AXLE, -1)}
 LINE_Y = 3.80
+# Tyres come out of one 1F outlet on the cell centre line (y 0, above the car aisle), run -x onto the
+# middle of the 1F bridge at supply_x and are diverted to the left or right lane (2026-11-30).
+# Outlet camera inspection (2026-12-01): the tyre appears 0.6 m further upstream so it enters the camera view
+# from the top, is seen by the through-beam sensor under the camera centre, and the camera streams only while
+# the tyre is within INSPECT_HALF of the sensor (tire_anomaly/inspection).
+TIRE_OUTLET_X = LAYOUT.supply_x+1.55       # tyre appears here on the open outlet belt (sim-to-real reference)
+TIRE_OUTLET_MOUTH_X = LAYOUT.supply_x+.85  # through-beam sensor line under the outlet camera centre
+TIRE_CAMERA_X = TIRE_OUTLET_MOUTH_X        # /World/TireOutletCam looks straight down here
+INSPECT_HALF = .20                         # camera streams while the tyre centre is within +-0.20 m of the sensor
 RAIL_Y = 1.57
 REJECT_X = 4.25
 REJECT_GATE_HALF = .365
 REJECT_CRATE_Y = LINE_Y+1.05
 BELT_Z = .50
 SPEED = .30
+# Launch earlier by the extra outlet length so tyres reach the old outlet point (supply_x+0.95), the bridge and
+# the B1 stop at the same times as before: the cycle is unchanged.
+OUTLET_LEAD = (TIRE_OUTLET_X-(LAYOUT.supply_x+.95))/SPEED
 # Aisle 0.5 m west of the old -7.0 so a car carried at yaw 0 clears the cell corner signal posts
 # (x -4.61) by 0.46 m and the AMR guard (x -4.52) by 0.63 m (2026-11-27).
 AMR_GATE_X = -7.5
@@ -170,8 +182,10 @@ def belt_height(x):
 
 
 def route(x, side):
+    """Centre 1F outlet -> bridge middle at supply_x -> this side's lane -> ramp -> B1 belt."""
     y = side*LINE_Y
-    return ((LAYOUT.supply_x, y), (LAYOUT.ramp_top_x, y), (LAYOUT.ramp_bottom_x, y), (x, y))
+    return ((TIRE_OUTLET_X, 0.), (LAYOUT.supply_x, 0.), (LAYOUT.supply_x, y),
+            (LAYOUT.ramp_top_x, y), (LAYOUT.ramp_bottom_x, y), (x, y))
 
 
 def motion(points, start, speed=SPEED):
@@ -182,18 +196,38 @@ def motion(points, start, speed=SPEED):
         yield time, b
 
 
-def schedule(inject, mixed_sizes=False, *, start=0.):
+OUTLET_JUDGE_S = .5   # outlet camera verdict after the tyre leaves the inspect zone (tire_anomaly/inspection)
+
+
+def outlet_reject(launch):
+    """A tyre judged defective by the outlet camera: it runs through the inspect zone (sensor +- INSPECT_HALF),
+    keeps going for OUTLET_JUDGE_S and is taken off the belt (hidden) at 'hide'. 'launch' is the trunk slot
+    (time at the old outlet point); the tyre appears OUTLET_LEAD earlier."""
+    leave = TIRE_OUTLET_MOUTH_X-INSPECT_HALF
+    path = list(motion(((TIRE_OUTLET_X, 0.), (leave, 0.)), launch-OUTLET_LEAD))
+    hide = path[-1][0]+OUTLET_JUDGE_S
+    path.append((hide, (leave-SPEED*OUTLET_JUDGE_S, 0.)))
+    return dict(path=path, hide=hide)
+
+
+def schedule(inject, mixed_sizes=False, *, start=0., outlet_rejects=()):
     """Keyframe replay of the rail cell, one dict per car. The car docks once at B. Both tyres are picked with
     the mount carriage at P+ (CARRIAGE_PICK_X); the front wheel is hung from P+, the rear tyre is carried to P0
     (RAIL_TRAVEL, held) and hung there. The fasten carriage tightens the front at F, moves to R, reloads, tightens
-    the rear, reloads for the next car and both carriages return home while the car leaves (AGENTS.md)."""
+    the rear, reloads for the next car and both carriages return home while the car leaves (AGENTS.md).
+    outlet_rejects: tyre ids judged defective at the outlet camera ("car1/FL#0"); each is taken off the belt and a
+    replacement for the same station leaves the outlet in the next free trunk slot (4.2 s)."""
     mount_home = 0.      # time the mount carriage is back at P+ (previous car)
     head_loaded = 0.     # time the five nuts for the next front wheel are in the head
     for number, wheel in enumerate(WHEELS if mixed_sizes else (CN7_R16,)*len(BUFFER_SLOT_X), 1):
         def delivery(name, launch):
-            return list(motion(route(CARRIAGE_PICK_X, STATIONS[name][1]), launch))
+            return list(motion(route(CARRIAGE_PICK_X, STATIONS[name][1]), launch-OUTLET_LEAD))
 
         deliveries = {name: delivery(name, start+4.2*i) for i,name in enumerate(("FL","FR"))}
+        rejected = {}
+        for k,name in enumerate(n for n in ("FL","FR") if f"car{number}/{n}#0" in outlet_rejects):
+            rejected[name] = outlet_reject(deliveries[name][0][0]+OUTLET_LEAD)
+            deliveries[name] = delivery(name, start+4.2*(2+k))
         reject = None
         if inject and number == 1:
             original = deliveries["FL"]
@@ -207,10 +241,19 @@ def schedule(inject, mixed_sizes=False, *, start=0.):
         front_seat = max(max(path[-1][0] for path in deliveries.values())+7., docked+3.1, mount_home+8.5)
         # Rear wheels follow the front ones on the trunk (4.2 s apart), wait at the queue spot and
         # move onto the stop once the front wheel of their side has been lifted (0.7 s after the grip).
-        last_launch = max(deliveries[name][0][0] for name in ("FL","FR"))
-        for i,name in enumerate(("RL","RR")):
+        last_launch = max(deliveries[name][0][0] for name in ("FL","FR"))+OUTLET_LEAD
+        slots = (last_launch+4.2*j for j in range(1, 5))
+        rear_launch = {}
+        for name in ("RL","RR"):
+            if f"car{number}/{name}#0" in outlet_rejects:
+                rejected[name] = outlet_reject(next(slots))
+            else:
+                rear_launch[name] = next(slots)
+        for name in ("RL","RR"):
+            rear_launch.setdefault(name, next(slots))      # replacements after the rear tyres on the trunk
+        for name in ("RL","RR"):
             side = STATIONS[name][1]
-            queued = list(motion(route(CARRIAGE_PICK_X+QUEUE_GAP, side), last_launch+4.2*(i+1)))
+            queued = list(motion(route(CARRIAGE_PICK_X+QUEUE_GAP, side), rear_launch[name]-OUTLET_LEAD))
             release = max(queued[-1][0], front_seat+GRIP_AT+.8)
             deliveries[name] = queued+list(motion(((CARRIAGE_PICK_X+QUEUE_GAP, side*LINE_Y),
                                                    (CARRIAGE_PICK_X, side*LINE_Y)), release))
@@ -231,6 +274,7 @@ def schedule(inject, mixed_sizes=False, *, start=0.):
         end = departure+AMR_OUT_GATE          # forward exit reached: the cell is free for the next car
         lane_head = end+AMR_TO_RETURN+AMR_OUT_BUFFER
         yield dict(number=number, wheel=wheel, start=start, deliveries=deliveries, reject=reject,
+                   outlet_rejects=rejected,
                    docked=start+AMR_DOCKED, seat={"F": front_seat, "R": rear_seat},
                    tight={"F": front_tight, "R": rear_tight}, nut_pick={"F": head_loaded, "R": reload+RELOAD_NUTS_AT},
                    reloads=(reload, next_reload), mount_move=mount_move, fasten_move=fasten_move,

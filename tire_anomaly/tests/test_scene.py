@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from tire_yolo_sdg import generate, scene  # noqa: E402
+from tire_anomaly import generate, scene  # noqa: E402
 
 
 def test_camera_matches_outlet_reference():
@@ -25,7 +25,7 @@ def test_camera_matches_outlet_reference():
     forward = xform.TransformDir(Gf.Vec3d(0, 0, -1))
     up = xform.TransformDir(Gf.Vec3d(0, 1, 0))
 
-    assert (eye.x, eye.y, eye.z) == pytest.approx((10.4, 0.0, 4.9))
+    assert (eye.x, eye.y, eye.z) == pytest.approx((10.5, 0.0, 4.9))
     assert (forward.x, forward.y, forward.z) == pytest.approx((0.0, 0.0, -1.0))
     assert (up.x, up.y, up.z) == pytest.approx((-1.0, 0.0, 0.0))
 
@@ -35,7 +35,7 @@ def test_scene_has_labeled_defects_only():
     labels = {}
     for path, name in ((scene.SCRATCH_PATH, "scratch"), (scene.HOLE_PATH, "hole"),
                        (scene.WRONG_PATH, "wrong_material"),
-                       (f"{scene.DEFORM_ROOT}/MoldedRubber", "deformation")):
+                       (scene.DEFORM_PATCH_PATH, "deformation")):
         prim = stage.GetPrimAtPath(path)
         assert prim.IsValid(), path
         values = prim.GetAttribute("semantics:labels:class").Get() or []
@@ -68,6 +68,36 @@ def test_apply_frame_toggles_defect_visibility(defect):
         (params.x, params.y, scene.BELT_TOP_Z + scene.WHEELS["R17"].width / 2 + 0.004))
 
 
+def test_tire_mesh_has_uv_for_pbr_texture():
+    stage = scene.build_scene()
+    mesh = UsdGeom.Mesh(stage.GetPrimAtPath(f"{scene.NORMAL_ROOT}/MoldedRubber"))
+    uv = UsdGeom.PrimvarsAPI(mesh.GetPrim()).GetPrimvar("st")
+
+    assert uv is not None
+    assert len(uv.Get()) == len(mesh.GetPointsAttr().Get())
+    assert all(0.0 <= v[0] <= 1.0 and 0.0 <= v[1] <= 1.0 for v in uv.Get())
+
+
+@pytest.mark.parametrize("defect,path", [
+    ("scratch", scene.SCRATCH_PATH),
+    ("hole", scene.HOLE_PATH),
+    ("wrong_material", scene.WRONG_PATH),
+])
+def test_defect_hugs_tire_surface(defect, path):
+    stage = scene.build_scene()
+    params = scene.FrameParams(frame=7, defect=defect, defect_angle=40.0,
+                               scratch_radius=0.30, hole_radius_pos=0.29)
+    scene.apply_frame(stage, params)
+
+    points = [tuple(float(v) for v in p)
+              for p in UsdGeom.Mesh(stage.GetPrimAtPath(path)).GetPointsAttr().Get()]
+    offsets = [p[2] - scene._surface_z(p[0], p[1]) for p in points]
+
+    assert offsets
+    assert min(offsets) == pytest.approx(0.001, abs=0.001)
+    assert max(offsets) == pytest.approx(0.0015, abs=0.001)
+
+
 def test_deformation_updates_mesh_points():
     stage = scene.build_scene()
     path = f"{scene.DEFORM_ROOT}/MoldedRubber"
@@ -79,6 +109,36 @@ def test_deformation_updates_mesh_points():
 
     assert len(after) == len(before)
     assert any(math.dist(a, b) > 1e-5 for a, b in zip(before, after))
+
+
+def test_wrong_material_sits_on_rubber_not_wheel():
+    stage = scene.build_scene()
+    scene.apply_frame(stage, scene.FrameParams(defect="wrong_material", defect_angle=30.0,
+                                               material_span=90.0))
+    pts = UsdGeom.Mesh(stage.GetPrimAtPath(scene.WRONG_PATH)).GetPointsAttr().Get()
+    radii = [math.hypot(p[0], p[1]) for p in pts]
+
+    assert min(radii) > scene.RIM_R_REF
+    assert max(radii) < scene.R_REF
+
+
+def test_deformation_label_covers_only_patch():
+    stage = scene.build_scene()
+    scene.apply_frame(stage, scene.FrameParams(defect="deformation", deform_amp=0.03,
+                                               defect_angle=120.0))
+    patch = UsdGeom.Mesh(stage.GetPrimAtPath(scene.DEFORM_PATCH_PATH))
+    body = UsdGeom.Mesh(stage.GetPrimAtPath(f"{scene.DEFORM_ROOT}/MoldedRubber"))
+    src = UsdGeom.Mesh(dict(scene._source_wheel()["tires"])["MoldedRubber"])
+    pts = patch.GetPointsAttr().Get()
+    angles = [math.degrees(math.atan2(p[1], p[0])) for p in pts]
+
+    assert len(patch.GetFaceVertexCountsAttr().Get()) > 0
+    assert (len(patch.GetFaceVertexCountsAttr().Get()) + len(body.GetFaceVertexCountsAttr().Get())
+            == len(src.GetFaceVertexCountsAttr().Get()))
+    span = math.degrees(scene.DEFORM_LABEL_HALF) + 3.0
+    assert all(abs((a - 120.0 + 180) % 360 - 180) <= span for a in angles)
+    assert scene.UsdSemantics.LabelsAPI(patch.GetPrim(), "class").GetLabelsAttr().Get() == ["deformation"]
+    assert not body.GetPrim().HasAPI(scene.UsdSemantics.LabelsAPI)
 
 
 def test_yolo_boxes_from_replicator_payload():
@@ -104,3 +164,15 @@ def test_parse_args_selects_defects_and_sizes():
 
     with pytest.raises(SystemExit):
         generate.parse_args(["--output", "/tmp/x", "--defects", "unknown"])
+
+
+def test_defect_mask_from_semantic_segmentation():
+    import numpy as np
+    raw = {
+        "data": np.array([[0, 2, 3], [4, 2, 0]], dtype=np.uint32),
+        "info": {"idToLabels": {"0": {"class": "BACKGROUND"}, "2": {"class": "scratch"},
+                                "3": {"class": "hole"}, "4": {"class": "UNLABELLED"}}},
+    }
+    mask = generate.defect_mask(raw)
+
+    assert mask.tolist() == [[False, True, True], [False, True, False]]

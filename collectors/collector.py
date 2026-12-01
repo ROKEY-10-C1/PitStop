@@ -23,10 +23,10 @@ import rclpy  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data  # noqa: E402
 from rosgraph_msgs.msg import Clock  # noqa: E402
-from sensor_msgs.msg import JointState  # noqa: E402
+from sensor_msgs.msg import Image, JointState  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 
-from collectors import db, guard, recorder  # noqa: E402
+from collectors import db, guard, inspection, recorder  # noqa: E402
 from collectors.derive import Deriver  # noqa: E402
 
 
@@ -91,6 +91,8 @@ class Uploader(threading.Thread):
         return full
 
     def save(self, job):
+        if isinstance(job, inspection.InspectionJob):
+            return self.save_inspection(job)
         path = self.out_dir / job.recording_id
         mcap = next(path.glob("*.mcap"), None) if path.exists() else None
         if mcap is None:
@@ -103,6 +105,20 @@ class Uploader(threading.Thread):
         db.insert_recording(self.conn, values)
         self.quota.add(values["size_bytes"])
         shutil.rmtree(path, ignore_errors=True)       # 올리고 적었으면 로컬 임시는 지운다
+
+
+    def save_inspection(self, job):
+        """판별 이미지(PNG) → MinIO → tire_inspections. 로컬 임시 파일은 올린 뒤 지운다."""
+        values = dict(job.values, bucket=self.bucket)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        path = self.out_dir / (values["inspection_id"] + ".png")
+        path.write_bytes(job.png)
+        recorder.upload(path, self.bucket, values["object_key"], env=self.env)
+        if self.conn is None:
+            self.conn = db.connect(self.url)
+        inspection.insert_inspection(self.conn, values)
+        self.quota.add(values["size_bytes"])
+        path.unlink(missing_ok=True)
 
 
 class Collector(Node):
@@ -126,6 +142,15 @@ class Collector(Node):
                                          lambda data, t=topic: self.rec.add(t, data, self.deriver.now(time.time())),
                                          q, raw=True)
             self.create_timer(1., self.record_due)
+        self.inspect = None
+        if os.environ.get("CN7_INSPECT", "1") != "0":
+            # 배출구 판별(tire_anomaly/inspection): 이미지·판정 짝 → tire_inspections, 이미지는 MinIO
+            self.inspect = inspection.InspectionLog(keep_ok=float(os.environ.get("CN7_INSPECT_KEEP_OK", 0.05)))
+            self.create_subscription(Image, "/tire_inspection/image", self.on_inspection_image, qos)
+            self.create_subscription(String, "/tire_inspection/verdict",
+                                     lambda m: self.on_inspection(self.inspect.on_verdict, m.data), qos)
+            self.create_subscription(String, "/tire_inspection/event",
+                                     lambda m: self.on_inspection(self.inspect.on_event, m.data), qos)
         self.create_timer(10., self.report)
         self.get_logger().info("구독 %d개 + /clock, 녹화 %s" % (
             len(self.deriver.topics()), "%d개 토픽" % len(recorder.topic_types()) if self.rec else "끔"))
@@ -162,6 +187,34 @@ class Collector(Node):
             raise SystemExit(1)
         except Exception as error:                      # 그 줄의 문제: 기록하고 계속
             self.get_logger().error("쓰기 실패 %s: %s" % ([r.table for r in rows], error))
+
+    def on_inspection_image(self, msg):
+        try:
+            self.inspect.on_image(msg.header.frame_id, inspection.rgb_from_image(msg))
+        except Exception as error:
+            self.get_logger().error("판별 이미지 해석 실패 %s: %s" % (msg.header.frame_id, error))
+
+    def on_inspection(self, handler, text):
+        run_id = self.deriver.run.id if self.deriver.run else None
+        try:
+            job = handler(text, run_id)
+        except Exception as error:
+            self.get_logger().error("판별 메시지 해석 실패: %s (%s)" % (error, text[:120]))
+            return
+        if job is None:
+            return
+        if job.png is not None and self.uploader is not None:
+            self.uploader.put([job])                    # 이미지와 줄을 같이 올림(업로드 스레드)
+            return
+        values = {k: v for k, v in job.values.items() if k not in ("object_key", "size_bytes", "sha256")}
+        import psycopg
+        try:
+            inspection.insert_inspection(self.conn, values)
+        except psycopg.OperationalError as error:
+            self.get_logger().fatal("DB 연결 끊김, 종료: %s" % error)
+            raise SystemExit(1)
+        except Exception as error:
+            self.get_logger().error("판별 줄 쓰기 실패 %s: %s" % (values.get("tire_id"), error))
 
     def on_message(self, topic, text):
         self.received += 1

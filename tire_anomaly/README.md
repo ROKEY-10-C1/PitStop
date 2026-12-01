@@ -1,0 +1,185 @@
+# 타이어 배출구 합성 데이터와 결함 검사
+
+셀 장면의 `/World/TireOutletCam`과 **같은 위치**에서 배출구 벨트 위 타이어를 내려다보며, 불량 4종을 3D로 렌더링해 YOLO 이미지·라벨을 만든다. 배경은 벨트·센서·바닥만 담은 가벼운 장면이다.
+
+## 방식
+
+- `scene.py`: pxr 기반 USD 장면. 카메라 위치는 `wheel_cell/build.py`와 같고, 초점거리는 기본 23 mm(셀 카메라 18 mm보다 확대, `--focal`로 변경)다. 해상도는 기본 1920×1080이다. 흠집이 5~14 mm라 18 mm·720p에서는 3~8 px밖에 안 됐다. 타이어와 림(배럴·센터웹·스포크) 메시는 `assets/vehicle/CN7_Wheel_205-55R16.usd`에서 가져온다. `omni`를 import하지 않아 Isaac 없이 구조 검사가 가능하다.
+- `generate.py`: Isaac Replicator로 `rgb`와 `bounding_box_2d_tight`를 프레임별 읽어 PNG + YOLO txt + `metadata.jsonl`을 쓴다.
+- 물리 스텝 없이 파라미터만 바꿔 곧바로 렌더한다.
+
+## 재질과 결함 형상
+
+원본 휠 USD에는 UV가 없어, 위에서 내려다보는 평면 투영으로 `st`를 만들어 CC0 러버 PBR 텍스처(`assets/textures/`, ambientCG Rubber004)를 입힌다. 색·법선·거칠기 맵으로 옆면 요철과 금속 림의 대비가 살아난다. 실제 타이어 사진은 textures에 넣지 않는다.
+
+결함은 붕 뜬 상자가 아니라 옆면 반경별 곡면 높이를 따라 만든 메시다. 표면에서 1~1.5 mm 위에 붙어 스티커처럼 보이지 않는다. 긁힘은 폭이 흔들리는 호, 구멍은 불규칙한 다각형, 이질 재질은 곡면을 따르는 부채꼴이다. 형광색 대신 고무 톤의 색·광택 차이를 쓴다. 긁힘은 표면보다 밝은 회색, 이질 재질은 갈색 톤의 광택 고무다.
+
+흠집·구멍의 그림자와 반사가 보이도록 낮은 각도(10~30°)로 비추는 사광 조명(`/World/RimLight`)을 둔다. 방위·세기는 프레임마다 바꾼다.
+
+결함 위치: 림 플랜지가 반경 약 0.22 m까지 덮으므로 긁힘·구멍·이질 재질은 그 바깥 옆면 고무에만 둔다. 이질 재질 띠는 `WRONG_R0`~`WRONG_R1`이다.
+
+## 클래스
+
+`data.yaml`의 `names` 순서가 고정이다. 정상 프레임은 빈 라벨 파일로 저장한다.
+
+0. `scratch` — 옆면 긁힘(폭이 흔들리는 얇은 벗겨진 띠)
+1. `hole` — 옆면 검은 구멍(불규칙한 가장자리)
+2. `wrong_material` — 림 쪽 이질 재질 부채꼴(곡면 밀착)
+3. `deformation` — 불량 각도 주변 타이어 메시 변형(바깥·안쪽 20~45 mm, 윗면 눌림). 변형 구간 면만 `DeformPatch` 메시로 떼어 라벨을 붙이므로, bbox가 타이어 전체가 아니라 찌그러진 구간만 감싼다.
+
+매 프레임 조명 강도·색·위치, 타이어 규격(R15/R16/R17)·위치·회전, 불량 종류·각도·크기를 바꾼다. 모든 값은 `metadata.jsonl`의 `params`에 기록된다.
+
+## 실행
+
+Isaac Sim이 설치된 PC에서:
+
+```bash
+isaac_python -B tire_anomaly/generate.py --frames 2000 \
+  --output tire_anomaly/output/run1 --seed 42
+```
+
+`isaac_python`은 `$ISAAC_SIM_ROOT/python.sh`의 별칭이다. `generate.py`가 standalone용 `SimulationApp`을 직접 띄우므로 별도 부트스트랩 스크립트는 필요 없다.
+
+```bash
+"$ISAAC_SIM_ROOT/python.sh" -B tire_anomaly/generate.py --frames 2000 \
+  --output tire_anomaly/output/run1 --seed 42
+```
+
+다른 Isaac 프로세스 안에서 실행할 때는 GUI 쪽 환경 변수를 물려받지 않도록 별도 터미널에서 실행한다. 환경을 그대로 상속하면 두 번째 Kit 인스턴스가 뜰 때 크래시할 수 있다.
+
+출력 구조:
+
+```text
+output/run1/
+├── images/train/000000.png ...
+├── labels/train/000000.txt ...
+├── classes.txt
+├── data.yaml
+└── metadata.jsonl
+```
+
+라벨은 정규화된 `cls cx cy w h` 형식이다. 이미지와 txt의 프레임 번호가 같다.
+
+`--masks`를 주면 Replicator `semantic_segmentation`으로 결함 픽셀 마스크(`masks/<split>/NNNNNN.png`, 결함 255)도 저장한다. 아래 [이상 탐지 모델 비교](#이상-탐지-모델-비교)의 정답으로 쓴다.
+
+## 검증
+
+Isaac 없이 USD 구조·카메라 포즈·visibility·bbox 파싱을 검사한다.
+
+```bash
+python3 -m pytest tire_anomaly/tests -q
+```
+
+## 이상 탐지 모델 비교
+
+검은 고무 위의 검은 결함은 색만으로 구분하기 어렵다. 그래서 **정상 타이어로만 학습**해, 정상과 다른 부분을 히트맵으로 찾는 이상 탐지 모델을 [Anomalib](https://github.com/open-edge-platform/anomalib) 2.x로 비교한다. 결함 종류를 분류하는 일은 위 YOLO 데이터가 맡고, 이 모델은 "정상인가"를 먼저 거르는 단계로 본다.
+
+### 비교 모델
+
+| 키 | Anomalib 클래스 | 특징 |
+|---|---|---|
+| `patchcore` | `Patchcore` | 정상 패치 특징 메모리 뱅크와의 최근접 거리. 학습 1 epoch, coreset 1% |
+| `padim` | `Padim` | 위치별 특징 가우시안 분포와의 마할라노비스 거리 |
+| `efficient_ad` | `EfficientAd` | 교사·학생 네트워크와 오토인코더. 추론이 빠르다. 3000 step |
+| `fastflow` | `Fastflow` | 2D normalizing flow로 정상 특징 분포를 학습. 30 epoch |
+| `dinomaly` | `Dinomaly` | DINOv2 ViT 특징 재구성(2025 SOTA 계열). 518 px, 2000 step |
+
+### 데이터
+
+1. 정상 학습셋: `generate.py --normal-fraction 1`
+2. 시험셋: `generate.py --masks --normal-fraction 0.25`. 결함 픽셀 마스크(`masks/<split>/`)를 함께 저장한다.
+3. `prepare.py`: 1920×1080 이미지 가운데를 1080 정사각형으로 자르고 512로 줄인다. 그 뒤 Anomalib `Folder` 구조(`train/good`, `test/good`, `test/defect`, `mask/defect`)와 종류표 `test_classes.csv`를 만든다. bbox가 없는(가려진) 결함 프레임은 정상으로 분류한다.
+
+### 실행 (Isaac PC)
+
+```bash
+~/anomaly_venv/bin/python -B tire_anomaly/anomaly/prepare.py --train-src <정상 SDG> --test-src <시험 SDG> \
+  --out ~/anomaly_data/folder512 --size 512
+~/anomaly_venv/bin/python -B tire_anomaly/anomaly/benchmark.py --data ~/anomaly_data/folder512 \
+  --out ~/anomaly_data/bench512 --models patchcore,padim,efficient_ad,fastflow
+```
+
+venv: `torch`·`torchvision`(cu128, RTX 50 시리즈), `anomalib[core]`.
+
+### 결과물
+
+- `results.md`, `results.json`: 전체 image AUROC, 결함 종류별 image AUROC(정상 대 해당 종류), Anomalib pixel AUROC 등 시험 지표, 학습 시간, 장당 추론 시간
+- `<model>/heatmaps/`: 종류별 3장의 원본 | 히트맵 | 정답 마스크
+
+### 검증
+
+```bash
+python3 -m pytest tire_anomaly/tests/test_anomaly.py -q   # AUROC 계산, crop, Folder 변환
+```
+
+## 범위와 미검증 항목
+
+- 실제 타이어 사진은 학습셋에 쓰지 않는다. 구도·조명 참고용으로만 사용하고 저장소에 포함하지 않는다.
+- 개정 전 이미지·라벨 형식은 Isaac PC에서 검증했다(2·40·2000프레임, 정규화 `cls cx cy w h`, 빈 라벨 약 15%). 개정판은 10.10.0.1에서 4종 미리보기를 눈으로 확인했다(2026-11-30). 긁힘·구멍·변형은 보인다. 이질 재질은 아직 대비가 약하다.
+- 오른쪽 분기 불량 타이어를 빼낼 곳이 없는 문제는 이 SDG 범위 밖이다.
+
+## 배출구 판별 맵 연결
+
+맵의 배출구 카메라 `/World/TireOutletCam`이 **타이어가 센서 구간에 있는 동안만** 이미지를 보내고, 관제 PC(10.10.0.4)의 판별 노드가 판정을 돌려준다. 불량이면 그 타이어를 벨트에서 빼고 같은 자리 교체 타이어를 내보낸다(2026-11-30, 연속 촬영 2026-12-01).
+
+```text
+타이어 X 11.20에서 나타남 (카메라 화면 위쪽 밖)
+   │ 0.30 m/s, -x
+   ▼
+센서 구간 X 10.30~10.70 (센서·카메라 중심 X 10.50 ± 0.20)  ── 이 구간에서만 10 Hz 촬영(약 13장)
+   │
+   ▼  구간을 나가면 inspect_end
+
+Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (judge_node, PatchCore)
+  /tire_inspection/image   Image 512x512, frame_id=car1/FL#0@3  ──────▶  장마다 판정
+  /tire_inspection/event   {"event":"inspect_end","tire_id","frames"} ─▶  모은 장으로 최종 판정
+                                                                          NG 장 ≥ 2 → NG
+  ◀──────────────  /tire_inspection/verdict  {"tire_id","ok","score","frames","ng_frames","frame"}
+  ok=false → 타이어 숨김 + 교체 타이어                       collector → tire_inspections + MinIO(고른 장)
+```
+
+- 모두 ROS2 토픽이다. 같은 `ROS_DOMAIN_ID`(운영 177)와 RMW(fastrtps)면 PC가 달라도 된다.
+- Isaac은 학습과 같은 방식(18/23 화각 맞춤 → 가운데 정사각형 → PIL bilinear 512)으로 만든 이미지를 보낸다. 장당 약 0.8 MB, 타이어 하나에 약 10 MB다(원본 1920×1080이면 약 80 MB).
+- 판정이 `timeout_s`(3 s) 안에 오지 않으면 통과로 본다. 판별 노드가 꺼져 있어도 공정은 멈추지 않는다.
+- 진입 구간을 늘리면서 타이어가 2 s 일찍(`process.OUTLET_LEAD`) 나온다. 브리지·B1 도착 시각과 사이클은 그대로다.
+
+| 파일 | 내용 |
+|---|---|
+| `inspection/contract.py` | 토픽·JSON 규약, `frame_id`, 상태기계 `OutletInspector`(구간 안 10 Hz 촬영, 나가면 end, 판정 대기, 불량이면 reject+replace) |
+| `inspection/view.py` | 모델 입력 만들기(Isaac·판별 노드 공용) |
+| `inspection/outlet_station.py` | Isaac 쪽: Replicator 촬영, 내장 rclpy 송수신, 불량 prim 숨김(리플레이는 키프레임) |
+| `inspection/replay_station.py` | 리플레이 맵에 붙이기: Isaac GUI에서 `start()` |
+| `inspection/live.py` | 라이브 셀(`omnigraph/cell_runtime/plant.py`)에 붙이기 |
+| `inspection/judge_node.py` | 판별 노드(관제 PC). 장별 판정 → `FrameVote`(NG 2장 이상) |
+| `inspection/setup_judge.sh`, `run_judge.sh` | 관제 PC venv 설치·실행 |
+| `wheel_cell/build.py --outlet-rejects` | 리플레이에 불량·교체를 미리 굽기 |
+| `collectors/inspection.py` | 판정 기록: `tire_inspections`(장 수·NG 장 수) + MinIO 이미지(판정이 고른 장) |
+
+### 판별 노드 (관제 PC)
+
+```bash
+bash tire_anomaly/inspection/setup_judge.sh          # 한 번: ~/.cn7/judge_venv (torch cu128 + anomalib 2.7.1)
+ros_set                                               # 도메인 177, fastrtps
+bash tire_anomaly/inspection/run_judge.sh             # PatchCore: tire_anomaly/models/patchcore/model.pt
+STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
+```
+
+모델은 Isaac PC `~/anomaly_data/bench512/patchcore/export/weights/torch/model.pt`(135 MB, sha256 `1e5339…417f`)를 복사해 둔다(`tire_anomaly/models/`는 git에 넣지 않는다).
+
+### Isaac 쪽 (리플레이 맵)
+
+장면(배출 벨트 1.90 m, 카메라 X 10.50)을 새로 빌드한 뒤 GUI에서 연다. Script Editor에서:
+
+```python
+import sys; sys.path.insert(0, "<repo>")
+from tire_anomaly.inspection import replay_station
+replay_station.start()      # 재생하면 센서 구간의 타이어만 보낸다. 끄기: replay_station.stop()
+```
+
+라이브 셀은 기본으로 켜진다(`CN7_OUTLET_INSPECT=0`이면 끔).
+
+문제 부분 표시: 판별 노드(anomalib)는 불량 판정에 점수가 가장 높은 장의 이상 맵에서 가장 센 덩어리를 감싼 박스 `box` [x0, y0, x1, y1] (0~1, 512 모델 입력 기준)를 싣는다. Isaac의 `Tire Inspection` 패널은 왼쪽에 지금 보내는 사진, 오른쪽에 마지막 불량 사진과 빨간 박스를 보여 준다. stub 판별은 박스가 없어 사진 테두리 전체를 빨갛게 칠한다.
+
+라이브 셀 배출구의 첫 타이어(`#0`)는 `CN7_OUTLET_DEFECT_RATE` 확률(기본 0.25, 0이면 모두 정상)로 학습 장면과 같은 결함(흠집·구멍·이질 재질·변형, `scene.add_defect`)을 달고 나온다. 교체 타이어는 정상이다. `CN7_OUTLET_DEFECT_SEED`를 주면 차마다 같은 결함이 반복된다. 정답은 프록시 prim의 `cn7:defect` 속성과 `[CellGraph] 배출구 판별 시작: 차 N, 결함 타이어 {...}` 로그에 남고, 판정이 정답과 다르면(불량 통과 포함) `배출구 판별 pass: ... (정답 hole)`처럼 찍힌다.
+
+미검증: Isaac에서의 실제 촬영과 ROS2 송수신(두 PC 사이), 새 배치로 맵 다시 빌드, 판별 노드 venv. 순수 로직(규약, 상태기계, 장 모으기, 스케줄, 기록)만 시험했다.

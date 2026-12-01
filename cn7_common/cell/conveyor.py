@@ -110,6 +110,8 @@ def setup_factory(stage, root, material, guide_material, branch_side):
                         continue
                 joint_path=str(prim.GetPath())+"_Axle"
                 powered_roller(UsdGeom.Cylinder(prim),joint_path,speed,material,cache)
+            elif name=="BeltSkin":
+                continue        # flat belt look only (wheel_cell/build.py belt_skin): no collider over the rollers
             else:
                 is_guide=("_rail" in main or name.startswith("Edge_") or main.endswith("_Gate"))
                 collider(prim,guide_material if is_guide else None)

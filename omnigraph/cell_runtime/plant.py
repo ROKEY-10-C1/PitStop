@@ -31,6 +31,10 @@ REPO = os.path.dirname(os.path.dirname(_HERE))
 BIND_AFTER_STEPS = 3                  # 설비를 만든 뒤 텐서 뷰를 만들기까지 기다리는 물리 스텝
 from cn7_common.contract import WHEELS
 STATION = "B"                         # 차가 도킹하는 유일한 정차점
+OUTLET_INSPECT = os.environ.get("CN7_OUTLET_INSPECT", "1") != "0"   # 배출구 카메라 판별(tire_anomaly/inspection)
+# 배출구 첫 타이어가 결함(흠집·구멍·이질 재질·변형)으로 나올 확률. 0이면 모두 정상. 시드를 주면 같은 결함이 반복된다.
+OUTLET_DEFECT_RATE = float(os.environ.get("CN7_OUTLET_DEFECT_RATE", "0.25"))
+OUTLET_DEFECT_SEED = os.environ.get("CN7_OUTLET_DEFECT_SEED") or None
 VIS_DIAG = float(os.environ.get("CN7_VIS_DIAG", "0") or 0)   # >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그
 
 
@@ -65,6 +69,8 @@ class CellPlant:
         self.frail = {}                   # "L"/"R" → 체결 캐리지 {"pos" F|R, "x", "gen", "target", "view"}
         self.frozen = False               # 공정 끝난 차 짐을 비활성화했는가(freeze_payload)
         self.freeze_pending = False
+        self.inspection = None            # 배출구 판별(LiveOutletInspection), activate에서 만든다
+        self.inspect_car = 0
 
     # ---- 만들기 (물리 스텝 밖) ----
     def schedule_build(self):
@@ -288,6 +294,41 @@ class CellPlant:
         self.active = True
         self.phase = STATION
         carb.log_warn("[CellGraph] B 도킹: 물리 설비로 교대")
+        self._start_inspection()
+
+    # ---- 배출구 판별 (tire_anomaly/inspection/live.py) ----
+    def _now(self):
+        import omni.timeline
+        return omni.timeline.get_timeline_interface().get_current_time()
+
+    def _start_inspection(self):
+        if not OUTLET_INSPECT:
+            return
+        try:
+            from tire_anomaly.inspection.live import LiveOutletInspection
+            self.inspect_car += 1
+            if self.inspection is not None:
+                self.inspection.close()
+            seed = None if OUTLET_DEFECT_SEED is None else "%s/%d" % (OUTLET_DEFECT_SEED, self.inspect_car)
+            self.inspection = LiveOutletInspection(self.stage, self.stations, self.inspect_car, start=self._now(),
+                                                   defect_rate=OUTLET_DEFECT_RATE, seed=seed)
+            bad = {t: d for t, d in self.inspection.truth.items() if d}
+            carb.log_warn("[CellGraph] 배출구 판별 시작: 차 %d, 결함 타이어 %s" % (self.inspect_car, bad or "없음"))
+        except Exception as error:      # 판별이 안 돼도 공정은 돈다
+            carb.log_error("[CellGraph] 배출구 판별 끔: %s" % error)
+            self.inspection = None
+
+    def _inspection_tick(self):
+        if self.inspection is None:
+            return
+        try:
+            for kind, tid in self.inspection.step(self._now()):
+                truth = self.inspection.truth.get(tid)
+                if kind in ("reject", "timeout") or (kind == "pass" and truth):
+                    carb.log_warn("[CellGraph] 배출구 판별 %s: %s (정답 %s)" % (kind, tid, truth or "정상"))
+        except Exception as error:
+            carb.log_error("[CellGraph] 배출구 판별 오류, 끔: %s" % error)
+            self.inspection = None
 
     def _schedule_freeze(self):
         """물리 스텝 밖(다음 앱 업데이트)에서 freeze_payload를 한 번 부른다(스텝 안에서 prim을 지우면 위험)."""
@@ -331,6 +372,9 @@ class CellPlant:
         self._hide_payload()
         self.active = False
         self.phase = "done"
+        if self.inspection is not None:
+            self.inspection.close()
+            self.inspection = None
 
     # ---- 상태 ----
     def deck(self):
@@ -380,7 +424,10 @@ class CellPlant:
         return None if r is None or r["gen"] is None else r["target"]
 
     def pick_ready(self, side):
-        """장착 로봇이 벨트 정지점에서 집을 수 있는 캐리지 위치인가(평벨트: P+)."""
+        """장착 로봇이 벨트 정지점에서 집을 수 있는 캐리지 위치인가(평벨트: P+). 배출구 판별을 켰으면 그 쪽 타이어가
+        모두 통과(불량은 교체 통과)해야 집는다."""
+        if self.inspection is not None and not self.inspection.cleared(side):
+            return False
         return self.rail_pos(side) == self.rail_cfg.get("pick", "P0")
 
     def hub_ready(self, kind, wheel, step):
@@ -596,6 +643,7 @@ class CellPlant:
             # 머물렀다(2026-11-30 CN7_VIS_DIAG: USD−PhysX 3.3 m). Stop 때 설비 레이어와 함께 지워진다.
             with Usd.EditContext(self.stage, self.layer):
                 self.env.graph_step([self._motion] + [u.tick for u in self.units.values()] + [self._fasten_tick])
+                self._inspection_tick()
         except Exception as error:
             import traceback
             traceback.print_exc()
