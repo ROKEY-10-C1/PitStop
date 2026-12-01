@@ -24,15 +24,32 @@ def match_studs(points, reference):
 def observation_consensus(samples, settings):
     from fastening import Pose
 
+    limits = (settings.entry_error, settings.axis_error_deg, settings.pattern_error_deg)
+    diagnostic = {
+        "full_frames": len(samples),
+        "required_frames": config.MIN_AGREEING_FRAMES,
+        "limits": [1000 * limits[0], *limits[1:]],
+        "reason": "FULL 프레임 부족",
+    }
     agreed = []
+    closest = float("inf")
     for group in combinations(samples, config.MIN_AGREEING_FRAMES):
         spread = axis = phase = 0.
         for (_, points_a, rotation_a), (_, points_b, rotation_b) in combinations(group, 2):
             spread = max(spread, float(np.max(np.linalg.norm(match_studs(points_b, points_a) - points_a, axis=1))))
             tilt, twist = angular_errors(rotation_a, rotation_b)
             axis, phase = max(axis, float(tilt)), max(phase, float(twist))
-        if (spread <= settings.entry_error and axis <= settings.axis_error_deg
-                and phase <= settings.pattern_error_deg):
+        ratios = [value / max(limit, np.finfo(float).eps) for value, limit in zip((spread, axis, phase), limits)]
+        exceeded = [name for name, value, limit in
+                    zip(("위치", "축", "위상"), (spread, axis, phase), limits) if value > limit]
+        if max(ratios) < closest:
+            closest = max(ratios)
+            diagnostic.update(
+                compared_frames=[index for index, _, _ in group],
+                max_spread_mm=1000 * spread, max_axis_difference_deg=axis, max_phase_difference_deg=phase,
+                reason=("허용 초과 · " + ", ".join(exceeded)) if exceeded else "최종 PCD 정합 실패",
+            )
+        if not exceeded:
             agreed.append((spread, axis, phase, group))
 
     for spread, axis, phase, group in sorted(agreed, key=lambda item: item[:3]):
@@ -45,15 +62,93 @@ def observation_consensus(samples, settings):
         tips = config.PATTERN @ rotation.T + center
         hub = Pose(center - rotation @ config.HUB_TO_STUD_CENTER, rotation)
         return (hub, tips), {
+            **diagnostic, "reason": "합의 통과",
+            "compared_frames": [index for index, _, _ in group],
             "used_frames": [index for index, _, _ in group],
             "max_spread_mm": 1000 * spread,
             "max_axis_difference_deg": axis,
             "max_phase_difference_deg": phase,
         }
-    return None, {}
+    return None, diagnostic
 
 
-def capture_target(controller, camera_path, resolution, timestamp, publish_frame):
+def detection_diagnostics(optical, optical_rotation, lens, intrinsics, reference):
+    """Read-only evidence for the monitor, independent of target selection."""
+    report = {
+        "detected": optical.detected_feature_count,
+        "failure_reason": optical.failure_reason,
+        "diagnostics": optical.diagnostics,
+        "processing_ms": optical.processing_time * 1000.,
+        "overlays": [{"ellipse": [list(map(float, feature.ellipse[0])),
+                                  list(map(float, feature.ellipse[1])), float(feature.ellipse[2])],
+                      "box": list(map(int, feature.search_box)) if feature.search_box is not None else None}
+                     for feature in optical.features],
+    }
+    if reference is not None:
+        report["reference_px"] = project((reference.tips - lens) @ optical_rotation, intrinsics).tolist()
+    if not optical.valid:
+        return report
+    world = to_world(optical, optical_rotation, lens)
+    estimated_rotation = Rotation.from_quat(world.orientation_quaternion)
+    hub_xyz = world.position_xyz - estimated_rotation.apply(config.HUB_TO_STUD_CENTER)
+    indices = list(map(int, optical.measured_indices))
+    report.update(
+        hub_xyz_m=hub_xyz.tolist(), quaternion_xyzw=world.orientation_quaternion.tolist(),
+        phase_deg=float(world.pattern_rotation), pcd_mm=float(1000 * optical.pcd_diameter),
+        plane_rmse_mm=float(1000 * optical.plane_rmse),
+        pattern_rmse_mm=float(1000 * optical.pattern_rmse),
+        measured_indices=indices,
+        measured_fit_mm=(1000 * np.linalg.norm(
+            optical.measured_feature_points - optical.fitted_feature_points[indices], axis=1)).tolist(),
+    )
+    if reference is not None:
+        _, assignment = linear_sum_assignment(np.linalg.norm(
+            world.fitted_feature_points[:, None] - reference.tips[None, :], axis=2))
+        tips = reference.tips[assignment]
+        tilt, phase = angular_errors(estimated_rotation.as_matrix(), reference.hub.rotation)
+        report.update(
+            reference_hub_xyz_m=reference.hub.xyz.tolist(),
+            reference_measured_mm=(1000 * np.linalg.norm(world.measured_feature_points - tips[indices], axis=1)).tolist(),
+            reference_fitted_mm=(1000 * np.linalg.norm(world.fitted_feature_points - tips, axis=1)).tolist(),
+            reference_hub_error_mm=(1000 * (hub_xyz - reference.hub.xyz)).tolist(),
+            reference_axis_deg=float(tilt), reference_phase_deg=float(phase),
+        )
+    return report
+
+
+def reliable_hub_center(result):
+    """Recover the hub center in optical coordinates for observation motion only."""
+    if (not result.valid or result.detected_feature_count < 3
+            or not 0 <= result.pattern_rmse <= config.OBSERVATION_CENTER_MAX_FIT_RMSE_M
+            or not 0 <= result.plane_rmse <= config.DetectionSettings().cap_plane_rmse_limit
+            or -result.normal_vector[2] < np.cos(np.deg2rad(config.OBSERVATION_CENTER_MAX_TILT_DEG))):
+        return None
+    center = result.position_xyz - Rotation.from_quat(result.orientation_quaternion).apply(
+        config.HUB_TO_STUD_CENTER)
+    expected_depth = config.DEFAULT_OBSERVATION_DISTANCE + config.HUB_TO_STUD_CENTER[2]
+    if (np.all(np.isfinite(center))
+            and abs(center[2] - expected_depth) <= config.OBSERVATION_CENTER_DEPTH_TOLERANCE_M):
+        return center
+    return None
+
+
+def observation_center(centers, intrinsics, optical_rotation):
+    if len(centers) < config.OBSERVATION_CENTER_MIN_FRAMES:
+        return None
+    spread = max(np.linalg.norm(a - b) for a, b in combinations(centers, 2))
+    if spread > config.OBSERVATION_CENTER_MAX_SPREAD_M:
+        return None
+    center = np.median(centers, axis=0)
+    error_px = project(center[None, :], intrinsics)[0] - intrinsics[:2, 2]
+    return {
+        "center_error_px": error_px.tolist(),
+        "world_shift_m": (optical_rotation[:, :2] @ center[:2]).tolist(),
+        "center_frames": len(centers),
+        "center_spread_mm": float(1000 * spread),
+    }
+
+
+def capture_target(controller, camera_path, resolution, timestamp, publish_frame, attempt=1):
     import omni.physics.tensors as tensors
     import omni.replicator.core as rep
     from pxr import UsdGeom
@@ -74,10 +169,14 @@ def capture_target(controller, camera_path, resolution, timestamp, publish_frame
     f = width * camera.GetFocalLengthAttr().Get() / camera.GetHorizontalApertureAttr().Get()
     k = np.array([[f, 0., width / 2], [0., f, height / 2], [0., 0., 1.]])
 
+    samples, centers, frames, attached = [], [], [], []
+    target, consensus = observation_consensus(samples, controller.config)
+    try:
+        reference = task.observe(truth=True)
+    except RuntimeError:
+        reference = None
     started = perf_counter()
     product = rep.create.render_product(str(camera_path), resolution, force_new=True)
-    samples, frames, attached = [], [], []
-    target, consensus = None, {}
     try:
         rgb_annotator = rep.AnnotatorRegistry.get_annotator("rgb")
         depth_annotator = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
@@ -95,8 +194,11 @@ def capture_target(controller, camera_path, resolution, timestamp, publish_frame
                 continue
             result = estimate(config.ObservationMode.FASTEN, rgb[..., :3], depth.reshape(height, width), k, timestamp)
             frames.append({"quality": result.quality, "detected": result.detected_feature_count,
-                           "diagnostics": result.diagnostics})
+                           "diagnostics": result.diagnostics, "reason": result.failure_reason})
             optical = result
+            center = reliable_hub_center(optical)
+            if center is not None:
+                centers.append(center)
             if result.quality == "FULL":
                 result = to_world(result, rotation, xyz)
                 orientation = Rotation.from_quat(result.orientation_quaternion).as_matrix()
@@ -106,14 +208,18 @@ def capture_target(controller, camera_path, resolution, timestamp, publish_frame
             fitted = project(optical.fitted_feature_points, k) if optical.valid else []
             agreed = project((target[1] - xyz) @ rotation, k) if target is not None else []
             publish_frame(rgb[..., :3], depth.reshape(height, width), measured, fitted, agreed,
-                          {"index": index, "quality": optical.quality, **consensus})
+                          {**detection_diagnostics(optical, rotation, xyz, k, reference),
+                           "index": index, "attempt": attempt, "quality": optical.quality,
+                           "hub_center_px": project(center[None, :], k)[0].tolist()
+                           if center is not None else None, **consensus})
             if target is not None:
                 break
     finally:
         for annotator in reversed(attached):
             annotator.detach([product.path])
         product.destroy()
-    return target, {"frames": frames, **consensus, "wall_time_s": perf_counter() - started}
+    return target, {"frames": frames, **consensus, "wall_time_s": perf_counter() - started,
+                    "centering": observation_center(centers, k, rotation)}
 
 
 def start_fastening(controller, target):
@@ -190,10 +296,13 @@ class VisionPublisher:
         self.node.destroy_node()
         self.ros.try_shutdown()
 
-    def state(self, corner, state, message=""):
+    def state(self, corner, state, message="", **details):
         if state == "HOME":
             self.session = uuid4().hex
-        data = json.dumps(dict(session=self.session, corner=corner, state=state, message=message))
+            self.observation_status = {}
+        self.observation_status.update(details)
+        data = json.dumps(dict(session=self.session, corner=corner, state=state, message=message,
+                               **self.observation_status))
         self.states.publish(self.state_type(data=data))
 
     def frame(self, rgb, depth, measured, fitted, agreed, metadata):

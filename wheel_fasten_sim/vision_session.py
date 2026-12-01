@@ -5,13 +5,15 @@ from pathlib import Path
 import sys
 import traceback
 from dataclasses import replace
+from time import perf_counter
 from types import SimpleNamespace
 
 import numpy as np
 
 from wheel_fasten_sim.config import (
     CAMERA_HEIGHT_M, DEFAULT_OBSERVATION_DISTANCE, GUI_RENDER_INTERVAL, HUB_TO_STUD_CENTER,
-    MAX_OBSERVATION_RETRIES, OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION, Settings,
+    MAX_OBSERVATION_RETRIES, OBSERVATION_MAX_SHIFT_M, OBSERVATION_MIN_SHIFT_M,
+    OBSERVATION_POSITION_TOLERANCE_M, OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION, Settings,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -97,7 +99,7 @@ def setup_observation(task):
     return camera.GetPath(), position, rotation
 
 
-def queue_direct_observation(controller, position, rotation):
+def queue_direct_observation(controller, position, rotation, *, recenter=False):
     from pxr import UsdGeom
     from fastening import phase_zero_error
 
@@ -105,10 +107,16 @@ def queue_direct_observation(controller, position, rotation):
     base = task.get_world_pose(task.robot + "/base_link", UsdGeom.XformCache())
     robot = SimpleNamespace(base=base)
     goal = controller.solve(robot, position, rotation)
+    if not np.all(np.isfinite(goal) & (goal >= controller.arm.lower) & (goal <= controller.arm.upper)):
+        raise RuntimeError("Observation IK exceeds joint limits")
+    min_axis_dot = np.cos(np.deg2rad(controller.config.axis_error_deg))
     for fraction in np.linspace(0., 1., 101):
         _, flange_rotation, _ = controller.arm.fk(np.zeros(3), controller.q + fraction * (goal - controller.q))[-1]
-        if abs(phase_zero_error(base.rotation @ flange_rotation)) > controller.config.pattern_error_deg:
+        world_rotation = base.rotation @ flange_rotation
+        if abs(phase_zero_error(world_rotation)) > controller.config.pattern_error_deg:
             raise RuntimeError("Direct observation path leaves the phase-zero reference")
+        if recenter and world_rotation[:, 2] @ rotation[:, 2] < min_axis_dot:
+            raise RuntimeError("Observation correction changes the horizontal approach axis")
     controller.queue_motion(controller.plan_motion(robot, goal, allow_detour=False))
     return np.rad2deg(goal[[3, 5]] - controller.q[[3, 5]]).tolist()
 
@@ -184,6 +192,10 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
     last = "HOME"
     cycle_started = False
     metrics = {"observation_phase_max_deg": 0.}
+    observations = []
+    correction = None
+    observation_started = observation_finished = None
+    observation_deadline = controller.config.motion_timeout
     contacts = []
 
     def check_observation_phase():
@@ -192,6 +204,10 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
         metrics["observation_phase_max_deg"] = max(metrics["observation_phase_max_deg"], angle)
         if angle > controller.config.pattern_error_deg:
             raise RuntimeError(f"Observation phase deviated by {angle:.3f} degrees")
+        if last == "RECENTER" and flange.rotation[:, 2] @ rotation[:, 2] < np.cos(
+                np.deg2rad(controller.config.axis_error_deg)):
+            raise RuntimeError("Observation correction changes the horizontal approach axis")
+        return flange
 
     def contact_report(headers, data):
         for header in headers:
@@ -224,36 +240,58 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
                     break
             elif step == settle_steps:
                 metrics["observation_j4_j6_travel_deg"] = queue_direct_observation(controller, position, rotation)
-            elif step / hz > controller.config.motion_timeout:
+            elif step / hz > observation_deadline:
                 raise RuntimeError("OBSERVATION motion timed out")
             elif step > settle_steps and controller.move(1 / hz):
-                check_observation_phase()
-                monitor.state(corner, "OBSERVATION")
+                flange = check_observation_phase()
+                if correction is not None and np.linalg.norm(flange.xyz - position) > OBSERVATION_POSITION_TOLERANCE_M:
+                    raise RuntimeError("Observation correction did not settle at the target")
+                attempt = len(observations) + 1
+                if observation_started is None:
+                    observation_started = perf_counter()
+                monitor.state(corner, "OBSERVATION", attempt=attempt, correction=correction, observation=None)
                 print(f"OBSERVATION {step / hz:.3f}s", flush=True)
-                # Each attempt renders fresh frames while physics stays at the observation tick.
-                max_attempts = 1 + MAX_OBSERVATION_RETRIES
-                timestamp = round(step * 1e9 / hz)
-                for attempt in range(1, max_attempts + 1):
-                    target, observation = capture_target(
-                        controller, camera, VISION_RESOLUTION, timestamp, monitor.frame)
-                    metrics["vision_observation"] = dict(observation, attempts=attempt)
-                    if target is not None or world.is_stopped() or not app.is_running():
-                        break
-                    if attempt < max_attempts:
-                        message = f"RGB-D agreement failed. Retrying ({attempt}/{MAX_OBSERVATION_RETRIES})"
-                        monitor.state(corner, "OBSERVATION", message)
-                        print(message, flush=True)
+                target, observation = capture_target(
+                    controller, camera, VISION_RESOLUTION, round(step * 1e9 / hz), monitor.frame, attempt)
+                observations.append(dict(observation, time_s=step / hz, correction=correction))
+                metrics["vision_observation"] = dict(observation, attempts=attempt)
                 if world.is_stopped() or not app.is_running():
                     break
-                if target is None:
-                    raise RuntimeError(
-                        f"RGB-D observation did not reach three-frame agreement after {max_attempts} attempts")
-                metrics["hub_xyz_m"] = target[0].xyz.tolist()
-                metrics["selected_turn_deg"] = start_fastening(controller, target)
-                monitor.state(corner, "APPROACH")
-                cycle_started = True
-                last = "APPROACH"
-                print(f"APPROACH {step / hz:.3f}s — RGB-D FULL", flush=True)
+                monitor.state(corner, "OBSERVATION", observation=observation)
+                if target is not None:
+                    observation_finished = perf_counter()
+                    metrics["hub_xyz_m"] = target[0].xyz.tolist()
+                    metrics["selected_turn_deg"] = start_fastening(controller, target)
+                    monitor.state(corner, "APPROACH", "Three-frame agreement accepted")
+                    cycle_started = True
+                    last = "APPROACH"
+                    print(f"APPROACH {step / hz:.3f}s — RGB-D FULL", flush=True)
+                else:
+                    if attempt > MAX_OBSERVATION_RETRIES:
+                        raise RuntimeError(f"RGB-D agreement failed after {attempt} attempts")
+                    centering = observation["centering"]
+                    if centering is None:
+                        raise RuntimeError("RGB-D agreement failed and hub center is unreliable")
+                    # Project onto the nominal camera plane to keep the axial stand-off unchanged.
+                    shift = np.array(centering["world_shift_m"])
+                    axis = rotation[:, 2]
+                    shift -= (shift @ axis) * axis
+                    distance = np.linalg.norm(shift)
+                    if distance >= OBSERVATION_MIN_SHIFT_M:
+                        shift *= min(1., OBSERVATION_MAX_SHIFT_M / distance)
+                        position = position + shift
+                        queue_direct_observation(controller, position, rotation, recenter=True)
+                        message = "Moving to reobserve"
+                    else:
+                        shift[:] = 0.
+                        message = "Hub already centered. Recapturing"
+                    correction = {
+                        "center_error_px": centering["center_error_px"],
+                        "shift_xz_mm": (1000 * shift[[0, 2]]).tolist(),
+                    }
+                    last = "RECENTER"
+                    observation_deadline = step / hz + controller.config.motion_timeout
+                    monitor.state(corner, last, message, correction=correction)
 
             contacts.clear()
             world.step(render=False)
@@ -272,6 +310,10 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
     finally:
         del subscription
 
+    if observations:
+        metrics["observation_attempts"] = observations
+        metrics["reobservation_sim_s"] = observations[-1]["time_s"] - observations[0]["time_s"]
+        metrics["observation_wall_s"] = (observation_finished or perf_counter()) - observation_started
     if world.is_stopped() and reason == "Preview stopped":
         status = "STOPPED"
     monitor.state(corner, status, reason)
