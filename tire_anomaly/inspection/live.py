@@ -29,7 +29,7 @@ ORDER = ("FL", "FR", "RL", "RR")
 
 class LiveOutletInspection:
     def __init__(self, stage, stations, car=1, *, start=0.0, gap=4.2, speed=None, station=None, root=None,
-                 defect_rate=0.0, defects=None, seed=None):
+                 defect_rate=0.0, defects=None, seed=None, monitor=True):
         from cn7_common.cell import process
 
         self.stage = stage
@@ -56,6 +56,14 @@ class LiveOutletInspection:
             except Exception:       # ROS 없음: 판정 없이 시간 초과 정책(pass)으로만 돈다
                 station = OutletStation(stage, self._active, on_replace=None, ros=False)
         self.outlet = station
+        self.monitor = None
+        if monitor:
+            # 배출구 카메라 영상 + 판별 결과 창(monitor.py, 리플레이와 같은 창). GUI가 없으면 건너뛴다.
+            try:
+                from .monitor import InspectionMonitor
+                self.monitor = InspectionMonitor(station._camera)
+            except Exception as error:
+                print(f"[tire_inspection] 화면 창 없음: {error}")
         for name in ORDER:
             if name in stations:
                 # B1의 실제 타이어는 배출구 판별을 통과해야 도착한 것으로 본다(2026-12-01 사용자): 그때까지 숨긴다
@@ -203,6 +211,12 @@ class LiveOutletInspection:
                 self.next_slot = max(self.next_slot, now)
                 self._launch(name)
                 self.state[name] = "reject"         # 교체가 통과할 때까지 집지 않는다
+        if self.monitor is not None:
+            try:
+                self.monitor.update(self.outlet, now)
+            except Exception as error:          # 창 오류로 공정이 멈추지 않게 한다
+                print(f"[tire_inspection] 화면 갱신 실패: {error}")
+                self.monitor = None
         return actions
 
     def cleared(self, side):
@@ -211,4 +225,7 @@ class LiveOutletInspection:
         return all(self.state.get(n) == "pass" for n in names)
 
     def close(self):
+        if self.monitor is not None:
+            self.monitor.close()
+            self.monitor = None
         self.outlet.close()
