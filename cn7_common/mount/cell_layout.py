@@ -50,7 +50,6 @@ FIRST_AHEAD = .70                          # first tire put on the belt this far
 SEATED_SPEED = .005                        # m/s: tire counts as stopped below this
 SEATED_TIME = .5                           # s blocked eye + stopped before pick_ready
 import os as _os
-FIXED_SPIN = 36. if _os.environ.get("MOUNT_FIXED", "0") == "1" else None   # deg, tire spin on the belt
 FEED_TIMEOUT = 25.                         # s for the head tire to reach the stop
 
 # flat belt (rail cell): pick point in front of the mount robot at P+, same offset to its base as at P0
@@ -212,14 +211,8 @@ def post_build(stage, stations):
                 p = op.Get()
                 op.Set(Gf.Vec3d(x, p[1], p[2]))
         _SIDES[side].order = [unit.wheel for unit in queue]
-        if FIXED_SPIN is not None:
-            # fixed setup (MOUNT_FIXED=1, no vision): every tire is put on the belt at the same spin, so the
-            # taught grip yaw puts a hole on a stud (hub parked stud-at-top, cell_config)
-            q = Gf.Quatd(cos(radians(FIXED_SPIN)/2), 0., 0., sin(radians(FIXED_SPIN)/2))
-            for unit in queue:
-                for path in (unit.wheel, unit.tire):
-                    op = stage.GetPrimAtPath(path).GetAttribute("xformOp:orient")
-                    op.Set(Gf.Quatf(q) if op.GetTypeName() == "quatf" else q)
+        # 타이어 회전각은 셀 시드로 무작위(cell.Cell: Random(seed).uniform(-180, 180)). 예전 고정 셀은 모두 36°로 놓고 티칭한
+        # 집기 각도를 썼다(2026-12-01 지움: 손목 카메라로 재서 집는다, side_pick.measure_pick)
         if FLAT:
             # flat belt: a tire waiting on the stopped belt falls asleep, and a kinematic surface velocity does not
             # wake it when the belt runs again (2026-11-30: the rear tire stayed in place after the front one was

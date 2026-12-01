@@ -13,6 +13,8 @@
     near   칸 진입·도킹 같은 근접 작업. 보호 구역만(경고 없음). 설계는 외형 앞 0.15 m였으나 그러면 1 m/s에서
            제동 거리(2 m)를 못 덮는다 → 보호 길이는 full과 같게 둔다. 장면 구조물(받침대·벽)은 충돌체가 없어
            라이다에 안 보이므로 근접 작업에서 구조물을 뺄 필요도 없다(2026-11-30 scene/에 PhysicsCollisionAPI 0개)
+    cell   레일 셀 안 출차(B → 출구). full과 같되 옆 여유만 SIDE_MARGIN_CELL. 차 옆 0.14 m를 지나는 레일 로봇
+           (출차와 동시에 시작 위치로 돌아가는 캐리지)이 옆 여유 0.2 m 안이라 매번 4 s 멈췄다(2026-12-01)
     idle   AMR이 서 있는 작업 대기(B 물리 설비 교대 중). 판정 쉼
 제자리 동작(회전·리프트만)은 외형 둘레 RING 고리를 보호 구역으로 본다.
 숫자는 추정값이다(KMP 1500 안전 스캐너 SICK S300 구역 사양 미확인, 2026-11-30).
@@ -24,12 +26,13 @@ T_REACT = .10                    # 스캐너 응답 시간 s (추정, S300 응�
 STOP_EXTRA = .30                 # 보호 구역 여유 m (추정)
 WARN_EXTRA = 1.0                 # 경고 = 보호 + 이 길이 m (추정)
 SIDE_MARGIN = .20                # 구역 폭 = 외형 폭 + 양쪽 이 값
+SIDE_MARGIN_CELL = .10           # 레일 셀 안(field "cell"): 레일 로봇은 차 옆 0.14 m 밖을 지난다(레일 셀 설계)
 RING = .20                       # 제자리 동작 보호 고리 m
 SELF_EPS = .03                   # 외형 안쪽(자기 몸·실은 차) 점 거르기 여유 m
 CLEAR_S = 1.0                    # 두 구역이 이만큼 연속 비면 다시 출발 s
 SCAN_PERIOD = .08                # 스캔 주기 s (12.5 Hz, Gazebo·S300과 같음)
 MIN_SPEED = 1e-3                 # 이보다 느리면 제자리 동작으로 본다 (m/s)
-FIELDS = ("full", "near", "idle")
+FIELDS = ("full", "near", "cell", "idle")
 SCALE = {"clear": 1., "slow": SLOW_SCALE, "stop": 0.}
 
 
@@ -62,6 +65,19 @@ def stop_length(speed, accel):
     return speed * T_REACT + speed * speed / (2. * max(accel, 1e-6)) + STOP_EXTRA
 
 
+def brake_speed(vel, remaining, accel):
+    """목표까지 remaining m 남았을 때 구역 길이에 쓸 속도. 목표에서 선다는 걸 알면 그 앞에서 accel로 줄어드는 속도보다
+    빠를 필요가 없다(필드 전환). 2026-12-01: 동쪽 복귀 통로 끝(x 13.1)을 1 m/s 구역(2.4 m)으로 보면 차 앞 3 m 너머
+    공장 끝벽(x 16.4)이 들어와 영영 멈췄다."""
+    vx, vy = vel
+    speed = math.hypot(vx, vy)
+    cap = math.sqrt(2. * max(accel, 1e-6) * max(remaining, 0.))
+    if speed <= cap or speed < 1e-9:
+        return vel
+    k = max(cap, MIN_SPEED) / speed
+    return (vx * k, vy * k)
+
+
 def fail_safe(raw, healthy):
     """센서 이상(인터페이스 없음, 읽기 실패, 점 없음)이면 보호 정지. 안전 스캐너가 고장 때 출력(OSSD)을 끄는 것과 같다:
     못 본 것을 '사람 없음'으로 보면 안 된다(2026-11-30)."""
@@ -85,9 +101,10 @@ def judge(points, rect, vel, accel, field):
         corners = [(rect[i], rect[j]) for i in (0, 1) for j in (2, 3)]
         front = max(cx * ux + cy * uy for cx, cy in corners)
         side = [cx * nx + cy * ny for cx, cy in corners]
-        t0, t1 = min(side) - SIDE_MARGIN, max(side) + SIDE_MARGIN
+        margin = SIDE_MARGIN_CELL if field == "cell" else SIDE_MARGIN
+        t0, t1 = min(side) - margin, max(side) + margin
         stop_len = stop_length(speed, accel)
-        warn_len = stop_len + WARN_EXTRA if field == "full" else 0.
+        warn_len = stop_len + WARN_EXTRA if field in ("full", "cell") else 0.
     raw, nearest = "clear", None
     for x, y in points:
         if inside(rect, x, y, SELF_EPS):
@@ -107,6 +124,22 @@ def judge(points, rect, vel, accel, field):
         elif s <= warn_len and raw == "clear":
             raw = "slow"
     return raw, nearest
+
+
+def drop_inside_world(points, pose, rects, pad=SELF_EPS):
+    """AMR 기준 점 중 World 축 정렬 직사각형(rects: (x0, x1, y0, y1)) 안의 점을 뺀다. pose: AMR World (x, y, yaw).
+    B에 미리 서 있는 숨은 물리 AMR·차(들어오는 차의 물리 쌍둥이, 화면에 없음)를 장애물로 보지 않게 한다(2026-12-01:
+    충돌체만 보는 라이다가 그 뒤끝을 보고 B 3.4 m 앞에서 멈췄다 섰다를 되풀이했다). 그 칸은 쌍둥이가 차지해 사람이 설 수 없다."""
+    if not rects:
+        return list(points)
+    x0, y0, yaw = pose
+    c, s = math.cos(yaw), math.sin(yaw)
+    out = []
+    for x, y in points:
+        wx, wy = x0 + c * x - s * y, y0 + s * x + c * y
+        if not any(inside(r, wx, wy, pad) for r in rects):
+            out.append((x, y))
+    return out
 
 
 def _rect_distance(rect, x, y):

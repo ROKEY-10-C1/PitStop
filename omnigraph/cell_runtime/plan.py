@@ -52,7 +52,7 @@ def make_plan(r):
         step("입고 통로 회전", aisle_fwd, "carry"),
         step("게이트", gate, "work"),
         *cell,
-        step("전방 출차", (r["exit_x"], 0., 0.), "carry"),
+        step("전방 출차", (r["exit_x"], 0., 0.), "carry", field="cell"),
         step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),
         step("출고 통로", out_aisle, "carry"),
         step("출고 통로 회전", out_turn, "carry"),

@@ -60,7 +60,7 @@ R_MOUNT = R_HUB@rot((0, 0, 1), 180)         # grip frame at the hub: y_G = +z wo
 
 # ----------------------------------------------------------------------------- tool geometry (grip frame)
 SHOE_A = P.SHOE_ANGLE                       # from -y_G
-CHORD_Y = -P.TIRE_R*cos(SHOE_A)            # jaw line, 223 mm under the wheel centre
+CHORD_Y = -P.TIRE_R*cos(SHOE_A)            # jaw line, 55 mm under the wheel centre at 80 deg (223 mm was the 45 deg value)
 TOUCH_X = P.TIRE_R*sin(SHOE_A)
 BODY_L, BODY_W, BODY_H = P.GRIP["size"]
 BODY_FRONT = P.TIRE_HALF_W+.050             # gripper face 50 mm outboard of the sidewall bulge
@@ -75,6 +75,9 @@ SHOE = dict(r_in=P.TIRE_R, pu=.010, backing=.008, z0=-.070, z1=.085, lip=(.106, 
 # 웹 푸셔: 기본 끔(2026-11-30). 세 번째 손가락·착좌 힘 유지 뒤로는 놓은 뒤 자세가 같았고(뜬 거리 1.53-1.65 mm,
 # 기울기 1.26-1.36°, 켬 1.55-1.67 mm / 1.28-1.37°) 놓기가 2.8 → 1.7 s. MOUNT_PUSHER=1이면 다시 켠다.
 PUSHER_ON = _os.environ.get("MOUNT_PUSHER", "0") == "1"
+# 슈 원호 위 끝 연장 9°(2026-12-01: 위 끝 −1° → +8°, 휠하우스 라이너 반경 365 mm 안, 슈 r <= 334 mm). 20회 이송 미끄러짐
+# p95 0.835 → 0.477 mm, 나빠진 지표 없음(bench H_oracle32 / H_shoe9)
+SHOE_UP_DEG = 9.
 PUSHER = dict(mass=.8, pad_r=.044, pad_z=.072, stroke=.025, k=2.0e4, c=400., force=150.,
               extend_target=.040)                     # pneumatic Ø25 with a proportional regulator: 150 N while the jaws open, ramped down before the pad leaves (bench st0-3: 60 N let 5/16 kick off at jaw opening; gui_pf: 150 N rocked the wheel when the pad left)
 RCC_ON = _os.environ.get("MOUNT_RCC", "0") == "1"
@@ -481,6 +484,12 @@ def robot(stage, M, V, sync=True, rp="/World/Robot", base=None, yaw=0., prefix="
         # shoe: PU face on an aluminium backing, arc centred at +-45 deg below the centre
         centre = -pi/2+side*SHOE_A
         a0, a1 = centre-P.SHOE_ARC/2, centre+P.SHOE_ARC/2
+        # 아래 끝·손가락은 그대로 두고 원호 위 끝만 수평 위로 SHOE_UP_DEG 늘린다(위 부분이 휠을 감싸 이송 중 들뜸을 막는다)
+        up = radians(SHOE_UP_DEG)
+        if side > 0:
+            a1 += up
+        else:
+            a0 -= up
         ri, rpu, rb = SHOE["r_in"], SHOE["r_in"]+SHOE["pu"], SHOE["r_in"]+SHOE["pu"]+SHOE["backing"]
         for k in range(4):
             b0, b1 = a0+(a1-a0)*k/4, a0+(a1-a0)*(k+1)/4
@@ -491,7 +500,7 @@ def robot(stage, M, V, sync=True, rp="/World/Robot", base=None, yaw=0., prefix="
             loop = annulus_sector(SHOE["lip_r0"], rb, b0, b1, 2)
             prism(stage, jp+f"/Lip_{k}", [tuple(g2f((x, y, SHOE["lip"][0]))) for x, y in loop],
                   [tuple(g2f((x, y, SHOE["lip"][1]))) for x, y in loop], phys=M["pu"], vis=V["pu"])
-        shoe_vol = (rb**2-ri**2)/2*P.SHOE_ARC*(SHOE["z1"]-SHOE["z0"])
+        shoe_vol = (rb**2-ri**2)/2*(a1-a0)*(SHOE["z1"]-SHOE["z0"])
         UsdPhysics.MassAPI.Apply(jaw).CreateMassAttr(1.6+finger_mass+shoe_vol*1800.)
         pj = joint(stage, f"{prefix}/Jaw{name}Slide", "prismatic", tool.GetPath(), jaw.GetPath())
         pj.CreateAxisAttr("X")

@@ -2,7 +2,8 @@
 
 벨트 위 타이어를 집어 허브에 끼우기까지 오차가 어디서 생기고 어디서 줄어드는지 정리한다. 다음 단계는 타이어 구멍 위치를
 랜덤으로 두고 정답 자세(`get_world_pose`) 대신 비전(`visual_pose_sim` 기반)·레이저로 재는 것이고, 이 문서는 그 전(오라클)
-기준이다. 분석 도구는 `wheel_mount_sim/analysis/mount_errors.py`(로그 → 사이클 표, 요약 표, 그림, 전후 비교).
+기준이다. 분석 도구 `wheel_mount_sim/analysis/mount_errors.py`와 반복 벤치는 2026-12-01 통합 셀로 합치며 지웠다(결과는 이 문서와
+[vision_bench.md](vision_bench.md)에 남김). 지금 통합 셀은 타이어 회전각이 Play마다 무작위다(아래 1절은 그 전 기록).
 
 ## 1. 핵심: 지금 셀은 결정적이라 반복해도 분포가 없다
 
@@ -62,10 +63,7 @@
 
 ## 4. 재현
 
-```bash
-python3 wheel_mount_sim/analysis/mount_errors.py <로그...> --out <폴더>          # 바퀴별
-python3 wheel_mount_sim/analysis/mount_errors.py --compare 전=a/cycles.csv 후=b/cycles.csv --out <폴더>   # 전후 비교
-```
+2026-12-01에 분석·벤치 도구를 지웠다. 필요하면 git 기록(`git show <커밋>:wheel_mount_sim/analysis/mount_errors.py`)에서 꺼낸다.
 
 ## 5. 다음: 반복 벤치 (결정 사항, 2026-11-30)
 
@@ -77,7 +75,7 @@ python3 wheel_mount_sim/analysis/mount_errors.py --compare 전=a/cycles.csv 후=
 
 ## 6. 반복 벤치 결과 (2026-11-30, 시드 20 × 전륜 2 = 40회)
 
-실행: `wheel_mount_sim/bench/run_bench.sh <이름> 1 20 -j 4` (프로세스 4개 병렬: 순차 대비 약 68 % 시간 단축).
+실행(2026-12-01 지움): `wheel_mount_sim/bench/run_bench.sh <이름> 1 20 -j 4` (프로세스 4개 병렬: 순차 대비 약 68 % 시간 단축).
 결과·그림: `wheel_mount_sim/bench/output/<이름>/` (git 제외). 고정: 허브 스터드 12시, 도킹 오차 없음, 캐리지 없음. 랜덤: 타이어 회전각.
 
 | 단계 | A 롤러(오라클) | A_flat 평벨트(오라클) | C 평벨트 + 손목 카메라 + 실제 레이저 |

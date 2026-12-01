@@ -7,15 +7,14 @@
 ## 실행 (저장소 루트에서)
 
 2026-11-28부터 셀 장착은 `mount_control.py`를 쓴다. 2026-11-30부터 단독 셀 시험도 레일 셀 장면(`scene/cell_scene.usda`, `omnigraph/build_cell_graph.py`로 생성)에서 차를 B에 한 번 세우고, 장착 로봇을 P+에 두어 평벨트에서 전륜 한 쌍을 장착한다. 차 전체(P+ 전륜 → 캐리지 P0 후륜, F·R 체결)는 `./omnigraph/run.sh`로 돌린다. 예전 A 전륜 → B 후륜 → C 체결의 가짜 차량 이동(`--car`, `--fasten`)과 1단계 실행기 `cell_mount_run.py`는 지웠다.
+2026-12-01: 통합 셀로 합치면서 단독 **시험 도구**(반복 벤치 `mount_bench.py`·`bench/`, 간이 셀 `bench_insert.py`, 분석 `analysis/`,
+점검 `cell_check.*`·`cell_feed_check.py`, 진단 `tools/probe_*.py`, 비전 단독 시험, `ros2_nodes/run_ros2_test.sh`)를 지웠다. 결과·원인은
+[트러블슈팅](../docs/troubleshooting/vision_bench.md)에 남아 있다. 장착은 통합 셀(아래 첫 블록)에서 확인한다.
 **Isaac Sim은 한 번에 하나만 돌린다.** 동시에 돌리면 같은 시드라도 결과가 달라진다(TS-22).
 
 ```bash
-~/isaacsim/python.sh wheel_mount_sim/mount_control.py --seed 42 --no-video --out wheel_mount_sim/output/cell/run1        # B, P+에서 앞바퀴 좌우
-MOUNT_FIXED=1 ~/isaacsim/python.sh wheel_mount_sim/mount_control.py --seed 1 --car-dynamic --no-video --out .../fx1        # 고정 셀, 비전 없음(티칭 + 레이저)
-./omnigraph/run.sh                                                                                                     # 차 전체·체결: 레일 셀
-~/isaacsim/python.sh wheel_mount_sim/bench_insert.py --gui --set offsets --out wheel_mount_sim/output/bench/b1                  # 간이 셀(어긋남 0~0.3 mm × 4방향)
-MOUNT_CAMS=zoom_left,zoom_right ~/isaacsim/python.sh wheel_mount_sim/mount_control.py --replay-video .../run1 --t0 17 --t1 31   # 확대 영상
-./wheel_mount_sim/ros2_nodes/run_ros2_test.sh wheel_mount_sim/output/cell/ros2_1 --seed 1                              # ROS 2 (2단계)
+CN7_ROS_DOMAIN=177 ./omnigraph/run_fabric.sh --build --gui --play   # 차 전체(장착·체결·AMR): 레일 셀 통합
+CN7_ROS_DOMAIN=177 ./omnigraph/tools/cell_sequencer.sh --loop        # 다른 터미널: 시퀀서
 ```
 
 ```bash
@@ -65,17 +64,14 @@ Isaac Sim에서 **File → Open**으로 열어 형상·충돌체·관절·재질
 | `scene/wheel_mount.usda` | 장면을 내보낸 USD (Isaac Sim에서 열어 보기용, `--export-usd`로 다시 생성) |
 | `tools/` | 에셋 받기, USD 구조 조사 도구 |
 | `docs/troubleshooting/` | 트러블슈팅 기록과 이미지(노션 「트러블슈팅 → 장착로봇팔」 원본) |
-| `cell_mount.py`, `cell_check.py/.sh` | 조립 셀 라이브 물리에 장착로봇·장착 물리를 넣는 모듈과 셀 안 대기 검사 ([`docs/CELL_INTEGRATION.md`](docs/CELL_INTEGRATION.md)) |
+| `cell_mount.py` | 조립 셀 라이브 물리에 장착로봇·장착 물리를 넣는 모듈 ([`docs/CELL_INTEGRATION.md`](docs/CELL_INTEGRATION.md)) |
 | `mount_control.py` | **장착 제어 라이브러리**(코드는 `cn7_common/mount/`로 옮김, 이 파일은 호환용 연결. `cell_mount`, `cell_layout`, `params`, `scene`, `geom`도 같음. 티칭·설정·출력은 이 폴더에 남음): `CellEnv`(셀·PhysX·기록, OmniGraph용 붙이기 모드 포함)와 `MountSide`(로봇 1대, 단계별 동작). OmniGraph 레일 셀(`omnigraph/cell_runtime`)이 이 모듈을 직접 쓴다. 분리 직후 1단계와 이벤트까지 같음을 확인했고(TS-22), 그 뒤 집기·걸림 복구·레이저 정렬 수정이 들어감 |
-| `mount_bench.py` | 장착 단독 시험 실행기(예전 `mount_control.main()`): 차 B 도킹·로봇 P+에서 전륜 한 쌍, `--car-dynamic`, `--replay-video`. `python.sh mount_control.py ...`도 이 파일을 부른다 |
 | `cell_mount_ros2.py`, `cell_mount_ros2.sh` | 2단계: Isaac Sim 쪽 로봇 제어기(서보·240 Hz 힘 제어·그리퍼)와 가짜 AMR. ROS 2로 단계 명령을 받고 `/Parking`(B 도킹, 한 번)을 보냄 |
 | `ros2_nodes/mount_sequencer.py` | ROS 2 순서 노드(시스템 Jazzy): `/Parking`을 받으면 바퀴마다 단계를 명령하고 `/Mount`로 결과를 냄 |
 | `ros2_config.py` | 토픽 이름·메시지 형식(임시, 한 곳에 모음) |
-| `ros2_nodes/run_ros2_test.sh` | 제어기 + 순서 노드 + `/Mount`·`/Parking` 기록을 한 번에 돌리는 시험 |
 | `docs/STUD_SPEC.md` | 허브 스터드·너트 규격, 장착 쪽과 체결 쪽 형상 비교 |
-| `bench_insert.py` | 삽입·놓기 간이 셀: 허브 코너 + 로봇 + 바퀴만 넣은 셀 N개를 한 장면에서 동시에 계산. 셀마다 어긋남·제어 설정을 다르게 줌(`--variants`), `--gui`로 보면서 계산, `--trace`로 40 Hz 기록 |
-| `config/fixed.json`, `teach/cell_fixed.json` | 고정 셀(`MOUNT_FIXED=1`: 허브 공차 0, 타이어 각도 고정)과 그 티칭값(비전 없이 쓰는 위치) |
-| `cell_layout.py`, `tools/extend_belt_end.py`, `cell_feed_check.py` | 벨트 끝 적재식 공급(연장 벨트, V 끝 스토퍼: `scene/overrides/factory.usda`), 그 검사 |
+| `config/fixed.json`, `teach/cell_fixed.json` | 고정 셀(`MOUNT_FIXED=1`: 허브 공차 0, 레이저 정렬)과 옛 티칭값(`MOUNT_PERCEPTION=teach`일 때만, 기본은 매번 측정: 타이어 회전각 무작위) |
+| `cell_layout.py`, `tools/extend_belt_end.py` | 벨트 끝 적재식 공급(연장 벨트, V 끝 스토퍼: `scene/overrides/factory.usda`) |
 | `docs/GOALS.md` | **목표와 합격 기준** (공정 시간, 단계별 수치 범위와 근거) |
 
 ## 현재 상태 (2026-11-27)

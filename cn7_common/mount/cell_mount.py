@@ -16,7 +16,7 @@ Call `install(stage, stations)` after the stations exist; it returns the arm pat
 """
 import os
 import sys
-from math import pi
+from math import cos, pi, sin, tau
 
 import numpy as np
 
@@ -89,10 +89,19 @@ def _hub(stage, station, M, V):
             stage.GetPrimAtPath(hub+"/"+name).SetActive(False)
     z0, L = P.OFFSET, P.PILOT_LEN
     po = P.PILOT_CONTACT_OFFSET
-    extrude(stage, hub+"/MountSimPilot", circle(0, 0, radius, 144), z0, z0+L-.0015, phys=M["steel"], vis=V["steel"],
-            offset=po)
-    prism(stage, hub+"/MountSimPilotTip", [(x, y, z0+L-.0015) for x, y in circle(0, 0, radius, 144)],
-          [(x, y, z0+L) for x, y in circle(0, 0, radius-.001, 144)], phys=M["steel"], vis=V["steel"], offset=po)
+    # 파일럿은 부채꼴 조각 PILOT_WEDGES개로 나눈다(조각마다 중심 + 원호 점 19개의 볼록 형상). 2026-12-01 레이저 허브 탐침:
+    # 한 덩어리 144각은 PhysX convexHull 쿠킹이 불규칙하게 줄여 끝면 반경 31.88–32.50 mm(설계 32.47)였고, 조각으로 나누면
+    # 꼭짓점이 줄지 않아 원이 그대로 남는다(레이저 상대 오차 1/4, 벤치 T_wedge·L_base 20/20). PhysX 시간은 접촉 중에만 +30 %
+    n, wedges = P.PILOT_SIDES, P.PILOT_WEDGES
+    m = n//wedges
+    zb, zm, zt = z0, z0+L-.0015, z0+L
+    for k in range(wedges):
+        arc = [(k*m+i)*tau/n for i in range(m+1)]
+        loop = [(0., 0.)]+[(radius*cos(a), radius*sin(a)) for a in arc]
+        extrude(stage, hub+f"/MountSimPilot_{k}", loop, zb, zm, phys=M["steel"], vis=V["steel"], offset=po)
+        prism(stage, hub+f"/MountSimPilotTip_{k}", [(x, y, zm) for x, y in loop],
+              [(0., 0., zt)]+[((radius-.001)*cos(a), (radius-.001)*sin(a), zt) for a in arc],
+              phys=M["steel"], vis=V["steel"], offset=po)
     for child in stage.GetPrimAtPath(hub).GetChildren():
         n = child.GetName()
         if n == "Face":
@@ -146,9 +155,11 @@ def _wheel(stage, station, M, V):
         tri = [((x*rb_v/np.hypot(x, y), y*rb_v/np.hypot(x, y)) if f else (x, y)) for (x, y), f in zip(tri, on_bore)]
         z0 = P.OFFSET
         if any(on_bore):
-            low = [((x*(rb_v+ch)/np.hypot(x, y), y*(rb_v+ch)/np.hypot(x, y)) if f else (x, y))
-                   for (x, y), f in zip(tri, on_bore)]
-            p = prism(stage, station.wheel+f"/{name}MSCh", [(x, y, P.OFFSET) for x, y in low],
+            def out(o):                                    # bore vertices pushed out by o (other vertices stay)
+                return [((x*(rb_v+o)/np.hypot(x, y), y*(rb_v+o)/np.hypot(x, y)) if f else (x, y))
+                        for (x, y), f in zip(tri, on_bore)]
+            # 모따기 1.5×45°. 모깎기(3단 조각)는 2026-12-01 20회 중 7회 안착 전에 멈춰(bench K_fil) 쓰지 않는다
+            p = prism(stage, station.wheel+f"/{name}MSCh", [(x, y, P.OFFSET) for x, y in out(ch)],
                       [(x, y, P.OFFSET+ch) for x, y in tri], phys=M["alloy"], offset=P.PAD_CONTACT_OFFSET)
             UsdGeom.Imageable(p).CreatePurposeAttr("guide")
             z0 = P.OFFSET+ch

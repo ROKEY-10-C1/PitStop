@@ -20,7 +20,12 @@ import numpy as np
 # 보어 너머 파일럿 끝(92 + 14 + 20 = 126)이 한 스캔에 들어온다(상대 측정, 2026-11-30). 실제 기종은 이 범위로 고른다
 # 2026-11-30 실제 제품형 외형(높이 35 mm 하우징)이 그리퍼 몸체 아래로 나오게 창을 35 mm 내림: 패드까지 57 mm, 범위 22–92 mm
 STANDOFF = .057                     # 센서 기준 거리(패드 앞면까지, m)
-RANGE = .035                        # 측정 범위 ±
+RANGE = .040                        # 측정 범위 ± (2026-12-01: 35→40 mm, 첫 패스 틈 32.8 mm에서도 파일럿 끝 평면이 범위 안)
+# 2026-12-01: 두 선 모두 휠 중심을 지난다(상대 측정). ±20 mm 비켜 간 선은 다각형 충돌 형상(convexHull 꼭짓점 64개 제한)에서
+# 현 중점이 0.12–0.19 mm 치우쳤다(허브 축 탐침, D_probe). 하우징이 겹치지 않게 각 센서를
+# 자기 선 방향으로 SHIFT만큼 민다(선 A 하우징 x 7–43 mm, 선 B 하우징 x −77–0 mm, 같은 높이). 선 길이 160 mm라 보어 반대쪽
+# 패드도 21 mm 남는다. 몸체(휠 중심 아래 141 mm)에서 세운 브래킷 판에 단다(보이기용, add_bracket)
+SHIFT = .025
 PAD_T = .014                        # 결합면 패드 두께
 PILOT_LEN = .012                    # 허브 파일럿 길이(허브 면에서)
 HALF_LEN = .080                     # 선 반길이
@@ -28,6 +33,13 @@ PITCH = float(os.environ.get("MOUNT_PROFILE_PITCH_MM", ".05")) / 1000
 Z_SIGMA = float(os.environ.get("MOUNT_PROFILE_Z_SIGMA_MM", ".002")) / 1000
 PAD_FRONT_Z = .060                  # 휠 로컬: 결합면 패드 앞면(원점에서)
 BORE_R = .0671 / 2
+
+
+def _pad_depth(hit, dist):
+    """패드 앞면 거리: 기준 거리(STANDOFF) ±5 mm 안의 점의 중앙값. 휠은 그리퍼에 물려 패드가 늘 기준 거리 근처다.
+    2026-12-01: 전체 점의 중앙값은 선을 한쪽으로 민 뒤(SHIFT) 패드 밖 면·파일럿 점이 많아져 패드를 못 잡았다."""
+    near = hit & (np.abs(dist - STANDOFF) < .005)
+    return float(np.median(dist[near])) if near.any() else np.nan
 
 
 def _rot_to(n):
@@ -50,7 +62,7 @@ class LaserProfiler:
         self.s = np.arange(-HALF_LEN, HALF_LEN + 1e-9, PITCH)
         self.lines = (np.array([1., 0., 0.]), np.array([0., 1., 0.]))
         # 두 센서가 가운데서 겹치지 않게 선을 비켜 둔다(선 A: y +20 mm, 선 B: x −20 mm). 현의 중점은 그래도 그 방향 중심 좌표
-        self.offsets = (np.array([0., .020, 0.]), np.array([-.020, 0., 0.]))
+        self.offsets = (np.array([SHIFT, 0., 0.]), np.array([0., SHIFT, 0.]))   # 자기 선 방향으로만 이동(선은 중심을 지남)
         # 보이기(물리 없음): 2D 레이저 프로파일러(Keyence LJ-X·LMI Gocator 계열 모양을 본뜸). 로컬: x = 레이저 선 방향,
         # y = 삼각측량 기준선(발광 창 → 수광 창), z = 위. 아래면(z 0)이 창 면. 측정 중에만 빨간 부채꼴과 면 위 선
         self.roots = []
@@ -74,17 +86,30 @@ class LaserProfiler:
             box(base + "/Receiver", (0., .050, -.0005), (.026, .022, .001), (.05, .05, .07))     # 수광 창(렌즈)
             box(base + "/Cable", (0., .081, .020), (.010, .012, .010), (.08, .08, .08))
             fan = UsdGeom.Mesh.Define(stage, base + "/Fan")       # 발광 창에서 휠 면(−STANDOFF)의 선까지 부채꼴
-            fan.CreatePointsAttr([Gf.Vec3f(0., .005, -.001), Gf.Vec3f(-HALF_LEN, 0., -STANDOFF),
-                                  Gf.Vec3f(HALF_LEN, 0., -STANDOFF)])
+            reach = STANDOFF
+            fan.CreatePointsAttr([Gf.Vec3f(0., .005, -.001), Gf.Vec3f(-HALF_LEN, 0., -reach),
+                                  Gf.Vec3f(HALF_LEN, 0., -reach)])
             fan.CreateFaceVertexCountsAttr([3])
             fan.CreateFaceVertexIndicesAttr([0, 1, 2])
             fan.CreateDoubleSidedAttr(True)
             fan.CreateDisplayColorAttr([Gf.Vec3f(1., .1, .05)])
             fan.CreateDisplayOpacityAttr([.35])
-            line = box(base + "/Line", (0., 0., -STANDOFF + .0004), (2 * HALF_LEN, .0012, .0006), (1., 0., 0.))
+            line = box(base + "/Line", (0., 0., -reach + .0004), (2 * HALF_LEN, .0012, .0006), (1., 0., 0.))
             for prim in (fan, line):
                 prim.CreateVisibilityAttr("invisible")
             self.roots.append((op, (fan, line), u, self.offsets[k]))
+        # 브래킷(보이기용, 2026-12-01): 그리퍼 몸체는 y_G −0.137~+0.027, 앞면 z_G 0.153(scene.CHORD_Y = −R cos 80° = −0.055).
+        # 레이저 하우징 윗면(z_G 0.155)은 몸체 앞면에 붙고, 몸체 위로 나온 부분(y > 0.027)과 D405는 몸체 윗면에서 위로 뻗은
+        # 센서판(20 mm, 아래쪽은 몸체 안에 묻혀 볼트로 고정된 모양)에 단다(스페이서 6.5 mm). 휠·허브와 닿지 않는다. 충돌 형상 없음
+        bxf = UsdGeom.Xform.Define(stage, f"{root}_Bracket")
+        bxf.ClearXformOpOrder()
+        self.bracket_op = bxf.AddTransformOp()
+        alu = (.62, .64, .66)
+        box(f"{root}_Bracket/Plate", (.0175, .0375, .1715), (.205, .095, .020), alu)
+        for k, (u, off) in enumerate(zip(self.lines, self.offsets)):
+            v = np.cross([0., 0., 1.], u)
+            c = off + v * .0375
+            box(f"{root}_Bracket/Spacer{k}", (float(c[0]), float(c[1]), .15825), (.030, .030, .0065), alu)
         self.beam_on = False
 
     def follow(self, RG, oG, beam_on=None):
@@ -92,6 +117,10 @@ class LaserProfiler:
         from pxr import Gf
         if beam_on is not None:
             self.beam_on = beam_on
+        mb = Gf.Matrix4d(1.)
+        mb.SetRotateOnly(Gf.Matrix3d(*np.asarray(RG).T.ravel()))
+        mb.SetTranslateOnly(Gf.Vec3d(*np.asarray(oG, float)))
+        self.bracket_op.Set(mb)
         for k, (op, shapes, u, off) in enumerate(self.roots):
             v = np.cross([0., 0., 1.], u)                    # 선 A 하우징은 +y, 선 B는 −x 쪽으로 뻗는다(겹치지 않게)
             R = RG @ np.column_stack((u, v, [0., 0., 1.]))
@@ -118,13 +147,13 @@ class LaserProfiler:
                 r = sq.raycast_closest(tuple(float(v) for v in o_w), d_world, STANDOFF + RANGE)
                 if r.get("hit"):
                     dist = float(r["distance"])
-                    if dist >= STANDOFF - RANGE:                       # 측정 범위 안만(그 밖은 응답 없음)
+                    if dist >= STANDOFF - RANGE:              # 측정 범위 안만(그 밖은 응답 없음)
                         dist += self.rng.normal(0., Z_SIGMA)
                         hit[i] = True
                         dist_all[i] = dist
                         pts[i] = o_g + np.array([0., 0., -dist])
             out.append((u, hit, pts, dist_all))
-        self.last = [(self.s.copy(), d.copy()) for _, _, _, d in out]     # 그림용(마지막 스캔)
+        self.last = [(self.s + off @ u, d.copy()) for (u, _, _, d), off in zip(out, self.offsets)]  # 그림용(G 좌표)
         return out
 
     @staticmethod
@@ -174,19 +203,47 @@ class LaserProfiler:
         data = self.scan(RG, oG)
         e, diag = [], {}
         for k, (u, hit, _, dist) in enumerate(data):
-            d_pad = np.nanmedian(dist[hit]) if hit.any() else np.nan
+            sk = self.s + self.offsets[k] @ u                   # 선 위 위치(G 좌표, 하우징 이동 반영)
+            d_pad = _pad_depth(hit, dist)
             pad = hit & (np.abs(dist - d_pad) < .003)
-            bore = self._gap_run(self.s, pad)
+            bore = self._gap_run(sk, pad)
             if bore is None:
                 diag["reason"] = "보어 경계 못 찾음"
                 return None, diag
-            pilot_hit = hit & (dist > d_pad + PAD_T + .002)          # 패드보다 깊은 면 = 보어 너머 파일럿 끝
-            pil = self._solid_run(self.s, pilot_hit, *bore)
+            deep = hit & (dist > d_pad + PAD_T + .002)               # 패드보다 깊은 면 = 보어 너머 파일럿 끝
+            inside = deep & (sk > bore[0]) & (sk < bore[1])
+            if not inside.any():
+                diag["reason"] = "파일럿 끝 못 찾음"
+                return None, diag
+            # 2026-12-01: 범위 끝(모따기 경사면에서 잘림) 대신 파일럿 끝 평면의 경계로 판정. 빔이 허브 축에서 기울면(그리퍼가
+            # 휠 기울기만큼 기울어 2 mrad대) 끝면 깊이가 선을 따라 변해(65 mm에서 0.14 mm) 같은 깊이 ±0.1 mm로는 한쪽이
+            # 잘렸다 → 깊이 = c + k·s 직선에 맞추고 그 직선에서 ±0.1 mm. k(선 방향 기울기) = 허브 축의 그 방향 성분
+            d_tip = np.median(dist[inside])
+            near = inside & (np.abs(dist - d_tip) < .0003)
+            k_s, c_s = 0., d_tip
+            for _ in range(3):
+                if near.sum() < 20:
+                    break
+                k_s, c_s = np.polyfit(sk[near], dist[near], 1)
+                near = deep & (np.abs(dist - (c_s + k_s * sk)) < .0001)
+            pilot_hit = near
+            pil = self._solid_run(sk, pilot_hit, *bore)
             if pil is None or pil[1] - pil[0] < BORE_R:
                 diag["reason"] = "파일럿 끝 못 찾음"
                 return None, diag
-            e.append((pil[0] + pil[1]) / 2 - (bore[0] + bore[1]) / 2)
-            in_pil = pilot_hit & (self.s > pil[0]) & (self.s < pil[1])
+            m_p, m_b = (pil[0] + pil[1]) / 2, (bore[0] + bore[1]) / 2
+            # 투영 보정: 빔(−z_G) 방향으로 본 두 중심은 깊이가 D(파일럿 끝 − 패드 앞면, 약 34 mm) 다르다. 허브 축에 수직한
+            # 어긋남 = 투영 어긋남 + k·D (허브 축 a ≈ (k_x, k_y, 1), d⊥ = d − a(a·d))
+            D = float(c_s + k_s * m_p) - d_pad
+            e.append(m_p - m_b + k_s * D)
+            diag.setdefault("tilt_mrad", []).append(round(float(k_s) * 1000, 3))
+            diag.setdefault("tilt_corr_mm", []).append(round(float(k_s * D) * 1000, 4))
+            # 진단(2026-12-01): 휠 쪽(보어 현 중점)과 허브 쪽(파일럿 현 중점)을 따로 남겨 정답과 각각 비교한다
+            diag.setdefault("bore_mid_mm", []).append(round((bore[0] + bore[1]) / 2 * 1000, 4))
+            diag.setdefault("pilot_mid_mm", []).append(round((pil[0] + pil[1]) / 2 * 1000, 4))
+            diag.setdefault("pilot_edges_mm", []).append([round(pil[0] * 1000, 3), round(pil[1] * 1000, 3)])
+            diag.setdefault("bore_edges_mm", []).append([round(bore[0] * 1000, 3), round(bore[1] * 1000, 3)])
+            in_pil = pilot_hit & (sk > pil[0]) & (sk < pil[1])
             diag.setdefault("pilot_chord_mm", []).append(round((pil[1] - pil[0]) * 1000, 3))
             diag.setdefault("hub_gap_mm", []).append(round(float(np.median(dist[in_pil]) - d_pad - PAD_T + PILOT_LEN) * 1000, 2))
         return np.array(e), diag
@@ -196,7 +253,7 @@ class LaserProfiler:
         data = self.scan(RG, oG)
         masks = []
         for _, h, _, d in data:                       # 패드 면만(허브 앞에서는 보어 너머 파일럿도 범위 안일 수 있다)
-            d_pad = np.nanmedian(d[h]) if h.any() else np.nan
+            d_pad = _pad_depth(h, d)
             masks.append(h & (np.abs(d - d_pad) < .003))
         pad = np.concatenate([p[m] for (_, _, p, _), m in zip(data, masks)])
         diag = dict(points=int(len(pad)))
@@ -214,9 +271,9 @@ class LaserProfiler:
         n = n if n[2] > 0 else -n
         diag["plane_rmse_um"] = round(float(np.sqrt(np.mean(((pad[keep] - c) @ n) ** 2))) * 1e6, 2)
         centre = []
-        for m in masks:
+        for (u, _, _, _), off, m in zip(data, self.offsets, masks):
             # 가운데를 지나는 가장 긴 '패드 없음' 구간 = 중심 보어. 경계는 맞음/없음 사이 중간
-            best = self._gap_run(self.s, m)
+            best = self._gap_run(self.s + off @ u, m)
             if best is None or not (1.2 * BORE_R < best[1] - best[0] < 2.2 * BORE_R):
                 diag["reason"] = "중심 보어 경계 못 찾음"
                 return None, None, diag

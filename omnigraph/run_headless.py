@@ -42,6 +42,7 @@ if os.environ.get("CN7_KIT_PROFILE"):
               "--/app/profilerMask=1", "--/plugins/carb.profiler-cpu.plugin/saveProfile=true",
               "--/plugins/carb.profiler-cpu.plugin/compressProfile=false",
               "--/plugins/carb.profiler-cpu.plugin/filePath=" + os.environ["CN7_KIT_PROFILE"]]
+os.environ["CN7_GUI"] = "1" if args.gui else "0"      # 설비가 GUI 전용 창(손목 RGB 등)을 만들지 정한다
 app = SimulationApp({"headless": not args.gui, "multi_gpu": False,
                      "width": 1600, "height": 900, "extra_args": _extra})
 

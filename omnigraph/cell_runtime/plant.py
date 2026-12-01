@@ -32,6 +32,10 @@ BIND_AFTER_STEPS = 3                  # 설비를 만든 뒤 텐서 뷰를 만�
 from cn7_common.contract import WHEELS
 STATION = "B"                         # 차가 도킹하는 유일한 정차점
 VIS_DIAG = float(os.environ.get("CN7_VIS_DIAG", "0") or 0)   # >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그
+# Fabric 실행기(USD writeback 끔): 실행 중 새로 만든 재장전 너트는 PhysX 자세가 화면(Fabric)에 안 실려 매거진 자리에 남아
+# 보였다(2026-12-01: 후륜 체결 뒤 너트가 안 보이다 출차 때 Fitted 사본으로 나타남, CN7_VIS_DIAG USD−PhysX 3.3 m).
+# → 재장전 너트만 물리 없는 화면용 사본을 PhysX 자세로 옮긴다(단독 시험 env._make_proxies와 같은 방식, 물리 영향 없음)
+FABRIC = os.environ.get("CN7_FABRIC") == "1"
 
 
 def _imports():
@@ -95,7 +99,12 @@ class CellPlant:
         with Usd.EditContext(self.stage, self.layer):
             # 캐리지는 시작 위치(rail.home, 평벨트: P+)에 있다(덧씌움 레이어). 장착 로봇도 처음부터 거기에 만든다.
             home = self.rail_cfg.get("home", "P0")
-            self.env = MC.CellEnv(None, int(self.config.get("seed", 1)), stage=self.stage, car_dynamic=True,
+            # 시드는 Play마다 무작위(2026-12-01): 벨트 위 타이어 회전각(cell.Cell: Random(seed).uniform(-180, 180))과
+            # 허브 공차가 매번 달라진다(로그에 남긴다)
+            import secrets
+            seed = secrets.randbits(31)
+            carb.log_warn("[CellGraph] 설비 시드 %d (타이어 회전각·허브 공차)" % seed)
+            self.env = MC.CellEnv(None, seed, stage=self.stage, car_dynamic=True,
                                   out=out, mount_dx=float(self.rail_cfg["positions"][home]))
             self._mount_on_carriages()
             # physics.Cell(start="gate")가 입고 칸 1의 차를 끈다 — 그 차는 보이는 AMR이 실어 온다
@@ -210,6 +219,13 @@ class CellPlant:
         if os.environ.get("CN7_CELL_ONLY_PHYSICS", "0") == "1":   # Fabric 실행기 기본 켬
             self.hold_car()
         carb.log_warn("[CellGraph] 물리 설비 준비: 장착 %s, 체결 %s" % (sorted(self.units), sorted(self.fasten)))
+        try:                                                # 장착 센서 외형·손목 RGB 창(보이기만, 측정·물리 영향 없음)
+            from .sensors import MountSensors
+            with self.edit():
+                self.sensors = MountSensors(self.stage, self.units, os.environ.get("CN7_GUI") == "1")
+        except Exception as error:
+            carb.log_warn("[CellGraph] 장착 센서 외형 실패: %s" % error)
+            self.sensors = None
 
     def edit(self):
         """설비가 USD에 쓰는 값은 모두 설비 레이어에 쓴다(Stop 때 함께 지워짐). 편집 대상이 session이면 session의 값이
@@ -225,10 +241,43 @@ class CellPlant:
     def _show(self, visible):
         token = self.UsdGeom.Tokens.inherited if visible else self.UsdGeom.Tokens.invisible
         root = self.env.ROOT
-        for path in (root + "/CN7", root + "/DockedAMR", root + "/DockLift", root + "/HangerLocator"):
+        for path in (root + "/CN7", root + "/DockedAMR", root + "/DockLift", root + "/HangerLocator", root + "/NutVisuals"):
             prim = self.stage.GetPrimAtPath(path)
             if prim:
                 self.UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(token)
+
+    def _sync_nut_proxies(self):
+        """재장전 너트(…/ReloadedNuts/…)마다 화면용 사본(물리 없음)을 만들고 PhysX 자세로 옮긴다. 원래 너트 Visual은 숨긴다."""
+        from pxr import Gf, Sdf, UsdGeom
+        proxies = self.__dict__.setdefault("_nut_proxies", {})
+        for f in self.fasten.values():
+            for path in f.task.nuts:
+                if "/ReloadedNuts/" not in path or path in proxies:
+                    continue
+                nut = self.stage.GetPrimAtPath(path)
+                refs = nut.GetMetadata("references") if nut else None
+                items = list(refs.GetAddedOrExplicitItems()) if refs else []
+                if not items:
+                    continue
+                name = path.rsplit("/ReloadedNuts/", 1)[-1].replace("/", "_")
+                proxy = UsdGeom.Xform.Define(self.stage, "%s/NutVisuals/%s" % (self.env.ROOT, name))
+                visual = self.stage.DefinePrim(proxy.GetPath().AppendChild("Visual"))   # 자기 자세 연산을 그대로 둔다
+                visual.GetReferences().AddReference(items[0].assetPath, Sdf.Path("/Nut/Visual"))
+                for part, material in (("Hex", "Zinc"), ("Cone", "MachinedAlloy")):
+                    mesh = self.stage.GetPrimAtPath(visual.GetPath().AppendChild(part))
+                    if mesh:
+                        mesh.CreateRelationship("material:binding").SetTargets([Sdf.Path("/Looks/" + material)])
+                vis = self.stage.GetPrimAtPath(path + "/Visual")
+                if vis:
+                    UsdGeom.Imageable(vis).MakeInvisible()
+                proxies[path] = (proxy.AddTranslateOp(), proxy.AddOrientOp())
+        api = self.env.cell.api
+        for path, (op_t, op_q) in proxies.items():
+            r = api.get_rigidbody_transformation(path)
+            if r.get("ret_val"):
+                x, y, z, w = r["rotation"]
+                op_t.Set(Gf.Vec3d(*r["position"]))
+                op_q.Set(Gf.Quatf(float(w), float(x), float(y), float(z)))
 
     def _hide_payload(self):
         """언도크 뒤: 물리 차와 그 위의 휠·체결 너트를 숨긴다(보이는 차가 대신 나간다)."""
@@ -596,6 +645,10 @@ class CellPlant:
             # 머물렀다(2026-11-30 CN7_VIS_DIAG: USD−PhysX 3.3 m). Stop 때 설비 레이어와 함께 지워진다.
             with Usd.EditContext(self.stage, self.layer):
                 self.env.graph_step([self._motion] + [u.tick for u in self.units.values()] + [self._fasten_tick])
+                if FABRIC:
+                    self._sync_nut_proxies()
+                if getattr(self, "sensors", None) is not None:
+                    self.sensors.step()
         except Exception as error:
             import traceback
             traceback.print_exc()

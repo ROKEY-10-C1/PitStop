@@ -52,9 +52,10 @@ GRIP_RAMP_S = float(os.environ.get("MOUNT_GRIP_RAMP_S", "0"))   # s of grip-forc
 RETRY_CLEAR = .014                     # m: jam retry backs off until the wheel is this far from the seat
 RETRY_BACK_MAX = .024                  # m of flange travel at most (studs stay engaged: tips at ~76 mm)
 RELEASE_PRESS = float(os.environ.get("MOUNT_RELEASE_PRESS", "0"))   # N while the jaws open (0 = phase 1)
-FIXED = os.environ.get("MOUNT_FIXED", "0") == "1"   # fixed cell: zero hub tolerances, tires at one spin
-# where positions come from: "vision" (measured, with noise) or "teach" (taught once, no vision at run time)
-PERCEPTION = os.environ.get("MOUNT_PERCEPTION", "teach" if FIXED else "vision")
+FIXED = os.environ.get("MOUNT_FIXED", "0") == "1"   # fixed cell: zero hub tolerances, laser on
+# where positions come from: "vision" (measured, with noise) or "teach" (taught once, no vision at run time).
+# 기본 vision(2026-12-01): 타이어 회전각이 무작위라 집기·정렬을 매번 잰다(손목 카메라 모델 + 레이저). teach는 36° 고정 시절 값
+PERCEPTION = os.environ.get("MOUNT_PERCEPTION", "vision")
 TEACH_FILE = Path(os.environ.get("MOUNT_TEACH_FILE", str(HERE/"teach"/"cell_fixed.json")))
 TEACH_RECORD = os.environ.get("MOUNT_TEACH", "0") == "1"   # re-teach every point in this run
 # laser displacement sensors on the gripper (no camera): 3 on the rim's outboard face (tilt) + 2 on the bead-seat
