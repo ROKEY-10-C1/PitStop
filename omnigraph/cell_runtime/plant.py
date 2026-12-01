@@ -30,6 +30,21 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(_HERE))
 BIND_AFTER_STEPS = 3                  # 설비를 만든 뒤 텐서 뷰를 만들기까지 기다리는 물리 스텝
 from cn7_common.contract import WHEELS
+
+
+def _gui():
+    """손목 RGB·레이저 창을 띄울까. run_headless.py는 CN7_GUI를 정하고, Isaac 앱(run.sh --isaac, GUI Play)은 정하지 않아
+    창이 안 떴다(2026-12-01). 값이 없으면 Kit 앱 창이 있는지로 정한다."""
+    v = os.environ.get("CN7_GUI")
+    if v is not None:
+        return v == "1"
+    try:
+        import omni.appwindow
+        return omni.appwindow.get_default_app_window() is not None
+    except Exception:
+        return False
+
+
 STATION = "B"                         # 차가 도킹하는 유일한 정차점
 OUTLET_INSPECT = os.environ.get("CN7_OUTLET_INSPECT", "1") != "0"   # 배출구 카메라 판별(tire_anomaly/inspection)
 # 배출구 첫 타이어가 결함(흠집·구멍·이질 재질·변형)으로 나올 확률. 0이면 모두 정상. 시드를 주면 같은 결함이 반복된다.
@@ -231,7 +246,7 @@ class CellPlant:
         try:                                                # 장착 센서 외형·손목 RGB 창(보이기만, 측정·물리 영향 없음)
             from .sensors import MountSensors
             with self.edit():
-                self.sensors = MountSensors(self.stage, self.units, os.environ.get("CN7_GUI") == "1")
+                self.sensors = MountSensors(self.stage, self.units, _gui())
         except Exception as error:
             carb.log_warn("[CellGraph] 장착 센서 외형 실패: %s" % error)
             self.sensors = None
