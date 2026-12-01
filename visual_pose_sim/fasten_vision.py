@@ -1,14 +1,58 @@
-"""Single-frame RGB-D target and FL socket error measurements."""
+"""RGB-D observation consensus and FL socket error measurements."""
 
 from copy import copy
+from itertools import combinations
+from time import perf_counter
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial.transform import Rotation
 
 import config
-from evaluator import hub_position, to_world
-from pose_estimator import estimate
+from evaluator import angular_errors, to_world
+from pose_estimator import estimate, rigid_fit
+
+MAX_OBSERVATION_FRAMES = 5
+MIN_AGREEING_FRAMES = 3
+RENDER_SUBFRAMES = 12
+
+
+def match_studs(points, reference):
+    # The detector orders the five studs cyclically, with an arbitrary first stud.
+    return min((np.roll(points, shift, axis=0) for shift in range(config.COUNT)),
+               key=lambda candidate: np.max(np.linalg.norm(candidate - reference, axis=1)))
+
+
+def observation_consensus(samples, settings):
+    from fastening import Pose
+
+    agreed = []
+    for group in combinations(samples, MIN_AGREEING_FRAMES):
+        spread = axis = phase = 0.
+        for (_, points_a, rotation_a), (_, points_b, rotation_b) in combinations(group, 2):
+            spread = max(spread, float(np.max(np.linalg.norm(match_studs(points_b, points_a) - points_a, axis=1))))
+            tilt, twist = angular_errors(rotation_a, rotation_b)
+            axis, phase = max(axis, float(tilt)), max(phase, float(twist))
+        if (spread <= settings.entry_error and axis <= settings.axis_error_deg
+                and phase <= settings.pattern_error_deg):
+            agreed.append((spread, axis, phase, group))
+
+    for spread, axis, phase, group in sorted(agreed, key=lambda item: item[:3]):
+        reference, normal = group[0][1], group[0][2][:, 2]
+        median = np.median([match_studs(points, reference) for _, points, _ in group], axis=0)
+        fit = rigid_fit(median, config.PATTERN, normal)
+        if fit is None:
+            continue
+        center, rotation, _ = fit
+        tips = config.PATTERN @ rotation.T + center
+        hub = Pose(center - rotation @ config.HUB_TO_STUD_CENTER, rotation)
+        return (hub, tips), {
+            "used_frames": [index for index, _, _ in group],
+            "max_spread_mm": 1000 * spread,
+            "max_axis_difference_deg": axis,
+            "max_phase_difference_deg": phase,
+        }
+    return None, {}
 
 
 def capture_target(controller, camera_path, resolution, timestamp):
@@ -32,35 +76,40 @@ def capture_target(controller, camera_path, resolution, timestamp):
     f = width * camera.GetFocalLengthAttr().Get() / camera.GetHorizontalApertureAttr().Get()
     k = np.array([[f, 0., width / 2], [0., f, height / 2], [0., 0., 1.]])
 
+    started = perf_counter()
     product = rep.create.render_product(str(camera_path), resolution, force_new=True)
     rgb_annotator = rep.AnnotatorRegistry.get_annotator("rgb")
     depth_annotator = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
+    samples, frames, attached = [], [], []
+    target, consensus = None, {}
     try:
-        rgb_annotator.attach([product.path])
-        depth_annotator.attach([product.path])
-        rep.orchestrator.step(rt_subframes=4, delta_time=0., pause_timeline=False)
-        rgb = np.asarray(rgb_annotator.get_data()).copy()
-        depth = np.asarray(depth_annotator.get_data(), dtype=np.float32).copy()
+        for annotator in (rgb_annotator, depth_annotator):
+            annotator.attach([product.path])
+            attached.append(annotator)
+        for index in range(1, MAX_OBSERVATION_FRAMES + 1):
+            rep.orchestrator.step(rt_subframes=RENDER_SUBFRAMES, delta_time=0., pause_timeline=False)
+            rgb = np.asarray(rgb_annotator.get_data())
+            depth = np.asarray(depth_annotator.get_data(), dtype=np.float32)
+            if (rgb.dtype != np.uint8 or rgb.shape not in ((height, width, 3), (height, width, 4))
+                    or depth.shape not in ((height, width), (height, width, 1))
+                    or not np.any(np.isfinite(depth) & (depth > 0))):
+                frames.append({"quality": "INVALID", "reason": "Missing or invalid RGB-D buffer"})
+                continue
+            result = estimate(config.ObservationMode.FASTEN, rgb[..., :3], depth.reshape(height, width), k, timestamp)
+            frames.append({"quality": result.quality, "detected": result.detected_feature_count,
+                           "diagnostics": result.diagnostics})
+            if result.quality == "FULL":
+                result = to_world(result, rotation, xyz)
+                orientation = Rotation.from_quat(result.orientation_quaternion).as_matrix()
+                samples.append((index, result.fitted_feature_points, orientation))
+                target, consensus = observation_consensus(samples, controller.config)
+                if target is not None:
+                    break
     finally:
-        depth_annotator.detach([product.path])
-        rgb_annotator.detach([product.path])
+        for annotator in reversed(attached):
+            annotator.detach([product.path])
         product.destroy()
-
-    if (rgb.dtype != np.uint8 or rgb.shape not in ((height, width, 3), (height, width, 4))
-            or depth.shape not in ((height, width), (height, width, 1))
-            or not np.any(np.isfinite(depth) & (depth > 0))):
-        raise RuntimeError(f"Unexpected RGB-D buffer shapes: RGB {rgb.shape}, depth {depth.shape}")
-    result = estimate(config.ObservationMode.FASTEN, rgb[..., :3], depth.reshape(height, width), k, timestamp)
-    return vision_geometry(to_world(result, rotation, xyz))
-
-
-def vision_geometry(result):
-    from fastening import Pose
-
-    if result.quality != "FULL":
-        raise RuntimeError(f"RGB-D {result.quality}: {result.failure_reason or 'Five studs required'}")
-    rotation = Rotation.from_quat(result.orientation_quaternion).as_matrix()
-    return Pose(hub_position(result), rotation), result.fitted_feature_points
+    return target, {"frames": frames, **consensus, "wall_time_s": perf_counter() - started}
 
 
 def start_fastening(controller, target):

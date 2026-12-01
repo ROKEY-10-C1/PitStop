@@ -1,4 +1,4 @@
-"""Run FL fastening from a single wrist-camera RGB-D observation."""
+"""Run FL fastening from a stationary wrist-camera RGB-D observation."""
 
 import argparse
 import json
@@ -263,7 +263,10 @@ def run(app, headless=False):
                 check_observation_phase()
                 print(f"OBSERVATION {step / hz:.3f}s", flush=True)
                 # Capture and estimate at a single physics tick. Only rendering updates here.
-                target = capture_target(controller, camera, RESOLUTION, round(step * 1e9 / hz))
+                target, metrics["vision_observation"] = capture_target(
+                    controller, camera, RESOLUTION, round(step * 1e9 / hz))
+                if target is None:
+                    raise RuntimeError("RGB-D observation did not reach three-frame agreement")
                 metrics["hub_xyz_m"] = target[0].xyz.tolist()
                 metrics["selected_turn_deg"] = start_fastening(controller, target)
                 cycle_started = True
