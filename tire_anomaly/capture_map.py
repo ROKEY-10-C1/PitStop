@@ -1,10 +1,13 @@
 """맵 배출구 카메라로 타이어만 찍어 YOLO 학습 데이터(사진 + 결함 박스 라벨)를 만든다. Isaac GUI 안에서 돈다.
 
-공정 리플레이를 돌리지 않는다. 빌드한 맵(불량 타이어 포함, build.py --random-rejects 1.0)을 열고
-불량 타이어(OutletReject_*, 결함 메시 OutletDefect 포함) 또는 정상 타이어(SupplyWheel_*)를 내부 참조로 복제해
-카메라 아래에 놓는다. 회전·좌우 위치·조명을 무작위로 바꾼 뒤 벨트 방향으로 밀며 몇 장 찍는다
-(판별 노드가 받는 것과 같은 512 모델 입력, inspection/view.model_input).
-결함 메시는 타이어 자산 안에 있어 인스턴스로 공유된다. 라벨(semantics)은 원본 결함 prim에 달면 모든 복제에 간다.
+공정 리플레이를 돌리지 않는다. 빌드한 맵을 열고 배출구 타이어를 세션 레이어에서 시각 0에만 카메라 아래로 옮겨
+회전·좌우 위치·조명을 무작위로 바꾼 뒤 벨트 방향으로 밀며 몇 장 찍는다(판별 노드와 같은 512 모델 입력).
+
+mode
+    overlay (기본) 정상 타이어(SupplyWheel_*)에 타이어마다 다른 결함과 방해 무늬(map_defects.py)를 덮어 찍는다.
+                   결함은 크기·길이·굵기·위치·진하기가 매번 다르고, 먼지·얼룩·각인·휠 얼룩은 라벨 없이 섞인다.
+    baked          빌드에 구운 결함(OutletReject_*, build.py --random-rejects 1.0)을 찍는다. 종류마다 모양이 하나다.
+렌더러가 죽지 않도록 덮을 메시는 렌더 시작 전에 모두 만들어 카메라 밖에 세워 두고, 찍을 때 옮기기만 한다.
 
     # 헤드리스(GUI 없이, 권장): ~/isaacsim/python.sh tire_anomaly/capture_map.py --scene scene/wheel_cell.usda \
     #     --out ~/map_cap/train --tires 300 --seed 1
@@ -38,7 +41,59 @@ def _tires(stage, prefix):
     return [c for o in (root.GetChildren() if root else []) for c in o.GetChildren() if c.GetName().startswith(prefix)]
 
 
-async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_done=None):
+CAP_ROOT = "/World/CaptureOverlay"
+LIB = "/AssetLibrary"
+
+
+def _geometry(stage, tire):
+    """정상 타이어 prim -> map_defects.Geometry (치수는 빌드가 단 cell:* 속성, 고무 윗면은 타이어 원형 메시)."""
+    import re
+
+    from pxr import Usd, UsdGeom
+
+    from tire_anomaly.map_defects import Geometry, Surface
+
+    def attr(name):
+        a = tire.GetAttribute("cell:" + name)
+        return float(a.Get()) if a and a.Get() is not None else None
+
+    inner, outer, rim_width = attr("rimBeadDiameterM") / 2, attr("tireDiameterM") / 2, attr("rimBeadWidthM")
+    lib = stage.GetPrimAtPath(LIB)
+    protos = [c for c in lib.GetChildren() if re.fullmatch(r"Tire_\d+", c.GetName())]
+    best = min(protos, key=lambda c: abs(int(c.GetName().split("_")[1]) * 0.0254 / 2 - inner))
+    points = [tuple(v) for m in Usd.PrimRange(best) if m.IsA(UsdGeom.Mesh)
+              for v in (UsdGeom.Mesh(m).GetPointsAttr().Get() or [])]
+    return Geometry(inner, outer, rim_width, Surface(points)), best.GetName(), len(points)
+
+
+def _overlay(stage, path, geo, defects, nuis, rng, park):
+    """타이어 하나에 덮을 메시 묶음. 결함 묶음(D_k)에만 semantics class를 단다."""
+    from pxr import Gf, UsdGeom, Vt
+
+    from tire_anomaly.inspection.replay_station import _add_class
+    from tire_anomaly.map_defects import defect_parts, nuisance_parts
+
+    root = UsdGeom.Xform.Define(stage, path)
+    root.AddTranslateOp().Set(Gf.Vec3d(*park))
+    root.AddRotateZOp().Set(0.0)
+    groups = [(f"D_{k}", kind, defect_parts(kind, geo, rng)) for k, kind in enumerate(defects)]
+    groups += [(f"N_{k}", None, nuisance_parts(kind, geo, rng)) for k, kind in enumerate(nuis)]
+    for name, kind, parts in groups:
+        group = UsdGeom.Xform.Define(stage, f"{path}/{name}")
+        for part, (pts, counts, idx), rgb in parts:
+            m = UsdGeom.Mesh.Define(stage, f"{path}/{name}/{part}")
+            m.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(*p) for p in pts]))
+            m.CreateFaceVertexCountsAttr(counts)
+            m.CreateFaceVertexIndicesAttr(idx)
+            m.CreateSubdivisionSchemeAttr("none")
+            m.CreateDoubleSidedAttr(True)
+            m.CreateDisplayColorAttr([Gf.Vec3f(*rgb)])
+        if kind:
+            _add_class(group.GetPrim(), kind)
+    return root
+
+
+async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_done=None, mode="overlay"):
     import numpy as np
     import omni.kit.app
     import omni.replicator.core as rep
@@ -60,9 +115,11 @@ async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_d
     focal = float(cam.GetFocalLengthAttr().Get())
     cam_x = UsdGeom.Xformable(cam.GetPrim()).ComputeLocalToWorldTransform(0).ExtractTranslation()[0]
     bad_src, good_src = _tires(stage, "OutletReject_"), _tires(stage, "SupplyWheel_")
-    if not bad_src or not good_src:
-        raise RuntimeError(f"불량 {len(bad_src)}개, 정상 {len(good_src)}개: build.py --random-rejects 1.0 장면을 연다")
-    kinds = label_defects(stage)
+    if mode == "overlay":
+        bad_src = []
+    if not good_src or (mode == "baked" and not bad_src):
+        raise RuntimeError(f"불량 {len(bad_src)}개, 정상 {len(good_src)}개: 맵 장면(baked는 --random-rejects 1.0)을 연다")
+    kinds = label_defects(stage) if mode == "baked" else {}
     import omni.timeline
     from pxr import Usd
 
@@ -92,6 +149,25 @@ async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_d
         x, y, z = spots[str(p.GetPath())]
         park[str(p.GetPath())] = (cam_x + 40.0 + 1.0 * k, y, z)
         place(p, park[str(p.GetPath())], show=True)
+    overlays = {}           # i -> (root prim, 결함 종류 목록, 타이어 prim)
+    if mode == "overlay":
+        from tire_anomaly.map_defects import plan
+        overlay_kinds = [c for c in CLASSES if c != "deformation"]      # 변형은 덮어 그릴 수 없다(형상 변화)
+        geo, proto, npts = _geometry(stage, good_src[0])
+        if stage.GetPrimAtPath(CAP_ROOT):
+            stage.RemovePrim(CAP_ROOT)
+        UsdGeom.Xform.Define(stage, CAP_ROOT)
+        for i in range(tires):
+            if any((out / "images" / lab / f"cap{i:04d}_{frames - 1}_{tag}.png").exists() for lab in ("defect", "good")):
+                continue
+            r = random.Random(seed * 1_000_003 + i + 500_000_000)
+            defects, nuis = plan(r, overlay_kinds, defect_ratio)
+            s_tire = good_src[r.randrange(len(good_src))]
+            x, y, z = spots[str(s_tire.GetPath())]
+            pk = (cam_x + 40.0 + 1.0 * len(good_src) + 0.8 * i, y, z)
+            overlays[i] = (_overlay(stage, f"{CAP_ROOT}/T{i:04d}", geo, defects, nuis, r, pk), defects, s_tire, pk)
+        _log(out, f"overlay: 타이어 원형 {proto}(점 {npts}개), inner {geo.inner:.3f} outer {geo.outer:.3f} "
+                  f"rim {geo.rim_width:.3f}, 덮개 {len(overlays)}개")
     _log(out, f"start: 불량 타이어 {len(bad_src)}개, 정상 {len(good_src)}개, 결함 라벨 {kinds}, 카메라 x {cam_x:.2f} focal {focal}, {tires}개 x {frames}장")
 
     product = rep.create.render_product(CAMERA, (1920, 1080))
@@ -108,11 +184,15 @@ async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_d
             if any((out / "images" / lab / f"cap{i:04d}_{frames - 1}_{tag}.png").exists() for lab in ("defect", "good")):
                 counts["skipped"] += 1
                 continue
-            bad = rng.random() < defect_ratio
-            pool = bad_src if bad else good_src
-            s = pool[rng.randrange(len(pool))]
-            kind = None
-            if bad:
+            ov = overlays.get(i)
+            if ov is not None:
+                bad, s, kind = bool(ov[1]), ov[2], ",".join(ov[1]) or None
+            else:
+                bad = rng.random() < defect_ratio
+                pool = bad_src if bad else good_src
+                s = pool[rng.randrange(len(pool))]
+                kind = None
+            if ov is None and bad:
                 found = [p for p in Usd.PrimRange(s, Usd.TraverseInstanceProxies()) if p.GetName() == "OutletDefect"]
                 kind = defect_kind(found[0]) if found else None
             x0, y0, z = spots[str(s.GetPath())]
@@ -123,6 +203,10 @@ async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_d
             for f in range(frames):
                 dx = -SPAN_X + 2 * SPAN_X * (f + rng.uniform(0.2, 0.8)) / frames
                 place(s, (cam_x + dx, y0 + dy, z), spin, show=True)
+                if ov is not None:
+                    ops = UsdGeom.Xformable(ov[0]).GetOrderedXformOps()
+                    ops[0].Set(type(ops[0].Get())(cam_x + dx, y0 + dy, z))
+                    ops[1].Set(float(spin))
                 await rep.orchestrator.step_async(rt_subframes=4, pause_timeline=False)
                 rgb = np.asarray(rgb_a.get_data())[..., :3]
                 if rgb.size == 0:
@@ -147,6 +231,9 @@ async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_d
                 counts[label] += 1
                 counts["boxes"] += len(rows)
             place(s, park[str(s.GetPath())], show=True)
+            if ov is not None:
+                ops = UsdGeom.Xformable(ov[0]).GetOrderedXformOps()
+                ops[0].Set(type(ops[0].Get())(*ov[3]))
             if i % 20 == 0:
                 _log(out, f"{i}/{tires} {counts} (마지막 {label} {kind})")
     except Exception as error:
@@ -187,6 +274,7 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--tag", default="p9")
     p.add_argument("--defect-ratio", type=float, default=0.7)
+    p.add_argument("--mode", choices=("overlay", "baked"), default="overlay")
     args = p.parse_args(argv)
     repo = str(Path(__file__).resolve().parents[1])
     if repo not in sys.path:
@@ -204,7 +292,7 @@ def main(argv=None):
     while ctx.get_stage_loading_status()[2] > 0:
         sim.update()
     coro = run(args.out, tires=args.tires, frames=args.frames, seed=args.seed, defect_ratio=args.defect_ratio,
-               tag=args.tag)
+               tag=args.tag, mode=args.mode)
     code = 0
     try:
         if hasattr(sim, "run_coroutine"):

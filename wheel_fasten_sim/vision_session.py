@@ -15,7 +15,8 @@ from cn7_common.cell.layout import LAYOUT
 from wheel_fasten_sim.config import (
     CAMERA_HEIGHT_M, DEFAULT_OBSERVATION_DISTANCE, GUI_RENDER_INTERVAL, HUB_TO_STUD_CENTER,
     MAX_OBSERVATION_RETRIES, OBSERVATION_MAX_SHIFT_M, OBSERVATION_MIN_SHIFT_M,
-    OBSERVATION_POSITION_TOLERANCE_M, OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION, Settings,
+    OBSERVATION_POSITION_TOLERANCE_M, OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION,
+    VISION_SPINDLE_DECEL_GAIN, VISION_SPINDLE_RPM, Settings,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -220,8 +221,10 @@ def run_session(app, context, headless, wait_for_play, corner, monitor, start_mo
     if not headless:
         set_camera_view(eye=[8., 8., 5.], target=[3., 1., 1.])
     world.reset()
-    controller = FastenController(
-        task, replace(Settings(), reload_rise_m=candidate["reload_rise_m"]), return_to_park=False)
+    settings = replace(Settings(), reload_rise_m=candidate["reload_rise_m"],
+                       spindle_deg_s=VISION_SPINDLE_RPM * 6.,
+                       spindle_decel_gain=VISION_SPINDLE_DECEL_GAIN)
+    controller = FastenController(task, settings, return_to_park=False)
     print(f"HOME {np.rad2deg(controller.q).tolist()} → OBSERVATION", flush=True)
     interval = max(1, round(hz * GUI_RENDER_INTERVAL))
     settle_steps = round(settle_s * hz)

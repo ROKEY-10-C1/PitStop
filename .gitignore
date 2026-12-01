@@ -42,8 +42,8 @@ wheel_mount_sim/bench/output/
 
 # 배출구 판별: 학습된 모델과 생성 데이터는 저장소에 넣지 않는다
 tire_anomaly/models/*
-# 배출구 판별에 쓰는 YOLO 모델(5.5 MB)만 저장소에 둔다(2026-12-01). 나머지 실험 모델은 각 PC에
-!tire_anomaly/models/yolo11n_mapcap/
+# 배출구 판별에 쓰는 YOLO 모델(5.5 MB, yolo11n_mapcap2)만 저장소에 둔다(2026-12-01). 나머지 실험 모델은 각 PC에
+!tire_anomaly/models/yolo11n_mapcap2/
 tire_anomaly/output/
 # 반복 벤치 결과 (크기 큼)
 wheel_mount_sim/bench/output/
