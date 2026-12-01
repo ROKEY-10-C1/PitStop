@@ -137,6 +137,7 @@ class AlignSteps:
                                  it=0, change_mm=None)      # 화면 표시용(omnigraph/cell_runtime/sensors.py), 제어에 안 씀
         for it in range(max(passes, LASER_MAX_PASSES)):
             R_GW, p_GW = self.laser_measure()
+            self.wheel_RG, self.wheel_pG = np.asarray(R_GW, float), np.asarray(p_GW, float)   # 허브 앞 기울기 보정에 씀
             change = None if prev is None else float(np.linalg.norm(p_GW-prev))*1000
             self.laser_status.update(it=it+1, change_mm=change)
             if it >= passes and prev is not None and np.linalg.norm(p_GW-prev) <= LASER_STABLE_MM/1000.:
@@ -158,35 +159,67 @@ class AlignSteps:
             self.env.laser[self.label].follow(*self.grip_frame(), beam_on=False)
         self.RG_t, self.oG_t = RG_t, oG_t
 
-    def relative_align(self, RG_t, o, axis, passes=4, done_mm=.010):
-        """허브 앞(스터드 직전)에서 휠–허브 상대 측정(실제 레이저, env.laser): 빔이 보어를 지나 허브 파일럿 끝을 보게 해 보어 중심과
-        파일럿 중심의 차이를 그리퍼 기준으로 재고 그만큼 옆으로 옮긴다. 로봇 자세 오차(관절 처짐 0.2 mm)와 상관없이 휠을 허브
-        축에 맞춘다(2026-11-30). 결과 위치는 self.rel_o."""
+    def relative_align(self, RG_t, o, axis, passes=8, done_mm=.010, done_mrad=.3):
+        """허브 앞(스터드 직전)에서 실제 레이저로 허브를 잰다(정답·설계값에 기대지 않음, 2026-12-01). 빔이 보어를 지나 허브 파일럿
+        끝면을 본다:
+          옆 어긋남  보어 현 중점(휠)과 파일럿 끝면 현 중점(허브)의 차이 → 그만큼 옆으로
+          축 기울기  파일럿 끝면 깊이의 선 방향 기울기(두 선) = 허브 축 → 그리퍼 안 휠 축(laser_align)과 맞게 그리퍼를 돌림
+          축 거리    파일럿 끝면 깊이 → 휠 결합면–허브 면 거리 = 남은 압입량
+        결과: self.rel_o(시작 위치), self.RG_t(자세), self.axis_meas(허브 축, World), self.hub_gap_meas(남은 압입량)."""
         real = self.env.laser[self.label]
+        R_t, o = np.asarray(RG_t, float), np.asarray(o, float)
+        w_G = getattr(self, "wheel_RG", np.eye(3))[:, 2]
+        p_G = getattr(self, "wheel_pG", np.zeros(3))
+        axis_m, gap_m = np.asarray(axis, float), None
         for it in range(passes):
             RG, oG = self.grip_frame()
             real.follow(RG, oG, beam_on=True)
             e, diag = real.measure_relative(RG, oG)
+            # 평가용 정답(기록만, 제어에 안 씀)
             rel, _ = self.seat()
-            gt = float(np.hypot(rel[0], rel[1]))*1000          # 평가용 정답(휠 중심의 허브 축 밖 거리), 제어에는 안 씀
+            gt = float(np.hypot(rel[0], rel[1]))*1000
             Rh, oh = self.pose(self.station.hub_path)
             _, ow = self.pose(self.station.wheel)
             d = oh-ow
-            d = d-Rh[:, 2]*(d@Rh[:, 2])                        # 허브 축에 수직인 성분(허브 − 휠)
-            true_e = RG.T@d                                     # 그리퍼 기준(레이저 e와 같은 정의)
-            self.event(f"laser_rel_{it}", e_mm=None if e is None else [round(float(v)*1000, 4) for v in e],
-                       true_e_mm=[round(float(v)*1000, 4) for v in true_e[:2]], true_radial_mm=round(gt, 4), **diag)
+            d = d-Rh[:, 2]*(d@Rh[:, 2])
+            true_e = RG.T@d
             if e is None:
+                self.event(f"laser_rel_{it}", **diag)
                 raise StopSide("relative laser failed: " + diag.get("reason", ""), "laser")
-            if float(np.linalg.norm(e))*1000 < done_mm:
+            k = np.array(diag["tilt_mrad"], float)/1000
+            n_h = np.array([k[0], k[1], 1.])
+            n_h /= np.linalg.norm(n_h)                         # 허브 축(G, 바깥 = 그리퍼 쪽)
+            axis_m = RG@n_h
+            gap_m = float(np.median(diag["hub_gap_mm"]))/1000
+            ang = float(np.arccos(np.clip(w_G@n_h, -1., 1.)))
+            self.event(f"laser_rel_{it}", e_mm=[round(float(v)*1000, 4) for v in e], tilt_mrad=round(ang*1000, 3),
+                       hub_gap_mm=round(gap_m*1000, 3), true_gap_mm=round(float(rel[2])*1000, 3),
+                       true_tilt_mrad=round(float(np.arccos(np.clip((RG.T@Rh[:, 2])@n_h, -1, 1)))*1000, 3),
+                       true_e_mm=[round(float(v)*1000, 4) for v in true_e[:2]], true_radial_mm=round(gt, 4),
+                       line_tilt_mrad=diag.get("tilt_mrad"), line_gap_mm=diag.get("hub_gap_mm"))
+            getattr(self, "laser_status", {}).update(rel_mm=float(np.linalg.norm(e))*1000, tilt_mrad=ang*1000,
+                                                     hub_gap_mm=gap_m*1000)   # 화면 표시용(측정값)
+            lat_ok = float(np.linalg.norm(e))*1000 < done_mm
+            if ang*1000 > done_mrad:
+                # 기울기: 그리퍼 안 휠 축 w_G를 허브 축 n_h로 돌린다(휠 중심 그대로). 돌린 뒤 다시 잰다
+                c = np.cross(w_G, n_h)
+                R_c = S.rot(c/np.linalg.norm(c), float(np.degrees(ang)))
+                R_new = R_t@R_c
+                o_new = o+R_t@p_G-R_new@p_G
+                yield from self.move_joints(self.solve(R_new, o_new, self.q[:6]), scale=.05)
+                yield from self.wait(.15)
+                R_t, o = R_new, o_new
+                continue
+            if lat_ok:
                 break
             shift = RG@np.array([e[0], e[1], 0.])
-            shift = shift-axis*(shift@axis)
-            yield from self.move_line(RG_t, o, o+shift, .005)
+            shift = shift-axis_m*(shift@axis_m)
+            yield from self.move_line(R_t, o, o+shift, .005)
             yield from self.wait(.15)
             o = o+shift
-            self.oG_t = self.oG_t+shift                       # 삽입 기준선도 같이 옮긴다
-        self.rel_o = o
+        self.rel_o, self.RG_t = o, R_t
+        self.axis_meas = axis_m
+        self.hub_gap_meas = gap_m
         real.follow(*self.grip_frame(), beam_on=False)
 
     def _pose_diag(self, RG_t, oG_t):

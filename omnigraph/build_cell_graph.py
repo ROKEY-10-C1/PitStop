@@ -59,7 +59,7 @@ CONFIG = "cell_runtime.json"
 GRAPH = "/World/CellGraph"
 # 같은 LAN(FastDDS 허용 10.10.0.x)에 다른 PC의 셀이 domain 177로 떠 있으면 /clock·상태 토픽이 섞인다(2026-11-29).
 # 혼자 시험할 때는 CN7_ROS_DOMAIN으로 다른 domain을 쓴다(시퀀서도 같은 값: tools/cell_sequencer.sh).
-DOMAIN_ID = int(os.environ.get("CN7_ROS_DOMAIN", "177"))
+DOMAIN_ID = int(os.environ.get("CN7_ROS_DOMAIN", "102"))   # 기본 102(2026-12-01 사용자)
 END_TIME_S = 1e6
 # None이면 실제 /wheel_cell/amr_release만 기다림. 환경 변수 CN7_AUTO_RELEASE(초 또는 none)로 바꿀 수 있다.
 # 자동 허가여도 시뮬레이터 내부 인터록(체결 완료·후륜 유지)은 그대로 확인한다.

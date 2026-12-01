@@ -1,6 +1,7 @@
 """통합 셀 장착 로봇 센서 보이기(2026-12-01): 레이저 프로파일러 2대·D405 손목 카메라 외형과 손목 RGB 확인 창.
 
-측정은 하지 않는다(통합 셀은 티칭 + 레이저 잡음 모델, cn7_common/mount/control_base). 외형은 그리퍼 PhysX 자세를 따라가고,
+2026-12-01부터 측정도 한다: 손목 D405(렌더 RGB-D → WHEEL_MODE)로 타이어 위치·회전각, 레이저 프로파일러(빔 레이캐스트)로 그리퍼 안
+휠과 허브 앞 휠–허브 상대 위치(env.wrist·env.laser). 외형은 그리퍼 PhysX 자세를 따라가고,
 센서가 켜지는 구간에만 빔·화면을 보인다:
     카메라  타이어를 기다리며 집으러 내려가기까지(phase wait_tire·approach·descend) + 꺼진 뒤 HOLD_S → 'Wrist RGB' 창
             (2026-12-01: approach만 켜니 너무 짧게 켜졌다 꺼졌다)
@@ -33,18 +34,31 @@ class MountSensors:
     def __init__(self, stage, units, gui):
         if _VISION not in sys.path:
             sys.path.insert(0, _VISION)
-        from gripper_camera import D405Rig
+        from gripper_camera import D405Rig, GripperCamera
         from laser_profiler import LaserProfiler
         self.units = units                  # {"L"/"R": MountSide}
         self.rigs = {}
-        for side, u in units.items():
-            cam = D405Rig(stage, f"/World/MountCams/Wrist{u.label}")
-            laser = LaserProfiler(stage, u.label, np.random.default_rng(0))
+        self.measuring = []
+        for k, (side, u) in enumerate(sorted(units.items())):
+            # 2026-12-01: 측정도 실제 센서로 — 손목 D405 렌더 영상(WHEEL_MODE)으로 타이어, 레이저 빔 레이캐스트로 그리퍼 안 휠과
+            # 휠–허브 상대 위치. 제어 코드(cn7_common/mount)는 env.wrist·env.laser가 있으면 정답 대신 이것만 쓴다
+            env = u.env
+            try:
+                cam = GripperCamera(None, stage, u.label)
+                cam.sync = getattr(env, "sync_proxies", None)
+                env.__dict__.setdefault("wrist", {})[u.label] = cam
+                self.measuring.append("wrist " + u.label)
+            except Exception as error:
+                carb.log_warn("[CellGraph] 손목 D405 측정 카메라 실패(외형만): %s" % error)
+                cam = D405Rig(stage, f"/World/MountCams/Wrist{u.label}")
+            laser = LaserProfiler(stage, u.label, np.random.default_rng([int(getattr(env, "seed", 0)), k, 7]))
+            env.__dict__.setdefault("laser", {})[u.label] = laser
+            self.measuring.append("laser " + u.label)
             self.rigs[side] = (cam, laser)
         self.stage = stage
         self.gui, self.windows, self.n, self.cam_until = gui, {}, 0, {}
         self.laser_until, self.laser_last, self.zoom_ops = {}, {}, {}
-        carb.log_warn("[CellGraph] 장착 센서 외형 %s (카메라 켜질 때만 RGB 창)" % sorted(self.rigs))
+        carb.log_warn("[CellGraph] 장착 센서 %s: 실제 측정 %s (카메라 켜질 때만 RGB 창)" % (sorted(self.rigs), self.measuring))
 
     def step(self):
         self.n += 1
@@ -88,24 +102,25 @@ class MountSensors:
         return "Pick angle %.1f deg\n(done <= %.1f deg)" % (deg, PICK_DONE_DEG)
 
     def _laser_text(self, side, u, beam):
-        """레이저 확대 창 글자: 휠–허브 중심 어긋남(mm)과 레이저 정렬 완료 기준(side_align.laser_align)."""
-        try:
-            rel, _ = u.seat()
-            mm = float(np.hypot(rel[0], rel[1])) * 1000.
-        except Exception:
-            return ""
+        """레이저 확대 창 글자: 레이저가 잰 값만(정답 아님). 정렬 = 그리퍼 안 휠 측정 변화와 완료 기준(side_align.laser_align),
+        허브 앞 = 레이저가 잰 휠–허브 반경 어긋남(relative_align), 끼우는 중 = 남은 이동량(로봇 엔코더)."""
         st = getattr(u, "laser_status", None) or {}
+        rel = st.get("rel_mm")
+        mm = float(rel) if rel is not None else float(st.get("change_mm") or 0.)
         crit = "done: >= %d passes and change <= %.2f mm (max %d)" % (st.get("passes", 2), st.get("stable_mm", .02),
                                                                  st.get("max", 5))
+        ch = st.get("change_mm")
+        prog = "pass %d" % st.get("it", 0) + ("" if ch is None else ", change %.3f mm" % ch)
         if beam:
-            self.laser_last[side] = mm
-            ch = st.get("change_mm")
-            prog = "pass %d" % st.get("it", 0) + ("" if ch is None else ", change %.3f mm" % ch)
-            return "Wheel-hub error %.3f mm\n%s\n%s\n(pilot clearance %.2f mm)" % (mm, prog, crit, PILOT_CLEAR_MM)
-        done = "Wheel-hub error %.3f mm  COMPLETE\n%s" % (self.laser_last.get(side, mm), crit)
+            return "Laser: wheel in gripper\n%s\n%s" % (prog, crit)
+        head = "Laser: aligned  COMPLETE (%s)" % prog
+        if rel is not None:
+            head += "\nHub (laser): offset %.3f mm, tilt %.2f mrad, gap %.1f mm\n(pilot clearance %.2f mm)" % (
+                mm, st.get("tilt_mrad", 0.), st.get("hub_gap_mm", 0.), PILOT_CLEAR_MM)
         if u.phase == "insert":
-            return done + "\nInserting, gap %.1f mm" % max(float(rel[2]) * 1000., 0.)
-        return done + "\nMOUNTED"
+            left = getattr(u, "ins_left_mm", None)
+            return head + ("\nInserting" if left is None else "\nInserting, travel left %.1f mm" % left)
+        return head + "\nMOUNTED"
 
     # ---- 레이저 확대 카메라: 그리퍼 앞·위에서 허브 앞 틈과 레이저 부채꼴을 내려다본다(단독 시험 'Hub back'과 같은 자리)
     ZOOM_G = (.50, .25, .35, 0., -.02, .09)        # 눈 x,y,z, 볼 곳 x,y,z (그리퍼 프레임 G, m)

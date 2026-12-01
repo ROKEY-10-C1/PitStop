@@ -29,40 +29,39 @@ class PickSteps:
                    across_mm=round(getattr(st.zone, "across_mm", 0.), 2))
 
     def measure_pick(self):
-        """Vision at the pick point (overhead camera): wheel centre and spin; hub stud angle at the car. Not a
-        generator (no time passes). Sets the grip yaws for pick()."""
+        """Pick-point measurement: wheel centre and spin from the wrist D405 (WHEEL_MODE on the rendered RGB-D),
+        hub stud angle from the hub design value. Generator: the camera frame arrives over a few physics steps while
+        the robot holds still (2026-12-01: 통합 셀에서 정답 대신 실제 영상 측정). Sets the grip yaws for pick()."""
         st = self.station
         self.t0 = self.env.t
-
-        def compute(noise):
-            Rw, ow = self.pose(st.wheel)
-            spin = degrees(atan2(Rw[1, 0], Rw[0, 0]))
-            wrist = getattr(self.env, "wrist", {}).get(self.label)
-            if wrist is not None:
-                # 손목 카메라(env.wrist가 있을 때, 2026-11-30 반복 벤치에서 검증): 정답 대신 WHEEL_MODE 추정. 정답과의 차이는 기록만 한다
-                from gripper_camera import measure
-                ov, sv, res = measure(wrist, *self.grip_frame(), save=str(self.env.out/f"wrist_{st.name}"))
-                if ov is None:
-                    self.event("vision_failed", reason=getattr(res, "failure_reason", "no frame"))
-                    raise StopSide("wheel vision failed", "vision")
-                d_spin = (sv - spin + 36.) % 72. - 36.
-                self.event("vision_pick", err_mm=[round(float(v)*1000, 3) for v in ov-ow],
-                           spin_err_deg=round(float(d_spin), 3), holes=int(res.detected_feature_count),
-                           rmse_mm=round(float(res.pattern_rmse)*1000, 3), proc_s=round(res.processing_time, 3))
-                ow, spin = ov, sv
-                noise = False
-            Rh, _ = self.pose(st.hub_path)
-            Rk, _ = self.pose(self.contact)
-            xh = Rk.T@Rh[:, 0]
-            hub_deg = degrees(atan2(xh[1], xh[0]))
-            if noise:
-                ow = ow+self.rng.normal(0, CENTER_NOISE, 3)*np.array([1, 1, 0])
-                spin += self.rng.normal(0, NOISE_DEG)
-                hub_deg += self.rng.normal(0, NOISE_DEG)
-            return dict(ow=ow.tolist(), spin=float(spin), hub_deg=float(hub_deg))
-        # flat belt (rail cell): the pick point is elsewhere (P+), so its taught values carry the pick x
-        m = self.taught(f"{st.name}:pick" + (f":x{L.PICK_X:.3f}" if L.FLAT else ""), compute)
-        ow, spin, hub_deg = np.array(m["ow"]), m["spin"], m["hub_deg"]
+        _, _, hub_deg = self.hub_design()
+        wrist = getattr(self.env, "wrist", {}).get(self.label)
+        if wrist is not None:
+            from gripper_camera import estimate_shot
+            RG, oG = self.grip_frame()
+            shot = yield from wrist.capture_frames(RG, oG, hold=self.command)
+            ov, sv, res = estimate_shot(shot, save=str(self.env.out/f"wrist_{st.name}"))
+            if ov is None:
+                self.event("vision_failed", reason=getattr(res, "failure_reason", "no frame"))
+                raise StopSide("wheel vision failed", "vision")
+            Rw, ow_true = self.pose(st.wheel)                  # 평가용 정답(기록만, 제어에 안 씀)
+            d_spin = (sv - degrees(atan2(Rw[1, 0], Rw[0, 0])) + 36.) % 72. - 36.
+            self.event("vision_pick", err_mm=[round(float(v)*1000, 3) for v in ov-ow_true],
+                       spin_err_deg=round(float(d_spin), 3), holes=int(res.detected_feature_count),
+                       rmse_mm=round(float(res.pattern_rmse)*1000, 3), proc_s=round(res.processing_time, 3))
+            ow, spin = np.asarray(ov, float), float(sv)
+        else:
+            # 카메라가 없을 때(단독 계산 시험): 교시값 또는 정답 + 잡음 모델. 통합 셀은 카메라를 쓴다(sensors.MountSensors)
+            def compute(noise):
+                Rw, ow = self.pose(st.wheel)
+                spin = degrees(atan2(Rw[1, 0], Rw[0, 0]))
+                if noise:
+                    ow = ow+self.rng.normal(0, CENTER_NOISE, 3)*np.array([1, 1, 0])
+                    spin += self.rng.normal(0, NOISE_DEG)
+                return dict(ow=ow.tolist(), spin=float(spin))
+            m = self.taught(f"{st.name}:pick" + (f":x{L.PICK_X:.3f}" if L.FLAT else ""), compute)
+            ow, spin = np.array(m["ow"]), m["spin"]
+            self.event("perception_model", note="no wrist camera: modelled measurement")
         # the wheel x axis ends up at (180 - g) in the knuckle frame on the left (R_mount has a 180 deg turn about
         # the hub axis) and at -g on the right, and must sit on a stud
         g = ((180. if self.side > 0 else 0.)-hub_deg) % 72.

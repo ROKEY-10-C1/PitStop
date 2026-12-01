@@ -65,6 +65,13 @@ LASER = os.environ.get("MOUNT_LASER", "1" if FIXED else "0") == "1"
 LASER_SIGMA_MM = float(os.environ.get("MOUNT_LASER_SIGMA_MM", ".005"))
 LASER_SIGMA_DEG = float(os.environ.get("MOUNT_LASER_SIGMA_DEG", ".005"))
 LASER_MAX_PASSES = int(os.environ.get("MOUNT_LASER_MAX_PASSES", "5"))       # 레이저 정렬 최대 횟수
+# 허브 설계값을 일부러 틀리게 주는 크기(시험용, 2026-12-01: 제어가 허브 정답에 기대지 않는지 확인). 기본 0 = 설계값 그대로.
+# 위치·기울기·거리는 허브 앞 레이저가 재므로 ±2 mm·0.5°에도 장착된다(시험 셀 19/20). 스터드 위상은 아직 재지 않아 0.5° 오차에서
+# 구멍–스터드 1.8 mm 어긋남 → 걸림 재시도 5회·실패 1(오차 0: 20/20, 재시도 1). docs/troubleshooting/vision_bench.md 22절
+HUB_NOM_MM = float(os.environ.get("MOUNT_HUB_NOMINAL_MM", "0"))          # 위치, 축마다 ±
+HUB_NOM_DEG = float(os.environ.get("MOUNT_HUB_NOMINAL_DEG", "0"))        # 축 기울기 ±
+HUB_NOM_PHASE = float(os.environ.get("MOUNT_HUB_NOMINAL_PHASE_DEG", "0"))     # 스터드 각도 ±
+APPROACH_GAP = float(os.environ.get("MOUNT_APPROACH_GAP_MM", "34"))/1000      # 레이저 상대 측정 위치(남은 틈)
 LASER_STABLE_MM = float(os.environ.get("MOUNT_LASER_STABLE_MM", ".02"))      # 이 이하로 변하면 휠이 멈춘 것으로 봄
 RETRY_BACK = .016                      # m of flange travel backed off on a jam (no vision: fixed amount)
 K_DIR = Path.home()/"isaacsim/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n"

@@ -13,8 +13,18 @@
 **Isaac Sim은 한 번에 하나만 돌린다.** 동시에 돌리면 같은 시드라도 결과가 달라진다(TS-22).
 
 ```bash
-CN7_ROS_DOMAIN=177 ./omnigraph/run_fabric.sh --build --gui --play   # 차 전체(장착·체결·AMR): 레일 셀 통합
-CN7_ROS_DOMAIN=177 ./omnigraph/tools/cell_sequencer.sh --loop        # 다른 터미널: 시퀀서
+./omnigraph/run_fabric.sh --build --gui --play   # 차 전체(장착·체결·AMR): 레일 셀 통합 (기본 domain 102)
+./omnigraph/tools/cell_sequencer.sh --loop        # 다른 터미널: 시퀀서
+```
+
+장착 시험 셀(2026-12-01): 같은 장면·같은 제어·같은 실제 센서(손목 D405, 레이저)로 **장착 구간만**(차는 처음부터 B, 전륜 두 대) 빠르게
+돌린다. AMR·체결·ROS 없음, 1회 약 100 s. 작업자 0은 GUI로 뜬다.
+
+```bash
+~/isaacsim/python.sh wheel_mount_sim/mount_test.py --seed 3 --gui                     # 한 번
+wheel_mount_sim/bench/run_mount_test.sh <이름> 1 10 -j 3                                 # 10 시드 × 전륜 2 = 20바퀴, 3개 병렬
+MOUNT_HUB_NOMINAL_MM=2 MOUNT_HUB_NOMINAL_DEG=.5 wheel_mount_sim/bench/run_mount_test.sh nom2 1 10 -j 3   # 허브 설계값 오차
+python3 wheel_mount_sim/bench/summarize.py wheel_mount_sim/bench/output/<이름>          # 요약(실행 끝에 자동)
 ```
 
 ```bash

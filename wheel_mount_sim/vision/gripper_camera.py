@@ -113,7 +113,7 @@ class GripperCamera:
             self.inspect_op = ixf.AddTransformOp()
         self.product = rep.create.render_product(self.path, (WIDTH, HEIGHT), force_new=True)
         self.capture = _Capture(omni.usd.get_context(), self.product, rep)
-        for _ in range(2):
+        for _ in range(2 if app is not None else 0):       # 통합 셀(OmniGraph 안)은 app 없이 만든다
             app.update()
         self.shots = 0                     # 찍은 횟수(GUI 창이 찍은 직후에만 잠깐 갱신하는 데 씀)
         self.power(False)
@@ -148,6 +148,47 @@ class GripperCamera:
             mi.SetTranslateOnly(Gf.Vec3d(*eye))
             self.inspect_op.Set(mi)
         return R, p
+
+    def capture_frames(self, RG, oG, hold=None, max_steps=120):
+        """비동기 촬영(통합 셀, 2026-12-01): 카메라를 그리퍼 자세에 두고 켠 뒤 물리 스텝을 넘기며(로봇은 hold()로 제자리) 새 렌더
+        프레임을 기다린다. OmniGraph 안에서는 렌더를 직접 돌릴 수 없어서다. generator, 반환은 grab()과 같다.
+        단독 실행(시험 셀 wheel_mount_sim/mount_test.py, app 있음)은 그 자리에서 렌더해 찍는다(grab)."""
+        if self.app is not None:
+            shot = self.grab(RG, oG)
+            if hold is not None:
+                hold()
+            yield
+            return shot
+        if self.sync is not None:
+            self.sync()
+        R, p = self.follow(RG, oG)
+        cap = self.capture
+        self.power(True)
+        try:
+            for _ in range(3):                             # 켠 직후(예전 자세) 프레임은 버린다
+                if hold is not None:
+                    hold()
+                yield
+            cap.frame, cap.requested = None, True
+            for _ in range(max_steps):
+                if self.sync is not None:
+                    self.sync()
+                if hold is not None:
+                    hold()
+                yield
+                if not cap.requested:
+                    break
+            frame = cap.frame
+        finally:
+            cap.requested = False
+            self.power(False)
+        self.shots += 1
+        if frame is None:
+            return None
+        _, rgb, depth = frame
+        if getattr(rgb, "ndim", 0) != 3 or getattr(depth, "ndim", 0) != 2:
+            return None
+        return np.asarray(rgb)[..., :3], np.asarray(depth, np.float32), self.k, R, p
 
     def grab(self, RG, oG):
         """카메라를 그리퍼 자세에 두고(물리 진행 없이) RGB-D 한 장. 반환 (rgb, depth m, K, R_cam, p_cam)."""
@@ -216,20 +257,20 @@ class GripperCamera:
 
 def measure(cam, RG, oG, save=None):
     """그리퍼 자세에서 찍어 WHEEL_MODE로 잰 World 휠 원점·회전각(°, 72° 주기 대표값)과 PoseResult. 실패면 (None, None, result)."""
+    return estimate_shot(cam.grab(RG, oG), save)
+
+
+def estimate_shot(shot, save=None):
+    """찍은 RGB-D 한 장(grab/capture_frames 반환) → WHEEL_MODE로 잰 World 휠 원점·회전각(°)과 PoseResult. 실패면 (None, None, result)."""
     from scipy.spatial.transform import Rotation
     from wheel_mode import estimate_wheel, wheel_origin
-    shot = cam.grab(RG, oG)
     if shot is None:
         return None, None, None
     rgb, depth, k, R_cam, p_cam = shot
-    print("WRIST frame", getattr(rgb, "shape", None), getattr(rgb, "dtype", None), getattr(depth, "shape", None),
-          float(np.nanmin(depth)) if getattr(depth, "size", 0) else None, flush=True)
     if save is not None:                               # 확인용: 찍은 영상(시야·손가락 가림)
-        os.makedirs(os.path.dirname(save), exist_ok=True)
-        np.save(save + "_rgb.npy", np.asarray(rgb))
-        np.save(save + "_depth.npy", np.asarray(depth))
-        try:                                           # 보기용 PNG(RGB, 깊이 색칠 0.15–0.60 m)
+        try:
             import cv2
+            os.makedirs(os.path.dirname(save), exist_ok=True)
             cv2.imwrite(save + "_rgb.png", np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]))
             d = np.nan_to_num(np.asarray(depth, np.float32), nan=.6, posinf=.6)
             u8 = (255 * (1 - np.clip((d - .15) / .45, 0, 1))).astype(np.uint8)

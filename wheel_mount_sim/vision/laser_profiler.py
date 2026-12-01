@@ -33,6 +33,7 @@ PITCH = float(os.environ.get("MOUNT_PROFILE_PITCH_MM", ".05")) / 1000
 Z_SIGMA = float(os.environ.get("MOUNT_PROFILE_Z_SIGMA_MM", ".002")) / 1000
 PAD_FRONT_Z = .060                  # 휠 로컬: 결합면 패드 앞면(원점에서)
 BORE_R = .0671 / 2
+PILOT_END_R = .06694 / 2 - .001    # 도면: 허브 파일럿 끝면 반경(Ø66.94 − 끝 모따기 1 mm, cn7_common/mount/cell_mount._hub)
 
 
 def _pad_depth(hit, dist):
@@ -197,6 +198,34 @@ class LaserProfiler:
             i = j
         return best
 
+    @staticmethod
+    def _edge_run(s, solid, lo, hi):
+        """(lo, hi) 안의 가장 긴 '맞음' 구간이 한쪽 끝(보어 가장자리)에 붙어 있으면 (안쪽 경계 lo, hi, 붙은 쪽 −1/+1)."""
+        idx = np.where((s > lo) & (s < hi))[0]
+        if len(idx) < 3:
+            return None
+        best, i = None, 0
+        sol = solid[idx]
+        while i < len(idx):
+            if not sol[i]:
+                i += 1
+                continue
+            j = i
+            while j < len(idx) and sol[j]:
+                j += 1
+            if best is None or j - i > best[1] - best[0]:
+                best = (i, j)
+            i = j
+        if best is None:
+            return None
+        i, j = best
+        at_lo, at_hi = i == 0, j == len(idx)
+        if at_lo == at_hi or s[idx[j - 1]] - s[idx[i]] < BORE_R:
+            return None
+        a = s[idx[i]] if at_lo else (s[idx[i - 1]] + s[idx[i]]) / 2
+        b = s[idx[j - 1]] if at_hi else (s[idx[j - 1]] + s[idx[j]]) / 2
+        return a, b, (-1 if at_lo else 1)
+
     def measure_relative(self, RG, oG):
         """허브 앞(스터드 직전)에서: 빔이 보어를 지나 허브 파일럿 끝을 본다. 선마다 보어 현 중점(휠)과 파일럿 끝면 현 중점(허브)의
         차이 = 그 방향의 휠–허브 상대 어긋남. 반환 (e_G (2,) 허브 − 휠, 진단). 실패면 (None, 진단)."""
@@ -228,10 +257,20 @@ class LaserProfiler:
                 near = deep & (np.abs(dist - (c_s + k_s * sk)) < .0001)
             pilot_hit = near
             pil = self._solid_run(sk, pilot_hit, *bore)
+            m_b = (bore[0] + bore[1]) / 2
             if pil is None or pil[1] - pil[0] < BORE_R:
-                diag["reason"] = "파일럿 끝 못 찾음"
-                return None, diag
-            m_p, m_b = (pil[0] + pil[1]) / 2, (bore[0] + bore[1]) / 2
+                # 한쪽 경계만 보임(2026-12-01): 휠–허브가 1 mm 넘게 어긋나면 파일럿 끝면 한쪽이 보어 가장자리(패드) 뒤로 숨는다.
+                # 보이는 쪽 경계 + 도면의 파일럿 끝면 반경으로 중심을 어림한다(한 번 옮긴 뒤 다음 측정은 양쪽 경계로 정밀하게)
+                one = self._edge_run(sk, pilot_hit, *bore)
+                if one is None:
+                    diag["reason"] = "파일럿 끝 못 찾음"
+                    return None, diag
+                lo, hi, side = one
+                m_p = hi - PILOT_END_R if side < 0 else lo + PILOT_END_R
+                pil = (lo, hi)
+                diag.setdefault("one_sided", []).append(k)
+            else:
+                m_p = (pil[0] + pil[1]) / 2
             # 투영 보정: 빔(−z_G) 방향으로 본 두 중심은 깊이가 D(파일럿 끝 − 패드 앞면, 약 34 mm) 다르다. 허브 축에 수직한
             # 어긋남 = 투영 어긋남 + k·D (허브 축 a ≈ (k_x, k_y, 1), d⊥ = d − a(a·d))
             D = float(c_s + k_s * m_p) - d_pad

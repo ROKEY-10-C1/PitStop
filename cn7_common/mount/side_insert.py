@@ -31,6 +31,7 @@ class InsertSteps:
             st["f_ax"] = f_ax
             f_lat = st["Ff"]-f_ax*axis
             left = expect-st["s"]                          # travel to the seat known from vision
+            self.ins_left_mm = max(left, 0.)*1000          # 화면 표시용
             in_pilot = zone[0] < left < zone[1]
             n_lat = np.linalg.norm(f_lat)
             dead, rate = (z_dead, z_rate) if in_pilot else (lat_dead, lat_rate)
@@ -235,7 +236,7 @@ class InsertSteps:
                        after_mm=[round(float(x2[i])*1000, 3) for i in self.rcc],
                        radial_mm=round(float(np.hypot(rel[0], rel[1]))*1000, 3))
         RG_t, oG_t, gap_pre = self.RG_t, self.oG_t, self.gap_pre
-        near = oG_t-axis*(gap_pre-.032)
+        near = oG_t-axis*(gap_pre-APPROACH_GAP)         # 레이저 상대 측정 위치(설계값 기준, 오차 ±2 mm에도 스터드 앞)
         tare = self.ft_world()
         self.tare_free = tare
         # 빠른 접근 멈춤: 스터드 끝이 닿을 수 있는 곳(남은 틈 < 32 + 10 mm)에서만 400 N. 그보다 멀면 닿을 것이 없으니
@@ -243,19 +244,29 @@ class InsertSteps:
         # 느린 힘 제어로 밀었다(2026-11-30, 원인 조사 중) — 그런 힘은 이벤트로 남긴다.
         flagged = {}
 
+        o_seat0 = oG_t-axis*gap_pre                       # 측정으로 정한 안착 위치(그리퍼 원점)
+
         def stop():
             f = float(np.linalg.norm(self.ft_world()-tare))
-            gap = float(self.seat()[0][2])
-            if f > F_STOP and gap > .032+.010 and not flagged:
+            # 남은 틈: 로봇 자세(그리퍼)와 측정으로 정한 안착 위치의 축 방향 거리(2026-12-01: 휠–허브 정답 대신)
+            gap = float((self.grip_frame()[1]-o_seat0)@axis)
+            if f > F_STOP and gap > APPROACH_GAP+.010 and not flagged:
                 flagged["f"] = f
                 self.event("approach_force", force_N=round(f, 1), wheel_gap_mm=round(gap*1000, 1))
-            return (f > F_STOP and gap <= .032+.010) or f > 2*F_STOP
+            return (f > F_STOP and gap <= APPROACH_GAP+.010) or f > 2*F_STOP
         yield from self.move_line(RG_t, oG_t, near, .100 if FAST else .020, stop=stop)
-        if getattr(self.env, "laser", None) and not flagged:
+        # 계획한 측정 위치까지 왔으면(빈 공간에서 읽힌 가짜 힘으로 표시만 된 경우 포함) 레이저로 허브를 잰다. 2026-12-01: 접근 시작에
+        # 아무 데도 안 닿았는데 478 N이 읽혀 측정을 건너뛰고 설계 근삿값(2 mm 어긋남)으로 밀어 9 mm에서 걸렸다
+        reached = float((np.asarray(self.stopped_at)-o_seat0)@axis) > APPROACH_GAP-.002
+        if getattr(self.env, "laser", None) and reached:
             # 실제 레이저(반복 벤치 C): 스터드 직전에서 휠–허브 상대 측정 후 옆으로 맞추고 삽입
             yield from self.relative_align(RG_t, np.asarray(self.stopped_at), axis)
-            self.stopped_at = self.rel_o
-            oG_t = self.oG_t
+            # 레이저가 잰 허브(축·거리)로 바꾼다: 압입 방향 = 측정 허브 축, 남은 압입량 = 측정 휠–허브 거리
+            self.stopped_at, RG_t = self.rel_o, self.RG_t
+            if self.hub_gap_meas is not None:
+                axis = self.axis_meas
+                self.axis = axis
+                self.oG_t = oG_t = self.rel_o-axis*self.hub_gap_meas+axis*gap_pre
         expect = float((np.asarray(self.stopped_at)-(oG_t-axis*gap_pre))@axis)      # travel left to the seat
         yield from self.force_insert(RG_t, np.asarray(self.stopped_at), axis, v=.020 if FAST else .010, expect=expect)
         # jam recovery: back off out of the pilot (still on the studs), measure again and press again
@@ -277,15 +288,25 @@ class InsertSteps:
                     o_seat = self.oG_t-axis*gap_pre+lat
                     yield from self.force_insert(RG_t, o_now, axis, v=.010, expect=float((o_now-o_seat)@axis))
                     continue
-            if PERCEPTION == "teach":
-                # no vision: back the flange off a fixed 16 mm (the wheel follows only part of it, the tire stretches
+            if PERCEPTION == "teach" or getattr(self.env, "laser", None):
+                # 센서만으로(2026-12-01: 실제 레이저도 이 길): back the flange off a fixed 16 mm (the wheel follows only part of it, the tire stretches
                 # in the shoes), return to the taught axis line and press again with the travel known from the teach
                 o_seat = self.oG_t-axis*gap_pre
                 o_now = np.asarray(self.stopped_at)
                 o_back = o_seat+axis*float((o_now-o_seat)@axis+RETRY_BACK)
                 yield from self.move_line(RG_t, o_now, o_back, .010)
                 yield from self.wait(.1)
-                if LASER:                                   # measure the wheel in the gripper again
+                if getattr(self.env, "laser", None):
+                    # 실제 레이저(2026-12-01): 물러난 자리에서 허브를 다시 잰다(옆·기울기·거리). 설계값으로 다시 맞추면 안 된다
+                    yield from self.relative_align(RG_t, o_back, axis)
+                    o_back, RG_t = np.asarray(self.rel_o), self.RG_t
+                    if self.hub_gap_meas is not None:
+                        axis = self.axis_meas
+                        self.axis = axis
+                        o_seat = o_back-axis*self.hub_gap_meas
+                        self.oG_t = o_seat+axis*gap_pre
+                    self.RG_t = RG_t
+                elif LASER:                                 # measure the wheel in the gripper again (noise model)
                     gap_b = float((o_back-o_seat)@axis)+0.
                     yield from self.laser_align(passes=1, gap=gap_b)
                     o_back, o_seat = np.asarray(self.oG_t), self.oG_t-axis*gap_b
