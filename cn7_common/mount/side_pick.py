@@ -33,6 +33,7 @@ class PickSteps:
         hub stud angle from the hub design value. Generator: the camera frame arrives over a few physics steps while
         the robot holds still (2026-12-01: 통합 셀에서 정답 대신 실제 영상 측정). Sets the grip yaws for pick()."""
         self.stud_status = None                               # 스터드 위상 창 글자(side_align.stud_align)는 바퀴마다 새로
+        self.gap_corr = None                                  # 남은 거리 창 표시의 레이저 보정(side_insert.laser_search)도 바퀴마다 새로
         st = self.station
         self.t0 = self.env.t
         _, _, hub_deg = self.hub_design()

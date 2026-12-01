@@ -208,6 +208,13 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
                 R = S.rot(tilt_axis/np.linalg.norm(tilt_axis), rng.uniform(-HUB_NOM_DEG, HUB_NOM_DEG))@R
                 o = np.array(v["o"])+rng.uniform(-HUB_NOM_MM, HUB_NOM_MM, 3)/1000
                 v = dict(R=R.tolist(), o=o.tolist(), deg=v["deg"])
+            if PERCEPTION != "teach" and HUB_PHASE:
+                # 시험(2026-12-01 사용자): 허브 스터드 각도가 설계값과 다르게(바퀴마다 ±HUB_PHASE 무작위) — 실제 허브를 돌린 것과
+                # 로봇 쪽에서는 같다(로봇은 설계 각도로 집고, 허브 앞 D405가 실제 위상을 찾아 돌려야 한다)
+                rng = np.random.default_rng([int(self.env.seed), sum(map(ord, st.name)), 31])
+                d_phase = float(rng.uniform(-HUB_PHASE, HUB_PHASE))
+                v = dict(R=(np.array(v["R"])@S.rot((0, 0, 1), d_phase)).tolist(), o=v["o"], deg=v["deg"]+d_phase)
+                self.event("hub_phase_test", design_minus_true_deg=round(d_phase, 3))
             store[st.name] = v
             Rt, ot = self.pose(st.hub_path)                    # 평가용 정답(기록만)
             self.event("hub_design", hub_deg=round(v["deg"], 3),

@@ -230,6 +230,13 @@ class InsertSteps:
             real.follow(*self.grip_frame(), beam_on=False)
             self.event("laser_search_failed")
             return False
+        # 창 표시용: 로봇 자세·설계값 어림 틈과 레이저가 잰 틈의 차이(omnigraph/cell_runtime/sensors.py가 남은 거리 표시에 더함)
+        try:
+            RG, oG = self.grip_frame()
+            Rh, oh = self.hub_pose()
+            self.gap_corr = found-float((oG+RG@np.asarray(getattr(self, "wheel_pG", np.zeros(3)), float)-oh)@Rh[:, 2])
+        except Exception:
+            self.gap_corr = None
         o_meas = o-axis*(found-APPROACH_GAP)
         yield from self.move_line(RG_t, o, o_meas, .010, stop=stop)
         yield from self.wait(.1)
