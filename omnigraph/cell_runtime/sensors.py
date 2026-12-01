@@ -31,7 +31,8 @@ PILOT_CLEAR_MM = .08                        # 파일럿–보어 반경 여유(p
 
 
 class MountSensors:
-    def __init__(self, stage, units, gui):
+    def __init__(self, stage, units, gui, cams=None, lasers=None):
+        """cams·lasers: 이미 만든 측정 센서(단독 시험 셀 wheel_mount_sim/mount_test.py가 넘김). 없으면 여기서 만든다."""
         if _VISION not in sys.path:
             sys.path.insert(0, _VISION)
         from gripper_camera import D405Rig, GripperCamera
@@ -43,6 +44,10 @@ class MountSensors:
             # 2026-12-01: 측정도 실제 센서로 — 손목 D405 렌더 영상(WHEEL_MODE)으로 타이어, 레이저 빔 레이캐스트로 그리퍼 안 휠과
             # 휠–허브 상대 위치. 제어 코드(cn7_common/mount)는 env.wrist·env.laser가 있으면 정답 대신 이것만 쓴다
             env = u.env
+            if cams is not None and lasers is not None:
+                self.rigs[side] = (cams[u.label], lasers[u.label])
+                self.measuring.append("given " + u.label)
+                continue
             try:
                 cam = GripperCamera(None, stage, u.label)
                 cam.sync = getattr(env, "sync_proxies", None)
@@ -76,7 +81,10 @@ class MountSensors:
             if not ui_now:
                 continue
             t = u.env.t
-            if u.phase in CAMERA_PHASES:
+            stud = getattr(u, "stud_status", None)
+            # 허브 앞 대기 위치(120 mm, align)부터 스터드 위상 확인(34 mm)이 끝날 때까지도 창을 띄운다(2026-12-01 사용자)
+            at_hub = u.phase == "align" or (u.phase == "insert" and stud is None)
+            if u.phase in CAMERA_PHASES or at_hub or (stud and stud.get("active")):
                 self.cam_until[side] = t + HOLD_S
             px, py_cam, py_laser = _corner(u.label)
             self._window(("cam", side), TITLE.get(u.label, "Wrist RGB " + u.label), cam.path,
@@ -90,7 +98,13 @@ class MountSensors:
 
     # ---- 화면 수치
     def _camera_text(self, u, RG):
-        """손목 카메라 창 글자: 집기 자세까지 남은 각도(그리퍼 ↔ 집기 목표 회전), 다 오면 Complete."""
+        """손목 카메라 창 글자: 집기 자세까지 남은 각도(그리퍼 ↔ 집기 목표 회전), 다 오면 Complete.
+        허브 앞에서는 스터드 위상(D405가 잰 값, side_align.stud_align)."""
+        stud = getattr(u, "stud_status", None)
+        if stud and (stud.get("active") or u.env.t - stud.get("t", -9.) < HOLD_S + .1):
+            return stud.get("text", "")
+        if u.phase in ("align", "insert"):
+            return "Hub ahead: stud check at 34 mm\n(D405 through the bolt holes)"
         target = getattr(u, "R_pick", None)
         if u.phase == "wait_tire" or target is None:
             spin = getattr(u, "pick_spin_world", None)

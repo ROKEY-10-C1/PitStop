@@ -184,16 +184,30 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
             v = self.taught(f"{st.name}:hub", compute) if PERCEPTION == "teach" else compute(False)
             if "deg" not in v:
                 v = dict(v, deg=compute(False)["deg"])
-            if PERCEPTION != "teach" and (HUB_NOM_MM or HUB_NOM_DEG or HUB_NOM_PHASE):
-                # 설계값은 근삿값으로만(2026-12-01 사용자): 일부러 틀리게 줘서 제어가 이 값에 기대지 않고 레이저로 허브를 찾는지
-                # 확인한다. 위치 ±HUB_NOM_MM(축마다), 축 기울기 ±HUB_NOM_DEG, 스터드 각도 ±HUB_NOM_PHASE
+            if PERCEPTION != "teach" and (DOCK_MM or DOCK_YAW):
+                # AMR 도킹 오차(2026-12-01 사용자: 주목표): 실제 차 = 기준 차를 셀 바닥에서 yaw만큼 돌리고 x·y·z만큼 옮긴 것.
+                # 로봇은 기준(설계)만 안다 → 설계값 = 실제 허브에 그 변환의 역을 씌운 값. 차 한 대 = 한 변환(네 허브 같이)
+                T = self.env.__dict__.get("dock_err")
+                if T is None:
+                    rng = np.random.default_rng([int(self.env.seed), 23])
+                    d = rng.uniform(-DOCK_MM, DOCK_MM, 3)/1000
+                    yaw = float(rng.uniform(-DOCK_YAW, DOCK_YAW))
+                    hubs = [self.pose(s_.hub_path)[1] for f in (True, False) for s_ in self.env.stations(front=f).values()]
+                    pivot = np.mean(hubs, 0)                     # 차 가운데(네 허브 평균), 바닥 높이 무관(yaw만)
+                    T = self.env.dock_err = dict(d=d, yaw=yaw, pivot=pivot)
+                    self.event("dock_error", dx_mm=round(d[0]*1000, 3), dy_mm=round(d[1]*1000, 3), dz_mm=round(d[2]*1000, 3),
+                               yaw_deg=round(yaw, 4))
+                Rz = S.rot((0, 0, 1), -T["yaw"])
+                o = Rz@(np.array(v["o"])-T["pivot"]-T["d"])+T["pivot"]
+                v = dict(R=(Rz@np.array(v["R"])).tolist(), o=o.tolist(), deg=v["deg"])
+            elif PERCEPTION != "teach" and (HUB_NOM_MM or HUB_NOM_DEG):
+                # 허브 설계값만 따로 틀리게(바퀴마다 다름): 위치 ±HUB_NOM_MM(축마다), 축 기울기 ±HUB_NOM_DEG
                 rng = np.random.default_rng([int(self.env.seed), sum(map(ord, st.name)), 11])
                 R = np.array(v["R"])
                 tilt_axis = R@np.r_[rng.normal(0, 1, 2), 0.]
                 R = S.rot(tilt_axis/np.linalg.norm(tilt_axis), rng.uniform(-HUB_NOM_DEG, HUB_NOM_DEG))@R
                 o = np.array(v["o"])+rng.uniform(-HUB_NOM_MM, HUB_NOM_MM, 3)/1000
-                d_phase = rng.uniform(-HUB_NOM_PHASE, HUB_NOM_PHASE)
-                v = dict(R=(R@S.rot((0, 0, 1), d_phase)).tolist(), o=o.tolist(), deg=v["deg"]+d_phase)
+                v = dict(R=R.tolist(), o=o.tolist(), deg=v["deg"])
             store[st.name] = v
             Rt, ot = self.pose(st.hub_path)                    # 평가용 정답(기록만)
             self.event("hub_design", hub_deg=round(v["deg"], 3),

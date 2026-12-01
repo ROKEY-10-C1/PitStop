@@ -18,14 +18,20 @@
 ```
 
 장착 시험 셀(2026-12-01): 같은 장면·같은 제어·같은 실제 센서(손목 D405, 레이저)로 **장착 구간만**(차는 처음부터 B, 전륜 두 대) 빠르게
-돌린다. AMR·체결·ROS 없음, 1회 약 100 s. 작업자 0은 GUI로 뜬다.
+돌린다. AMR·체결·ROS 없음, 1회 약 110 s. 작업자 0은 GUI로 뜨고(통합 셀과 같은 손목 D405·레이저 창과 수치), 병렬은 느려서
+한 번에 하나(`-j 1`)를 권한다.
 
 ```bash
 ~/isaacsim/python.sh wheel_mount_sim/mount_test.py --seed 3 --gui                     # 한 번
-wheel_mount_sim/bench/run_mount_test.sh <이름> 1 10 -j 3                                 # 10 시드 × 전륜 2 = 20바퀴, 3개 병렬
-MOUNT_HUB_NOMINAL_MM=2 MOUNT_HUB_NOMINAL_DEG=.5 wheel_mount_sim/bench/run_mount_test.sh nom2 1 10 -j 3   # 허브 설계값 오차
-python3 wheel_mount_sim/bench/summarize.py wheel_mount_sim/bench/output/<이름>          # 요약(실행 끝에 자동)
+wheel_mount_sim/bench/run_mount_test.sh <이름> 1 5 -j 1                                  # 5 시드 × 전륜 2 = 10바퀴
+MOUNT_DOCK_MM=5 MOUNT_DOCK_YAW_DEG=.5 wheel_mount_sim/bench/run_mount_test.sh dock 1 5   # AMR 도킹 오차(차 x·y·z ±5 mm, 진입 각 ±0.5°)
+MOUNT_HUB_NOMINAL_MM=2 MOUNT_HUB_NOMINAL_DEG=.5 wheel_mount_sim/bench/run_mount_test.sh nom2 1 5   # 허브마다 따로 설계값 오차
+python3 wheel_mount_sim/bench/summarize.py wheel_mount_sim/bench/output/<이름>          # 요약(실행 끝에 자동): 입력 오차 → 단계별 흡수 → 결과
 ```
+
+AMR 도킹 오차는 시드마다 차 한 대에 한 변환(차 가운데 기준 yaw + x·y·z)이다. 로봇은 기준 위치만 알고, 레이저로 찾으며 다가가기
+(설계 틈 58 mm에서 시작, 파일럿이 안 보이면 5 mm씩) → 허브 34 mm 앞 레이저 옆·기울기 보정 → 손목 D405 스터드 위상 확인(볼트 구멍
+너머 스터드 끝) → 순응 압입 순서로 흡수한다. 스터드 각도는 브레이크로 고정이라 위상 보정은 작은 값만 한다(`MOUNT_STUD_VISION=0`이면 끔).
 
 ```bash
 ./wheel_mount_sim/tools/fetch_assets.sh                          # 처음 한 번: RS080N USD 받기 (커밋하지 않음)
