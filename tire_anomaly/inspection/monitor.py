@@ -123,13 +123,12 @@ class InspectionMonitor:
         self._fonts = {}
         self.provider = ui.ByteImageProvider()
         self.text_provider = ui.ByteImageProvider()
-        self.defect_provider = ui.ByteImageProvider()     # 마지막 불량 사진 + 문제 부분 빨간 박스
         self.window = ui.Window(PANEL_WINDOW, width=610, height=640)
         with self.window.frame:
             with ui.VStack(spacing=4):
-                with ui.HStack(spacing=8, height=280):
-                    ui.ImageWithProvider(self.provider, width=280, height=280)
-                    ui.ImageWithProvider(self.defect_provider, width=280, height=280)
+                # 마지막 불량 사진(+ 문제 부분 빨간 박스)을 가운데에 둔다
+                ui.ImageWithProvider(self.provider, height=280, alignment=ui.Alignment.CENTER,
+                                     fill_policy=ui.IwpFillPolicy.IWP_PRESERVE_ASPECT_FIT)
                 ui.ImageWithProvider(self.text_provider, width=self.TEXT_SIZE[0], height=self.TEXT_SIZE[1])
         self.window.focus()
         self._last_defect = None

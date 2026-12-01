@@ -167,13 +167,18 @@ SDG 단계의 모델 비교(검증 200장, mAP50/mAP50-95/ms)는 YOLO11n 1.000/0
 # Isaac PC (GUI 불필요). 빌드 -> 촬영 -> 학습 -> 시험. 로그 ~/tire_capture_pipeline.log, 결과 ~/<모델 이름>_eval.md
 bash tire_anomaly/capture_pipeline.sh                 # 빌드부터
 SKIP_BUILD=1 bash tire_anomaly/capture_pipeline.sh    # 빌드된 장면으로
+# 3차: 11n·11s를 사전학습에서 같은 데이터로 따로 학습(이름 <모델>_mapcap3), 실사 정상 사진을 배경으로 추가
+CN7_MODELS="yolo11n.pt yolo11s.pt" CN7_REAL_BG=~/real_bg/images SKIP_BUILD=1 bash tire_anomaly/capture_pipeline.sh
 ```
+
+촬영 폴더(`CN7_CAP_DIR`, 기본 `~/map_cap_v3`)는 지우고 다시 찍는다. 이전 촬영 `CN7_CAP_PREV`(기본 `~/map_cap_v2`)는 학습·시험에, 1차 `CN7_CAP_OLD`(`~/map_cap`)는 시험에만 쓴다. 결과는 `~/<TAG>_eval_<촬영 폴더>.md`.
 
 촬영 주의(2026-12-01에 겪음)
 - 타이어 prim이 인스턴스라 결함은 `Usd.TraverseInstanceProxies()`로 찾는다.
 - 촬영 중에 prim을 지웠다 만들거나 보였다 숨기면 렌더러(Fabric 장면 전달)가 죽었다. 모든 타이어를 보이게 두고 카메라 밖에 세워 둔 뒤 옮기기만 한다.
 - Fabric 장면 전달을 끄면 박스 라벨이 엉뚱한 메시(타이어 전체, 스포크)에 붙었다. 끄지 않는다.
 - 전체 촬영 전에 타이어 10여 개로 찍고, 박스를 그려 눈으로 확인한다.
+- 헤드리스 촬영을 GUI Isaac·학습과 동시에 돌리면 렌더러가 죽었다(`Rendering failed`, 16 GB GPU). 촬영은 다른 GPU 작업이 없을 때 한다.
 
 ### 1차 결과: 고정 모양 결함 (`yolo11n_mapcap`, 지금은 쓰지 않음)
 
@@ -187,7 +192,7 @@ SKIP_BUILD=1 bash tire_anomaly/capture_pipeline.sh    # 빌드된 장면으로
 
 ![리플레이 판별 화면](docs/yolo_replay_sim.jpg)
 
-### 2차: 결함 다양화 + 헷갈리는 정상 무늬 (`yolo11n_mapcap2`, 현재 판별 모델)
+### 2차: 결함 다양화 + 헷갈리는 정상 무늬 (`yolo11n_mapcap2`)
 
 빌드에 구운 결함은 종류마다 모양이 하나라 모델이 그 모양만 외운다. 그래서 `capture_map.py --mode overlay`(기본)로 바꿨다. 정상 타이어 위에 **타이어마다 다른 결함 메시**를 덮어 찍는다(`map_defects.py`). 메시는 렌더 시작 전에 모두 만들어 카메라 밖에 세워 두고, 찍을 때 타이어와 같은 위치·회전으로 옮긴다. 다시 빌드할 필요가 없다.
 
@@ -228,6 +233,99 @@ SKIP_BUILD=1 bash tire_anomaly/capture_pipeline.sh    # 빌드된 장면으로
 - 실제 카메라 사진(sim-to-real)
 - 위에서만 보므로 아랫면 옆면과 트레드 결함은 볼 수 없다.
 - 변형(deformation)은 맵 데이터에 없다(SDG 학습분만).
+
+### 3차: 실사 대응 무늬 + 11n·11s 비교 (`yolo11s_mapcap3`, 현재 판별 모델)
+
+실사 바퀴 정면 사진(Wikimedia Commons, 맵 구도로 자르거나 벨트 위에 합성)으로 `yolo11n_mapcap2`를 시험했더니 정상 12장 중 11장(합성)·8장(원래 배경)을 불량으로 판정했다. 먼지 낀 고무, 사이드월 글자, 반사를 이질 재질로 보고, 휠 반사광을 휠 긁힘으로, 철제 휠의 원래 구멍을 구멍으로 봤다. 맵 렌더에만 맞춰져 있었다.
+
+바꾼 것
+- 라벨 없는 정상 무늬 추가(`map_defects.py`): 큰 상표 글자(밝은 글자 줄), 휠 반사광(림을 따라 넓은 밝은 띠), 고무 밝기(옆면 전체, 어두운 무채색 0.03~0.08)
+- 갈색·변색 고무는 공장 출하품에 없으므로 정상이 아니라 이질 재질 결함이다. 이질 재질의 15%는 옆면 한 바퀴 전체 변색이다.
+- 실사 정상 바퀴 사진 196장(Commons "The tire wheel of" 시리즈, 전시장 새 타이어, 흐리거나 바래 보이는 3장 제외, 시험 사진 제외)을 라벨 없는 배경으로 추가
+- 1차 촬영(종류마다 결함 모양 하나)은 학습에서 뺐다(시험셋만 남김).
+- SDG 검증의 mAP50 1.000은 검증이 쉬워 나온 값이라 모델 선택 근거가 못 된다. 11n·11s를 사전학습(`yolo11n.pt`, `yolo11s.pt`)에서 같은 데이터로 40 epoch씩 학습해 비교한다.
+
+데이터: 3차 촬영 2400장 + 2차 2400장 + 맵 정상 배경 396장 + 실사 정상 196장, 9:1로 검증을 뗐다. 학습 시간은 11n 15분, 11s 26분(10.10.0.2 RTX 5080 Laptop).
+
+결과(conf 0.25, 타이어 단위)
+
+| 시험셋 | 11n_mapcap3 불량 / 오검출 / 종류 | 11s_mapcap3 불량 / 오검출 / 종류 |
+|---|---|---|
+| 3차 (타이어 80개) | 56/58 / 0/22 / 51/56 | 58/58 / 0/22 / 54/58 |
+| 2차 (타이어 80개) | 57/58 / 0/22 / 50/57 | 58/58 / 0/22 / 51/58 |
+| 1차 (타이어 60개, 학습 제외) | 40/41 / 0/19 / 40/40 | 40/41 / 0/19 / 40/40 |
+
+- 시험셋 80개는 1개 차이가 1.7%p라 두 모델을 가르기에 작아 새 시드로 타이어 400개를 더 찍어 다시 비교했다(아래 "맵 400").
+
+#### 시험한 모델
+
+| 모델 | 구조 | 출처·가중치 | 학습 데이터 | 클래스 | 라이선스 |
+|---|---|---|---|---|---|
+| `yolo11s_mapcap3` (우리, 현재 판별) | YOLO11s 검출 | `tire_anomaly/models/yolo11s_mapcap3/weights/best.pt`(19 MB, git에 있음, 학습 기록 10.10.0.2 `~/yolo_runs/yolo11s_mapcap3`) | 3차 데이터(위), `yolo11s.pt`에서 40 epoch | 긁힘, 구멍, 이질 재질, 휠 긁힘, 휠 찍힘, 변형 | 우리 |
+| `yolo11n_mapcap3` (우리) | YOLO11n 검출 | `~/yolo_runs/yolo11n_mapcap3/weights/best.pt` | 같음, `yolo11n.pt`에서 40 epoch | 같음 | 우리 |
+| `yolo11n_mapcap2` (우리, 이전 판별) | YOLO11n 검출 | `tire_anomaly/models/yolo11n_mapcap2/weights/best.pt` | 2차·1차 촬영 + 맵 배경(SDG→mapbg→mapcap→mapcap2 이어 학습) | 같음 | 우리 |
+| colcar 타이어 | YOLOv8m 검출(ONNX) | [beaunix/colcar-vision](https://huggingface.co/beaunix/colcar-vision) `tyres_defect_model.onnx` | Roboflow [Tyre defect detection](https://universe.roboflow.com/landebeau7/tyre-defect-detection-ewz6t) | 정상, 부풀음, 균열, 편마모, 패임, 펑크 | AGPL-3.0 |
+| Inspection | YOLO 검출 | [shihabudheensha/Inspection](https://github.com/shihabudheensha/Inspection) `runs/detect/tyre_defect-2/weights/best.pt` | 쓰던 타이어 60장(6종 × 10장) | 부풀음, 깊은 찢김, 트레드 마모, 코드 노출, 사이드월 균열, 편마모 | AGPL-3.0 |
+| Grounding DINO tiny | 글로 찾는 검출(학습 없음) | Hugging Face `IDEA-Research/grounding-dino-tiny` | 일반 이미지(COCO 등) | 글로 준다: scratch on tire, hole in tire, discolored patch on tire, scratch on wheel rim, dent on wheel rim, crack | Apache-2.0 |
+
+- 공개 모델은 판별 노드와 같은 규칙(타이어 6장 중 2장 이상 NG)으로 채점한다. 정상 클래스 박스는 뺀다. Grounding DINO는 사진의 40% 이상인 박스(타이어 자체)를 뺀다.
+- 종류 정확도는 클래스가 같은 우리 모델만 본다.
+- 찾았지만 뺀 것: beacon8832 YOLOv8 타이어(가중치 없음, 소스 판매 광고), HF Tyre-Quality-Classification(정상/불량 분류만, 위치·종류 없음), Wheel Defect Detection(기차 바퀴).
+- 공개된 타이어 모델은 모두 쓰던 타이어 손상 클래스다. 공장 출하 결함(이질 재질, 휠 찍힘 등) 모델은 찾지 못했다.
+- 실행: 10.10.0.2 `~/ext_venv`(anomaly_venv의 torch 공유, onnxruntime-gpu·transformers 추가). colcar ONNX는 cuBLAS 13이 없어 CPU로 돈다.
+
+#### 시험 데이터
+
+| 이름 | 내용 | 수 | 정답 |
+|---|---|---|---|
+| 맵 3차·2차 시험셋 | 맵 촬영(시드 77), 학습 제외 | 각 타이어 80개(불량 58, 정상 22) × 6장 | 촬영 라벨 |
+| 맵 1차 시험셋 | 빌드에 구운 고정 모양 결함, 학습 제외 | 타이어 60개(41, 19) × 6장 | 촬영 라벨 |
+| 맵 400 | 3차 무늬, 새 시드 1234 | 타이어 400개(불량 276, 정상 124) × 6장 | 촬영 라벨 |
+| 실사 바퀴 | Wikimedia Commons 정면 사진, 맵 구도로 자름·벨트 합성 | 30장(정상 24, 펑크·마모 등 6) | 사진별 |
+| 실사 휠 결함 | Roboflow [alloy-wheel-defect](https://universe.roboflow.com/tim-4ijf0/alloy-wheel-defect-4fkug) v1, 공장 컨베이어 위 휠 윗면, CC BY 4.0 | 192장(결함 125: 도장 손상·긁힘, 라벨 없음 67) | 라벨 유무 |
+| 실사 타이어 손상 | Roboflow [TireDamage](https://universe.roboflow.com/mohamed-hassan-aywfu/tiredamage-ijpli) v10, 쓰던 타이어 근접, CC BY 4.0 | 손상 사진 300장(무작위) | 모두 불량 |
+
+#### 결과 (conf 0.25, 불량 검출 / 정상 오검출)
+
+| 모델 | 3차 80 | 2차 80 | 1차 60 | 실사 바퀴 30 | 장당 |
+|---|---|---|---|---|---|
+| 11s_mapcap3 | 58/58 / 0/22 | 58/58 / 0/22 | 40/41 / 0/19 | 0/6 / 0/24 | 10~24 ms |
+| 11n_mapcap3 | 56/58 / 0/22 | 57/58 / 0/22 | 40/41 / 0/19 | 0/6 / 0/24 | 17~24 ms |
+| mapcap2 (이전) | — | 58/58 / 0/22 | 41/41 / 0/19 | 오검출 19/24 (합성 11 + 원래 배경 8) | |
+| colcar 타이어 | 0/58 / 0/22 | 0/58 / 0/22 | 0/41 / 0/19 | 0/6 / 0/24 | 41 ms (CPU) |
+| Inspection | 1/58 / 0/22 | 1/58 / 0/22 | 0/41 / 1/19 | 0/6 / 1/24 | 15 ms |
+| Grounding DINO | 58/58 / 22/22 | 58/58 / 22/22 | 41/41 / 19/19 | 6/6 / 24/24 | 300~590 ms |
+
+- 3차 데이터로 실사 정상 오검출이 19/24 → 0/24로 줄었다.
+- 실사 바퀴 불량 6장(펑크·공기압 부족 마모·못·부풀음)은 우리 결함 종류가 아니라 0/6이 맞다.
+- 공개 모델은 쓸 수 없다. Grounding DINO는 0.25에서 전부 NG, 0.4에서 전부 OK라 경계가 없다.
+
+맵 400 (새 시드 1234, 불량 276·정상 124, 타이어 단위)
+
+| 모델 | conf | 불량 검출 | 정상 오검출 | 종류 정확 |
+|---|---|---|---|---|
+| **11s_mapcap3** | 0.25 | **270/276 (97.8%)** | **3/124 (2.4%)** | 257/270 |
+| 11s_mapcap3 | 0.4 | 266/276 | 3/124 | 254/266 |
+| 11n_mapcap3 | 0.25 | 262/276 (94.9%) | 4/124 | 250/262 |
+| 11n_mapcap3 | 0.4 | 258/276 | 3/124 | 246/258 |
+| mapcap2 (이전) | 0.25 | 262/276 | 30/124 (24%) | 222/262 |
+
+- conf 0.1~0.7 모든 값에서 11s가 11n보다 불량 검출이 많고 오검출은 같거나 적다. 판별 모델을 `yolo11s_mapcap3`(conf 0.25)로 바꿨다.
+- 장당 시간(11n 23 ms, 11s 18 ms)은 판별 노드가 같은 GPU에서 돌던 때 잰 값이라 비교 근거로 쓰지 않는다.
+- 결과 파일: 10.10.0.2 `~/t400_ours.md`, `~/ext_eval_realdef.out`.
+
+실사 결함 사진 (conf 0.25, 불량 검출 / 정상 오검출)
+
+| 모델 | 실사 휠 결함 192 | 실사 타이어 손상 300 |
+|---|---|---|
+| 11s_mapcap3 | 1/125 / 0/67 | 0/300 |
+| 11n_mapcap3 | 0/125 / 0/67 | 0/300 |
+| mapcap2 (이전) | 114/125 / 64/67 | — |
+| Inspection | 22/125 / 0/67 | 41/300 |
+| Grounding DINO | 125/125 / 67/67 | 235/300 |
+
+- 실사 타이어 손상은 쓰던 타이어 손상(우리 결함 종류 아님)이라 0/300이 맞다.
+- **실사 휠 긁힘·도장 손상은 못 잡는다.** mapcap3는 실사 오검출은 없앴지만 실사 휠 결함도 보지 못한다. 휠 결함의 sim-to-real 차이는 남은 과제다(다음: alloy 데이터 일부 라벨 추가 학습).
 
 ## 배출구 판별 맵 연결
 
@@ -270,7 +368,7 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 
 ```bash
 bash tire_anomaly/inspection/setup_judge.sh          # 한 번: ~/.cn7/judge_venv (torch cu128 + ultralytics + anomalib 2.7.1)
-bash tire_anomaly/inspection/run_judge.sh             # YOLO (models/yolo11n_mapcap2), 판정에 kind·box를 싣는다
+bash tire_anomaly/inspection/run_judge.sh             # YOLO (models/yolo11s_mapcap3), 판정에 kind·box를 싣는다
 CN7_JUDGE_BACKEND=anomalib bash tire_anomaly/inspection/run_judge.sh   # PatchCore
 STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
 ```
@@ -282,7 +380,7 @@ STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모�
 | 환경변수 | 기본값 | 의미 |
 | --- | --- | --- |
 | `CN7_JUDGE_VENV` | `~/.cn7/judge_venv` | 판별 venv 경로. `setup_judge.sh`가 이 폴더를 만들고 `inspection/requirements.txt`의 패키지를 설치한다 |
-| `CN7_JUDGE_MODEL` | yolo: `tire_anomaly/models/yolo11n_mapcap2/weights/best.pt`, anomalib: `tire_anomaly/models/patchcore/model.pt` | 모델 경로 |
+| `CN7_JUDGE_MODEL` | yolo: `tire_anomaly/models/yolo11s_mapcap3/weights/best.pt`, anomalib: `tire_anomaly/models/patchcore/model.pt` | 모델 경로 |
 | `CN7_JUDGE_MODEL_SRC` | 없음 | 주면 `setup_judge.sh`가 이 파일을 모델 경로로 복사 |
 | `CN7_JUDGE_BACKEND` | `yolo` | `yolo`, `anomalib` 또는 `stub` (`STUB=1`이면 stub 우선). yolo는 `--conf`(기본 0.25) |
 | `CN7_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | source할 ROS 설정 파일 |
@@ -312,7 +410,7 @@ replay_station.start()      # 재생하면 센서 구간의 타이어만 보낸�
 
 라이브 셀은 기본으로 켜진다(`CN7_OUTLET_INSPECT=0`이면 끔).
 
-문제 부분 표시: YOLO는 가장 신뢰도 높은 박스와 그 종류(`kind`)를 싣는다. anomalib는 불량 판정에 점수가 가장 높은 장의 이상 맵에서 가장 센 덩어리를 감싼 박스 `box` [x0, y0, x1, y1] (0~1, 512 모델 입력 기준)를 싣는다. Isaac의 `Tire Inspection` 패널은 왼쪽에 지금 보내는 사진, 오른쪽에 마지막 불량 사진과 빨간 박스를 보여 준다. stub 판별은 박스가 없어 사진 테두리 전체를 빨갛게 칠한다.
+문제 부분 표시: YOLO는 가장 신뢰도 높은 박스와 그 종류(`kind`)를 싣는다. anomalib는 불량 판정에 점수가 가장 높은 장의 이상 맵에서 가장 센 덩어리를 감싼 박스 `box` [x0, y0, x1, y1] (0~1, 512 모델 입력 기준)를 싣는다. Isaac의 `Tire Inspection` 패널은 가운데에 마지막 불량 사진과 빨간 박스를 보여 준다. stub 판별은 박스가 없어 사진 테두리 전체를 빨갛게 칠한다.
 
 라이브 셀 배출구의 첫 타이어(`#0`)는 `CN7_OUTLET_DEFECT_RATE` 확률(기본 0.25, 0이면 모두 정상)로 학습 장면과 같은 결함(흠집·구멍·이질 재질·변형, `scene.add_defect`)을 달고 나온다. 교체 타이어는 정상이다. `CN7_OUTLET_DEFECT_SEED`를 주면 차마다 같은 결함이 반복된다. 정답은 프록시 prim의 `cn7:defect` 속성과 `[CellGraph] 배출구 판별 시작: 차 N, 결함 타이어 {...}` 로그에 남고, 판정이 정답과 다르면(불량 통과 포함) `배출구 판별 pass: ... (정답 hole)`처럼 찍힌다.
 

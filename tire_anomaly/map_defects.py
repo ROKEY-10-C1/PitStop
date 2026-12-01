@@ -45,16 +45,16 @@ class Geometry:
         self.flange_z = rim_width / 2 + 0.010 + FLANGE_LIFT
 
 
-def _strip(height, a0, span, rc, half, lift, wobble=0.0, phase=0.0, segs=28, rings=2):
-    """호를 따라가는 띠. rc = 가운데 반지름, half = 반폭, wobble = 반지름 흔들림(m)."""
+def _strip(height, a0, span, rc, half, lift, wobble=0.0, phase=0.0, segs=28, rings=2, taper=True):
+    """호를 따라가는 띠. rc = 가운데 반지름, half = 반폭, wobble = 반지름 흔들림(m), taper = 끝을 가늘게."""
     pts, counts, idx = [], [], []
     for i in range(segs + 1):
         t = i / segs
         a = math.radians(a0 + span * t)
         r_mid = rc + wobble * math.sin(phase + 2.3 * math.pi * t)
-        taper = 0.35 + 0.65 * math.sin(math.pi * t) ** 0.5       # 끝이 가늘어지는 긁힘
+        narrow = 0.35 + 0.65 * math.sin(math.pi * t) ** 0.5 if taper else 1.0   # 끝이 가늘어지는 긁힘
         for k in range(rings + 1):
-            r = r_mid + (2 * k / rings - 1) * half * taper
+            r = r_mid + (2 * k / rings - 1) * half * narrow
             pts.append((r * math.cos(a), r * math.sin(a), height(r) + lift))
     for i in range(segs):
         for k in range(rings):
@@ -116,6 +116,11 @@ def defect_parts(kind, geo: Geometry, rng: random.Random):
         base = rng.choice([(0.46, 0.33, 0.19), (0.30, 0.30, 0.28), (0.35, 0.18, 0.12), (0.20, 0.22, 0.26)])
         s = rng.uniform(0.5, 1.2)
         rgb = tuple(min(1.0, c * s) for c in base)
+        if rng.random() < 0.15:
+            # 옆면 한 바퀴 전체가 변색(갈색으로 바램 등)된 것도 불량이다: 공장 출하 타이어는 바래 있을 수 없다(2026-12-01).
+            lo, hi = geo.inner + 0.012, geo.outer - 0.003
+            return [("Mark", _strip(rub, 0.0, 360.0, (lo + hi) / 2, (hi - lo) / 2, RUBBER_LIFT, segs=96, rings=12,
+                                    taper=False), rgb)]
         return [("Mark", _strip(rub, a0, span, rc, width / 2, RUBBER_LIFT, segs=36, rings=3), rgb)]
     if kind == "wheel_scratch":
         rc = rng.uniform(*geo.flange)
@@ -133,14 +138,43 @@ def defect_parts(kind, geo: Geometry, rng: random.Random):
     raise ValueError(kind)
 
 
-NUISANCES = ("dust", "stain", "mold_text", "wheel_smudge")
+NUISANCES = ("dust", "stain", "mold_text", "wheel_smudge", "rubber_tone", "brand_text", "wheel_glare")
+# 실사 바퀴 사진 시험(2026-12-01)에서 오검출을 낸 것: 고무 밝기 차이(이질 재질로), 큰 상표 글자, 휠 반사광(휠 긁힘으로).
+# 이것들을 라벨 없는 정상 무늬로 넣는다. 갈색으로 바랜 고무는 공장 출하품에 없으므로 정상이 아니라 이질 재질 결함이다.
+TONE_LIFT = RUBBER_LIFT * 0.5          # 고무색 링은 결함 무늬보다 아래에 깐다(결함이 그 위에 보이게)
 
 
 def nuisance_parts(kind, geo: Geometry, rng: random.Random):
-    """결함이 아닌 무늬(라벨 없음): 먼지(밝은 흐린 덩어리), 얼룩(물 자국 고리), 각인(작은 글자 줄), 휠 얼룩."""
+    """결함이 아닌 무늬(라벨 없음): 먼지(밝은 흐린 덩어리), 얼룩(물 자국 고리), 각인(작은 글자 줄), 휠 얼룩,
+    고무 밝기(옆면 한 바퀴 전체가 조금 밝은 회색: 조명·이형제), 상표 글자(크고 밝은 글자 줄), 휠 반사광(넓고 흐린 밝은 띠)."""
     rub = geo.surface
     flat = lambda r: geo.flange_z      # noqa: E731
     a0 = rng.uniform(0, 360)
+    if kind == "rubber_tone":
+        # 새 타이어의 밝기 차이(조명 반사·이형제)만 정상으로 본다. 색이 도는(갈색 등) 고무는 이질 재질 결함이다.
+        # 옆면 전체(림 플랜지 바로 바깥 ~ 숄더 끝)를 덮는다. geo.rubber(결함 위치 범위)만 덮으면 바깥 30 mm가
+        # 검게 남아 두 색 링처럼 보였다(2026-12-01). 숄더 곡면을 따라가도록 반지름 방향을 잘게 나눈다.
+        lo, hi = geo.inner + 0.012, geo.outer - 0.003
+        rgb = _grey(rng, 0.03, 0.08)                        # 무채색 회색, 이질 재질 색(0.10 이상·유채색)보다 어둡다
+        return [("Tone", _strip(rub, 0.0, 360.0, (lo + hi) / 2, (hi - lo) / 2, TONE_LIFT, segs=96, rings=12,
+                                 taper=False),
+                 rgb)]
+    if kind == "brand_text":
+        rc = rng.uniform(*geo.rubber)
+        rgb = _grey(rng, 0.05, 0.35)                        # 각인보다 크고 밝다(흰 글자 타이어 포함)
+        height = rng.uniform(0.006, 0.016)
+        n = rng.randint(5, 14)
+        step = math.degrees(height * rng.uniform(0.7, 1.1) / rc)
+        parts = []
+        for j in range(n):
+            parts.append((f"Char_{j}", _strip(rub, a0 + j * step, step * rng.uniform(0.45, 0.75), rc, height / 2,
+                                              RUBBER_LIFT, segs=2, rings=1), rgb))
+        return parts
+    if kind == "wheel_glare":
+        rc = rng.uniform(*geo.flange)
+        span = rng.uniform(20, 70)
+        half = rng.uniform(0.004, 0.009)                    # 휠 긁힘(0.8~3 mm 반폭)보다 넓고 길다
+        return [("Glare", _strip(flat, a0, span, rc, half, 0.0, segs=24), _grey(rng, 0.85, 1.0))]
     if kind == "dust":
         rc, a = rng.uniform(*geo.rubber), math.radians(a0)
         r = rng.uniform(0.008, 0.035)

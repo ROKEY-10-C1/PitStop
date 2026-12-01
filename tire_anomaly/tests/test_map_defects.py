@@ -42,3 +42,29 @@ def test_nuisance_and_plan():
     bad = sum(1 for d, _ in plans if d)
     assert 300 < bad < 400
     assert any(len(d) == 2 for d, _ in plans) and any(n for _, n in plans)
+
+
+def test_real_photo_nuisances():
+    """실사 오검출 대응 무늬: 고무색은 한 바퀴 전체·결함 아래, 반사광은 휠 긁힘보다 넓다."""
+    from tire_anomaly.map_defects import RUBBER_LIFT, TONE_LIFT
+    geo = _geo()
+    (_, (pts, _, _), rgb), = nuisance_parts("rubber_tone", geo, random.Random(3))
+    angles = sorted({round(math.degrees(math.atan2(y, x)), 1) % 360 for x, y, _ in pts})
+    assert max(b - a for a, b in zip(angles, angles[1:] + [angles[0] + 360])) < 5   # 360° 전체, 빈틈 없음
+    per = len(pts) // 97                                       # segs 96 -> 97줄, 줄마다 rings+1 점
+    widths = [math.hypot(*pts[i + per - 1][:2]) - math.hypot(*pts[i][:2]) for i in range(0, len(pts), per)]
+    assert max(widths) - min(widths) < 1e-6                    # 끝도 가늘어지지 않는다
+    rs = [math.hypot(x, y) for x, y, _ in pts]
+    assert min(rs) < geo.rubber[0] and max(rs) > geo.outer - 0.01   # 옆면 전체(숄더 끝까지)
+    assert TONE_LIFT < RUBBER_LIFT and max(rgb) < 0.09 and max(rgb) - min(rgb) < 0.01   # 어두운 무채색만 정상
+    full = [defect_parts("wrong_material", geo, random.Random(s)) for s in range(200)]
+    def full_ring(pts):
+        ang = sorted({round(math.degrees(math.atan2(y, x)), 1) % 360 for x, y, _ in pts})
+        return max(q - p for p, q in zip(ang, ang[1:] + [ang[0] + 360])) < 5
+    rings = [p for p in full if full_ring(p[0][1][0])]
+    assert 10 < len(rings) < 60                                # 이질 재질의 약 15%는 한 바퀴 전체 변색
+    for seed in range(10):
+        (_, (gp, _, _), _), = nuisance_parts("wheel_glare", geo, random.Random(seed))
+        rs = [math.hypot(x, y) for x, y, _ in gp]
+        assert max(rs) - min(rs) > 0.007                       # 반폭 4 mm 이상
+    assert len(nuisance_parts("brand_text", geo, random.Random(0))) >= 5
