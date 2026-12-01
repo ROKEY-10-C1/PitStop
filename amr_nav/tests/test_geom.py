@@ -20,3 +20,14 @@ def test_merge_two_lidars_into_base_frame():
     assert abs(ranges[i1] - r1) < 1e-6
     assert sum(1 for r in ranges if math.isfinite(r)) == 2     # 나머지는 inf(측정 없음)
 
+
+
+def test_merge_drops_points_on_own_footprint():
+    """실은 차·행거처럼 AMR과 같이 움직이는 점(외형 안)은 위치 추정에 넣지 않는다(2026-12-01 cycle10, AMCL 35 cm)."""
+    mounts = [(.92, .32, 0.)]
+    scans = [(0., 0., .1, [1.0]), ]                       # 앞으로 1 m: base (1.92, 0.32) → 차 외형 안
+    assert all(not math.isfinite(r) for r in merge_scans(scans, mounts, n=360, range_max=30.,
+                                                            ignore=(-2.4, 2.4, -.95, .95)))
+    scans = [(0., 0., .1, [2.0])]                         # 2 m: base (2.92, 0.32) → 외형 밖
+    assert sum(1 for r in merge_scans(scans, mounts, n=360, range_max=30., ignore=(-2.4, 2.4, -.95, .95))
+               if math.isfinite(r)) == 1

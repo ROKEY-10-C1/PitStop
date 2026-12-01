@@ -18,6 +18,9 @@ from geom import merge_scans  # noqa: E402
 
 LIDARS = {'scan_front_left': (.92, .32, math.radians(45.)), 'scan_rear_right': (-.92, -.32, math.radians(-135.))}
 N = 720                                    # 0.5° 칸
+# 실은 CN7(4.71 × 1.825 m) + 여유 5 cm: 차 하부·행거 점은 AMR과 같이 움직여 AMCL을 끌고 갔다(2026-12-01 cycle10 35 cm).
+# 빈 AMR일 때도 같은 사각형을 뺀다(위치 추정에만 해당, 안전 판정은 Isaac이 따로 한다).
+IGNORE = (-2.405, 2.405, -.9625, .9625)
 
 
 class ScanMerge(Node):
@@ -41,7 +44,7 @@ class ScanMerge(Node):
         out.angle_min, out.angle_increment = -math.pi, 2 * math.pi / N
         out.angle_max = out.angle_min + (N - 1) * out.angle_increment
         out.scan_time, out.range_min, out.range_max = msg.scan_time, 0.05, range_max
-        out.ranges = merge_scans(scans, [LIDARS[t] for t in names], N, range_max)
+        out.ranges = merge_scans(scans, [LIDARS[t] for t in names], N, range_max, IGNORE)
         self.pub.publish(out)
 
 

@@ -115,3 +115,9 @@
 - 정리(사용자 "필요없는건 없애"): opennav_docking을 뺐다(매번 success지만 40 mm대·1.6°가 남아 정밀도에 기여 없음). B 도킹은
   도크 앞 0.15 m까지 레인 추종 → fine_dock. 도킹 지그(`/World/DockJigB`)·물리 도킹 시험(carrier/cell/check_physics)·
   `DOCK_APPROACH_*` 미커밋 변경도 지웠다(오차 보정용이었는데 오차를 모델링하지 않기로 함).
+- 출고·충전까지(가짜 로봇 빌드, 가짜 로봇은 레일 명령을 못 받아 B 허가는 시험 스크립트로 보냄): cycle10은 출고 통로에서
+  AMCL이 35 cm 흘러 시간 초과. 실은 차 하부·행거 점이 AMR과 같이 움직여 AMCL을 끌었다 → 합친 스캔에서 차 외형(4.71 × 1.825 m
+  + 5 cm) 안 점을 뺀다. cycle11: 입고 → B 도킹 0.15 mm → 출고 칸 `placed` → 충전 칸 `charging`, 시뮬레이션 264.9 s,
+  구간 도착 오차 모두 20 mm 안. 단, mission이 본(AMCL) 레인 이탈이 셀 안에서 크다(도크 앞 178 mm, 전방 출차 228 mm) — 실제
+  이탈인지 AMCL 흔들림인지 미확인, 레일 로봇과의 여유(0.14 m)를 생각하면 다음에 확인할 것.
+- 코드 정리(사용자): Nav2 비용 지도용 footprint 발행, 비교 시험용 `pose_topic`, `dock_pose` 별칭, `next_slot`, `amr_task batch` 삭제.
