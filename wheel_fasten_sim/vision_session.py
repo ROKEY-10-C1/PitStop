@@ -1,26 +1,26 @@
-"""Run FL fastening from a stationary wrist-camera RGB-D observation."""
+"""Prepare the D455 fixture and run one vision-guided fastening session."""
 
-import argparse
 import json
 from pathlib import Path
 import sys
 import traceback
+from dataclasses import replace
+from time import perf_counter
 from types import SimpleNamespace
 
 import numpy as np
 
-from config import DEFAULT_OBSERVATION_DISTANCE, HUB_TO_STUD_CENTER
+from wheel_fasten_sim.config import (
+    CAMERA_HEIGHT_M, DEFAULT_OBSERVATION_DISTANCE, GUI_RENDER_INTERVAL, HUB_TO_STUD_CENTER,
+    MAX_OBSERVATION_RETRIES, OBSERVATION_MAX_SHIFT_M, OBSERVATION_MIN_SHIFT_M,
+    OBSERVATION_POSITION_TOLERANCE_M, OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION, Settings,
+)
 
-REPO = Path(__file__).resolve().parents[1]
-FASTEN = REPO / "wheel_fasten_sim"
-OPTIMIZATION = FASTEN / "optimization"
-CAMERA_ASSET = REPO / "assets/tools/RealSense_D455.usd"
-NOMINAL_FL_HUB_M = np.array([3.63, .7925, .94])
+HERE = Path(__file__).resolve().parent
+CAMERA_ASSET = HERE / "assets/RealSense_D455.usd"
 WORLD_UP = np.array([0., 0., 1.])
-OUTWARD = np.array([0., 1., 0.])
-CAMERA_HEIGHT_M = .20
-OBSERVATION_TOOL_STAND_OFF_M = .18
-RESOLUTION = (960, 720)
+
+
 def add_bracket(stage, flange, body):
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
 
@@ -54,7 +54,7 @@ def add_bracket(stage, flange, body):
     return mesh.GetPrim()
 
 
-def setup_observation(task, origin):
+def setup_observation(task):
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
     from fastening import phase_zero_rotation
 
@@ -63,10 +63,12 @@ def setup_observation(task, origin):
     cache = UsdGeom.XformCache()
     tcp = cache.ComputeRelativeTransform(task.prim(task.tcp), flange)[0]
     rotation = phase_zero_rotation(task.side)
-    target = origin + NOMINAL_FL_HUB_M + OUTWARD * HUB_TO_STUD_CENTER[2]
-    position = (target + OUTWARD * OBSERVATION_TOOL_STAND_OFF_M
+    hub = cache.GetLocalToWorldTransform(task.prim(task.hub))
+    outward = np.array([0., float(task.side), 0.])
+    target = np.asarray(hub.ExtractTranslation()) + outward * HUB_TO_STUD_CENTER[2]
+    position = (target + outward * OBSERVATION_TOOL_STAND_OFF_M
                 - rotation @ np.array(tcp.ExtractTranslation()) - WORLD_UP * CAMERA_HEIGHT_M)
-    lens_world = target + OUTWARD * DEFAULT_OBSERVATION_DISTANCE
+    lens_world = target + outward * DEFAULT_OBSERVATION_DISTANCE
 
     mount = UsdGeom.Xform.Define(stage, flange.GetPath().AppendChild("WristD455Mount"))
     translate = mount.AddTranslateOp()
@@ -92,12 +94,12 @@ def setup_observation(task, origin):
     UsdPhysics.CollisionAPI.Apply(proxy.GetPrim())
     boxes = [bbox.ComputeRelativeBound(prim, flange).ComputeAlignedRange() for prim in (body, bracket)]
     task.wrist_boxes = tuple((np.array(box.GetMidpoint()), np.array(box.GetSize()) / 2) for box in boxes)
-    width, height = RESOLUTION
+    width, height = VISION_RESOLUTION
     camera.GetVerticalApertureAttr().Set(camera.GetHorizontalApertureAttr().Get() * height / width)
     return camera.GetPath(), position, rotation
 
 
-def queue_direct_observation(controller, position, rotation):
+def queue_direct_observation(controller, position, rotation, *, recenter=False):
     from pxr import UsdGeom
     from fastening import phase_zero_error
 
@@ -105,18 +107,24 @@ def queue_direct_observation(controller, position, rotation):
     base = task.get_world_pose(task.robot + "/base_link", UsdGeom.XformCache())
     robot = SimpleNamespace(base=base)
     goal = controller.solve(robot, position, rotation)
+    if not np.all(np.isfinite(goal) & (goal >= controller.arm.lower) & (goal <= controller.arm.upper)):
+        raise RuntimeError("Observation IK exceeds joint limits")
+    min_axis_dot = np.cos(np.deg2rad(controller.config.axis_error_deg))
     for fraction in np.linspace(0., 1., 101):
         _, flange_rotation, _ = controller.arm.fk(np.zeros(3), controller.q + fraction * (goal - controller.q))[-1]
-        if abs(phase_zero_error(base.rotation @ flange_rotation)) > controller.config.pattern_error_deg:
+        world_rotation = base.rotation @ flange_rotation
+        if abs(phase_zero_error(world_rotation)) > controller.config.pattern_error_deg:
             raise RuntimeError("Direct observation path leaves the phase-zero reference")
+        if recenter and world_rotation[:, 2] @ rotation[:, 2] < min_axis_dot:
+            raise RuntimeError("Observation correction changes the horizontal approach axis")
     controller.queue_motion(controller.plan_motion(robot, goal, allow_detour=False))
     return np.rad2deg(goal[[3, 5]] - controller.q[[3, 5]]).tolist()
 
 
-def fixture_front_wheel(task):
+def fixture_wheel(task):
     from pxr import UsdPhysics
 
-    # This standalone FL fixture represents a stationary body and a pre-fitted wheel.
+    # This standalone fixture represents a stationary body and a pre-fitted wheel.
     for path in (task.root + "/Live/CN7", task.hub):
         UsdPhysics.RigidBodyAPI(task.prim(path)).CreateKinematicEnabledAttr(True)
     task.retain_prefit()
@@ -138,68 +146,56 @@ def unexpected_contacts(task, contacts, state):
                 continue
         else:
             nut = any(p.startswith(robot + "Head/Axis_") and "/Nut/" in p for p in paths)
-            wheel = any(p.startswith(task.root + "/Live/FL/") for p in paths)
+            wheel = any(p.startswith(task.root + f"/Live/{task.corner}/") for p in paths)
             if nut and wheel and state in ("ENGAGE", "RUN_DOWN", "SEAT", "RETRACT", "VERIFY") and separation >= -.001:
                 continue
         yield {"pair": paths, "separation_mm": float(1000 * separation)}
 
 
-def run(app, headless=False, wait_for_play=False):
-    import carb
-    import omni.timeline
-    import omni.usd
+def run_session(app, context, headless, wait_for_play, corner, monitor):
     from isaacsim.core.api import World
     from isaacsim.core.utils.viewports import set_camera_view
     from omni.physx import get_physx_simulation_interface
     from pxr import PhysicsSchemaTools, PhysxSchema, UsdGeom, UsdLux
-    from fastening import phase_zero_error
-    from fasten_vision import capture_target, score, start_fastening
-    from bench import PHYSICS, FastenTask, TrialController, build_batch, build_template, layout_position
+    from fastening import FastenController, FastenTask, phase_zero_error
+    from wheel_fasten_sim.optimization.bench import PHYSICS, build_batch, build_template
+    from wheel_fasten_sim.vision import capture_target, score, start_fastening
+    from wheel_fasten_sim.main import await_play
 
-    optimized = json.loads((OPTIMIZATION / "results/optimized_config.json").read_text())
+    optimized = json.loads((HERE / "optimization" / "results/optimized_config.json").read_text())
     settle_s = next(sample[0] for sample in optimized["trajectory"] if sample[1] == "APPROACH")
-    template, baseline = build_template()
+    template, baseline = build_template(corner)
     candidate = dict(baseline, **optimized["candidate"])
     candidate["home_deg"] = optimized["home_joints_deg"]
-    context = omni.usd.get_context()
     context.new_stage()
     stage = context.get_stage()
-    root, = build_batch(stage, template, [candidate], baseline)
-    task = FastenTask(stage, root=root)
-    fixture_front_wheel(task)
-    camera, position, rotation = setup_observation(task, layout_position(stage, root))
+    root, = build_batch(stage, template, [candidate], baseline, corner)
+    task = FastenTask(stage, corner, root=root)
+    fixture_wheel(task)
+    camera, position, rotation = setup_observation(task)
     UsdLux.DomeLight.Define(stage, "/World/PreviewLight").CreateIntensityAttr(700.)
-    if wait_for_play:
-        timeline = omni.timeline.get_timeline_interface()
-        settings = carb.settings.get_settings()
-        key = "/app/player/playSimulations"
-        previous = settings.get(key)
-        settings.set_bool(key, False)
-        print("FL_VISION_READY_FOR_PLAY", flush=True)
-        try:
-            while app.is_running() and not timeline.is_playing():
-                app.update()
-            if not app.is_running():
-                return 1, False
-        finally:
-            if previous is None:
-                settings.destroy_item(key)
-            else:
-                settings.set_bool(key, previous)
+    monitor.state(corner, "HOME")
+    if wait_for_play and not await_play(app):
+        return 1, False
     hz = PhysxSchema.PhysxSceneAPI.Get(stage, PHYSICS).GetTimeStepsPerSecondAttr().Get()
-    world = World(physics_dt=1 / hz, rendering_dt=1 / 30, physics_prim_path=PHYSICS, set_defaults=False)
+    world = World(physics_dt=1 / hz, rendering_dt=GUI_RENDER_INTERVAL, physics_prim_path=PHYSICS, set_defaults=False)
     world.get_physics_context().enable_fabric(False)
     if not headless:
         set_camera_view(eye=[8., 8., 5.], target=[3., 1., 1.])
     world.reset()
-    controller = TrialController(task, candidate)
+    controller = FastenController(
+        task, replace(Settings(), reload_rise_m=candidate["reload_rise_m"]), return_to_park=False)
     print(f"HOME {np.rad2deg(controller.q).tolist()} → OBSERVATION", flush=True)
-    interval = max(1, round(hz / 30))
+    interval = max(1, round(hz * GUI_RENDER_INTERVAL))
     settle_steps = round(settle_s * hz)
     step = 0
     last = "HOME"
     cycle_started = False
     metrics = {"observation_phase_max_deg": 0.}
+    observations = []
+    correction = None
+    observation_started = observation_finished = None
+    observation_deadline = controller.config.motion_timeout
     contacts = []
 
     def check_observation_phase():
@@ -208,6 +204,10 @@ def run(app, headless=False, wait_for_play=False):
         metrics["observation_phase_max_deg"] = max(metrics["observation_phase_max_deg"], angle)
         if angle > controller.config.pattern_error_deg:
             raise RuntimeError(f"Observation phase deviated by {angle:.3f} degrees")
+        if last == "RECENTER" and flange.rotation[:, 2] @ rotation[:, 2] < np.cos(
+                np.deg2rad(controller.config.axis_error_deg)):
+            raise RuntimeError("Observation correction changes the horizontal approach axis")
+        return flange
 
     def contact_report(headers, data):
         for header in headers:
@@ -229,6 +229,7 @@ def run(app, headless=False, wait_for_play=False):
                 state = controller.update(1 / hz)
                 if state != last:
                     print(f"{state} {step / hz:.3f}s", flush=True)
+                    monitor.state(corner, state, controller.message)
                     if state == "RUN_DOWN":
                         metrics["entry_error"] = score(task, "entry")
                     if state == "RETRACT":
@@ -239,21 +240,58 @@ def run(app, headless=False, wait_for_play=False):
                     break
             elif step == settle_steps:
                 metrics["observation_j4_j6_travel_deg"] = queue_direct_observation(controller, position, rotation)
-            elif step / hz > controller.config.motion_timeout:
+            elif step / hz > observation_deadline:
                 raise RuntimeError("OBSERVATION motion timed out")
             elif step > settle_steps and controller.move(1 / hz):
-                check_observation_phase()
+                flange = check_observation_phase()
+                if correction is not None and np.linalg.norm(flange.xyz - position) > OBSERVATION_POSITION_TOLERANCE_M:
+                    raise RuntimeError("Observation correction did not settle at the target")
+                attempt = len(observations) + 1
+                if observation_started is None:
+                    observation_started = perf_counter()
+                monitor.state(corner, "OBSERVATION", attempt=attempt, correction=correction, observation=None)
                 print(f"OBSERVATION {step / hz:.3f}s", flush=True)
-                # Capture and estimate at a single physics tick. Only rendering updates here.
-                target, metrics["vision_observation"] = capture_target(
-                    controller, camera, RESOLUTION, round(step * 1e9 / hz))
-                if target is None:
-                    raise RuntimeError("RGB-D observation did not reach three-frame agreement")
-                metrics["hub_xyz_m"] = target[0].xyz.tolist()
-                metrics["selected_turn_deg"] = start_fastening(controller, target)
-                cycle_started = True
-                last = "APPROACH"
-                print(f"APPROACH {step / hz:.3f}s — RGB-D FULL", flush=True)
+                target, observation = capture_target(
+                    controller, camera, VISION_RESOLUTION, round(step * 1e9 / hz), monitor.frame, attempt)
+                observations.append(dict(observation, time_s=step / hz, correction=correction))
+                metrics["vision_observation"] = dict(observation, attempts=attempt)
+                if world.is_stopped() or not app.is_running():
+                    break
+                monitor.state(corner, "OBSERVATION", observation=observation)
+                if target is not None:
+                    observation_finished = perf_counter()
+                    metrics["hub_xyz_m"] = target[0].xyz.tolist()
+                    metrics["selected_turn_deg"] = start_fastening(controller, target)
+                    monitor.state(corner, "APPROACH", "Three-frame agreement accepted")
+                    cycle_started = True
+                    last = "APPROACH"
+                    print(f"APPROACH {step / hz:.3f}s — RGB-D FULL", flush=True)
+                else:
+                    if attempt > MAX_OBSERVATION_RETRIES:
+                        raise RuntimeError(f"RGB-D agreement failed after {attempt} attempts")
+                    centering = observation["centering"]
+                    if centering is None:
+                        raise RuntimeError("RGB-D agreement failed and hub center is unreliable")
+                    # Project onto the nominal camera plane to keep the axial stand-off unchanged.
+                    shift = np.array(centering["world_shift_m"])
+                    axis = rotation[:, 2]
+                    shift -= (shift @ axis) * axis
+                    distance = np.linalg.norm(shift)
+                    if distance >= OBSERVATION_MIN_SHIFT_M:
+                        shift *= min(1., OBSERVATION_MAX_SHIFT_M / distance)
+                        position = position + shift
+                        queue_direct_observation(controller, position, rotation, recenter=True)
+                        message = "Moving to reobserve"
+                    else:
+                        shift[:] = 0.
+                        message = "Hub already centered. Recapturing"
+                    correction = {
+                        "center_error_px": centering["center_error_px"],
+                        "shift_xz_mm": (1000 * shift[[0, 2]]).tolist(),
+                    }
+                    last = "RECENTER"
+                    observation_deadline = step / hz + controller.config.motion_timeout
+                    monitor.state(corner, last, message, correction=correction)
 
             contacts.clear()
             world.step(render=False)
@@ -272,7 +310,14 @@ def run(app, headless=False, wait_for_play=False):
     finally:
         del subscription
 
-    print("FL_VISION_RESULT", json.dumps({
+    if observations:
+        metrics["observation_attempts"] = observations
+        metrics["reobservation_sim_s"] = observations[-1]["time_s"] - observations[0]["time_s"]
+        metrics["observation_wall_s"] = (observation_finished or perf_counter()) - observation_started
+    if world.is_stopped() and reason == "Preview stopped":
+        status = "STOPPED"
+    monitor.state(corner, status, reason)
+    print("VISION_RESULT", json.dumps({
         "status": status, "reason": reason, "time_s": step / hz, "collision": bool(collision),
         "contacts": collision, **metrics, "controller": controller.result(),
     }, ensure_ascii=False), flush=True)
@@ -284,49 +329,3 @@ def run(app, headless=False, wait_for_play=False):
                 world.pause()
             app.update()
     return int(status != "DONE"), not headless and app.is_running() and world.is_stopped()
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--headless", action="store_true", help="Capture RGB-D without the GUI")
-    args = parser.parse_args()
-    sys.path[:0] = [str(OPTIMIZATION), str(FASTEN), str(REPO / "wheel_cell"), str(REPO)]
-    import torch
-
-    if not torch.cuda.is_available():
-        print("FL_VISION_RESULT " + json.dumps({
-            "status": "FAILED", "reason": "RGB-D capture requires a CUDA-capable GPU",
-        }), flush=True)
-        return 1
-
-    from isaacsim import SimulationApp
-
-    app = SimulationApp({"headless": args.headless, "multi_gpu": False, "extra_args": [
-        "--/app/asyncRendering=false", "--/app/asyncRenderingLowLatency=false",
-    ]})
-    try:
-        import omni.timeline
-        from isaacsim.core.api import World
-
-        wait_for_play = False
-        while True:
-            try:
-                code, restart = run(app, args.headless, wait_for_play)
-            finally:
-                timeline = omni.timeline.get_timeline_interface()
-                if not timeline.is_stopped():
-                    timeline.stop()
-                World.clear_instance()
-            if not restart:
-                return code
-            wait_for_play = True
-    except Exception:
-        traceback.print_exc()
-        sys.stderr.flush()
-        return 1
-    finally:
-        app.close()
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

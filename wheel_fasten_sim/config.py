@@ -5,40 +5,37 @@ from enum import Enum
 
 import numpy as np
 
-CAMERA = "/World/LeftFastenRobot/link_6/WristD455Mount/D455/ColorOptics"
-ROBOT = "/World/LeftFastenRobot"
-# Lens-to-stud-center distance in metres, with RS080N joint_1–6 angles in degrees.
-OBSERVATION_JOINT_DEG = {
-    0.26: (-50.25191, 47.98902, -65.91373, -102.52281, -51.62335, -63.71938),
-    0.19: (-48.66953, 50.64298, -61.02063, -99.11379, -48.92799, -67.76998),
-}
-DEFAULT_OBSERVATION_DISTANCE = 0.26
-OPTICAL = "cn7_left_wrist_d455_optical"
+DEFAULT_OBSERVATION_DISTANCE = .26
 WORLD = "world"
-OBJECT = "FL"
-ROOT = "/World/Live/FL"
-PREFIX = "/vision"
-RGB = PREFIX + "/camera/rgb"
-DEPTH = PREFIX + "/camera/depth"
-COMPRESSED_DEPTH = DEPTH + "/compressed"
-DEPTH_FORMAT = "32FC1; zlib little-endian"
-INFO = PREFIX + "/camera/camera_info"
-TRUTH = PREFIX + "/ground_truth_features"
+OPTICAL = "fasten_wrist_optical"
+VISION_CORNER = "FL"
+CAMERA_HEIGHT_M = .20
+OBSERVATION_TOOL_STAND_OFF_M = .18
+VISION_RESOLUTION = (960, 720)
+MAX_OBSERVATION_FRAMES = 5
+MAX_OBSERVATION_RETRIES = 2
+OBSERVATION_CENTER_MIN_FRAMES = 2
+OBSERVATION_CENTER_MAX_SPREAD_M = .002
+OBSERVATION_CENTER_MAX_FIT_RMSE_M = .001
+OBSERVATION_CENTER_MAX_TILT_DEG = 15.
+OBSERVATION_CENTER_DEPTH_TOLERANCE_M = .045
+OBSERVATION_MIN_SHIFT_M = .0005
+OBSERVATION_MAX_SHIFT_M = .012
+OBSERVATION_POSITION_TOLERANCE_M = .001
+MIN_AGREEING_FRAMES = 3
+RENDER_SUBFRAMES = 12
+MONITOR_FRAME_TOPIC = "/vision/fasten/frame"
+MONITOR_STATE_TOPIC = "/vision/fasten/state"
+MONITOR_FRAME_FORMAT = "cn7 rgbd npz"
+GUI_RENDER_INTERVAL = 1 / 30
 PCD = .1143
-FACE_DIAMETER = .0094  # checked against the tip-cap mesh on startup
+FACE_DIAMETER = .0094  # render tip-cap diameter
 SEAT_MOUTH_DIAMETER = .0224
 HUB_TO_STUD_CENTER = (0., 0., .076)  # Hub Prim coordinates, not projection from the mating face
-# Vision evaluation limits mirror wheel_fasten_sim.fastening.Settings for ALIGN/ENGAGE.
-FASTEN_ENTRY_ERROR_M = .0007
-FASTEN_AXIS_ERROR_DEG = .5
-FASTEN_PATTERN_ERROR_DEG = .5
 COUNT = 5
 PERIOD_DEG = 360 / COUNT
 ANGLES = np.arange(COUNT) * 2 * np.pi / COUNT
 PATTERN = PCD / 2 * np.column_stack((np.cos(ANGLES), np.sin(ANGLES), np.zeros(COUNT)))
-DEFAULT_HZ = 5.
-RESOLUTION = (640, 480)
-VIEWPORT_HZ = 15.
 
 
 class ObservationMode(str, Enum):
@@ -80,8 +77,27 @@ class DetectionSettings:
     circle_max_shift_m: float = .0015
 
 
-def image_qos():
+@dataclass(frozen=True)
+class Settings:
+    stand_off: float = .10
+    control_period: float = 1 / 30
+    entry_error: float = .0007
+    axis_error_deg: float = .5
+    pattern_error_deg: float = .5
+    seat_error: float = .0007
+    turn_error: float = .15
+    wheel_gap: float = .0065
+    wheel_tilt_deg: float = 2.7
+    stud_protrusion: float = .003
+    spindle_deg_s: float = 1440.
+    feed_lateral_error: float = .001
+    motion_timeout: float = 20.
+    phase_timeout: float = 6.
+    reload_rise_m: float = .12
+
+
+def monitor_qos():
     from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
-    return QoSProfile(depth=3, reliability=ReliabilityPolicy.BEST_EFFORT,
-                      durability=DurabilityPolicy.VOLATILE)
+    return QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                      durability=DurabilityPolicy.TRANSIENT_LOCAL)

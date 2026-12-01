@@ -1,7 +1,7 @@
 # 좌전륜 장착 단독 시뮬레이션 (`wheel_mount_sim/`)
 
 컨베이어 높이(0.50 m) 작업대에 누워 있는 CN7 바퀴를 **Kawasaki RS080N**이 **SCHUNK PHL-W 63-080-S** 트레드 클램프로
-집어 세우고, 앞 왼쪽 허브에 끼운 뒤 놓는 단독 시험이다. 전체 셀(`wheel_cell/`)·다른 단독 시험(`map_fasten/`)과
+집어 세우고, 앞 왼쪽 허브에 끼운 뒤 놓는 단독 시험이다. 전체 셀(`wheel_cell/`)·체결 단독 시험(`wheel_fasten_sim/`)과
 섞이지 않도록 이 폴더에서만 관리한다. 공용 파일은 읽기만 한다(`assets/vehicle/CN7_Wheel_205-55R16.usd`).
 
 ## 실행 (저장소 루트에서)
