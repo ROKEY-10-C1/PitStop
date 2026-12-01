@@ -54,7 +54,7 @@ Tick(OnPhysicsStep) ─┬→ Clock
 
 ## 실행
 
-ROS2 브리지 lib(`exts/isaacsim.ros2.bridge/jazzy/lib`)를 **Isaac을 띄우기 전에** `LD_LIBRARY_PATH`에 넣어야 한다. 실행 중에 `ros_env.py`로 미리 올리면 체결 장면을 렌더하는 첫 프레임에 Isaac이 죽는다. `run.sh`가 이 환경을 맞춘다. 둘 다 domain 177.
+ROS2 브리지 lib(`exts/isaacsim.ros2.bridge/jazzy/lib`)를 **Isaac을 띄우기 전에** `LD_LIBRARY_PATH`에 넣어야 한다. 실행 중에 `ros_env.py`로 미리 올리면 체결 장면을 렌더하는 첫 프레임에 Isaac이 죽는다. `run.sh`가 이 환경을 맞춘다. 둘 다 domain 102(기본, 2026-12-01).
 
 ```bash
 # 터미널 1: 시뮬레이터 (처음이거나 코드를 고쳤으면 --build)
@@ -72,7 +72,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 |---|---|---|---|
 | `CN7_START` | `buffer` | 빌드 | `B`: 차를 실은 AMR이 B에 도킹한 상태로 시작(입고 칸~게이트 생략, 시험용) |
 | `CN7_AUTO_RELEASE` | `2.0` | 빌드 | B 출발 자동 허가 시간(s). `none`이면 `/wheel_cell/amr_release`만 기다린다 |
-| `CN7_ROS_DOMAIN` | `177` | 빌드 | 그래프 ROS2 domain. 같은 LAN에 다른 셀이 177로 떠 있으면 섞이므로 혼자 시험할 땐 다른 값. 시퀀서도 따른다 |
+| `CN7_ROS_DOMAIN` | `102` | 빌드 | 그래프 ROS2 domain(2026-12-01 177 → 102). 같은 LAN에 다른 셀이 같은 값으로 떠 있으면 섞이므로 혼자 시험할 땐 빈 값(예: 197). 시퀀서도 따른다. 시스템 모니터·collector 기본은 아직 177이라 `--domain-id 102`로 맞춘다 |
 | `CN7_FAKE_ROBOTS` / `CN7_FAKE_ROBOT_S` | 끔 / `2.0` | 빌드 | `1`: 설비 없이 가짜 로봇(단계 시간 s) |
 | `CN7_TWO_AMR` | 끔(`run_fabric.sh` 켬) | 빌드 | 두 번째 AMR(보이기용 운동학, 1번이 셀을 나간 뒤 B로 들어옴) |
 | `CN7_AMR_SPEED_X` / `_Y` / `CN7_AMR_YAW` / `CN7_AMR_LIFT` | 1.0 / 0.56 / **0.20** / 0.05 (`run_fabric.sh`는 yaw **0.5**) | 빌드 | AMR 최고 속도(m/s, rad/s). KMP 1500 카탈로그, 회전은 카탈로그 없음(추정) |
@@ -164,7 +164,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=177
+export ROS_DOMAIN_ID=102
 ros2 topic echo /amr/state --qos-durability transient_local
 ros2 topic echo /fasten_robot/left/state
 ros2 topic hz /mount_robot/left/joint_states      # 약 50 Hz (Play 뒤 설비가 준비되면)

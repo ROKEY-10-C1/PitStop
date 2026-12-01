@@ -122,6 +122,17 @@ if FAST_VIEW:
     # 렌더 설정 낮추기(그림자·반사·해상도)는 효과가 없어 지웠다(2026-11-30, docs/troubleshooting/performance.md).
     app.update()
     print("TIMELINE after: fps %s (물리 %d스텝/프레임)" % (timeline.get_target_framerate(), _n), flush=True)
+if not args.gui and os.environ.get("CN7_HEADLESS_VIEW", "0") != "1":
+    # 헤드리스(반복 시험): 아무도 안 보는 기본 뷰포트(1600×900 RTX)를 매 프레임 그리지 않는다. 물리와 무관하고, 손목 D405는
+    # 자기 렌더 제품으로 찍을 때만 렌더한다(2026-12-01: 3개 동시 실행에서 GPU 99 %, 시험 1회 10–15분)
+    try:
+        from omni.kit.viewport.utility import get_active_viewport
+        _vp = get_active_viewport()
+        if _vp is not None:
+            _vp.updates_enabled = False
+            print("HEADLESS: main viewport rendering off", flush=True)
+    except Exception as _error:
+        print("HEADLESS: viewport off failed", _error, flush=True)
 if not args.gui or args.play:
     timeline.play()
 

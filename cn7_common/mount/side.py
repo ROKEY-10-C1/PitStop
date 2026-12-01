@@ -164,14 +164,43 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         return T[key]
 
     def hub_pose(self):
-        """Hub frame with the car docked at B (taught once; vision: measured)."""
-        st = self.station
+        """Hub frame with the car docked at B: the design value (taught once), never re-read from the simulation.
+        2026-12-01: 실제 셀처럼 허브 정답을 매번 읽지 않는다. 실제 허브와의 차이(공차·도킹·처짐)는 허브 앞에서 레이저가 잰다
+        (laser_align: 그리퍼 안 휠, relative_align: 보어–파일럿 상대)."""
+        R, o, _ = self.hub_design()
+        return R, o
 
-        def compute(noise):
-            Rh, oh = self.pose(st.hub_path)
-            return dict(R=Rh.tolist(), o=oh.tolist())
-        v = self.taught(f"{st.name}:hub", compute)
-        return np.array(v["R"]), np.array(v["o"])
+    def hub_design(self):
+        """(R, o, 스터드 각도°) 설계값. 셀 설치 때 B에 선 기준 차에서 한 번 잰 값에 해당한다: 스테이션마다 처음 쓸 때 한 번 정하고
+        그 뒤로는 고정한다(도킹 오차를 넣는 시험에서는 오차를 넣기 전 값이어야 한다)."""
+        st = self.station
+        store = self.env.__dict__.setdefault("hub_design", {})
+        if st.name not in store:
+            def compute(noise):
+                Rh, oh = self.pose(st.hub_path)
+                Rk, _ = self.pose(self.contact)
+                xh = Rk.T@Rh[:, 0]
+                return dict(R=Rh.tolist(), o=oh.tolist(), deg=float(degrees(atan2(xh[1], xh[0]))))
+            v = self.taught(f"{st.name}:hub", compute) if PERCEPTION == "teach" else compute(False)
+            if "deg" not in v:
+                v = dict(v, deg=compute(False)["deg"])
+            if PERCEPTION != "teach" and (HUB_NOM_MM or HUB_NOM_DEG or HUB_NOM_PHASE):
+                # 설계값은 근삿값으로만(2026-12-01 사용자): 일부러 틀리게 줘서 제어가 이 값에 기대지 않고 레이저로 허브를 찾는지
+                # 확인한다. 위치 ±HUB_NOM_MM(축마다), 축 기울기 ±HUB_NOM_DEG, 스터드 각도 ±HUB_NOM_PHASE
+                rng = np.random.default_rng([int(self.env.seed), sum(map(ord, st.name)), 11])
+                R = np.array(v["R"])
+                tilt_axis = R@np.r_[rng.normal(0, 1, 2), 0.]
+                R = S.rot(tilt_axis/np.linalg.norm(tilt_axis), rng.uniform(-HUB_NOM_DEG, HUB_NOM_DEG))@R
+                o = np.array(v["o"])+rng.uniform(-HUB_NOM_MM, HUB_NOM_MM, 3)/1000
+                d_phase = rng.uniform(-HUB_NOM_PHASE, HUB_NOM_PHASE)
+                v = dict(R=(R@S.rot((0, 0, 1), d_phase)).tolist(), o=o.tolist(), deg=v["deg"]+d_phase)
+            store[st.name] = v
+            Rt, ot = self.pose(st.hub_path)                    # 평가용 정답(기록만)
+            self.event("hub_design", hub_deg=round(v["deg"], 3),
+                       nominal_err_mm=[round(float(x)*1000, 3) for x in np.array(v["o"])-ot],
+                       nominal_tilt_deg=round(float(np.degrees(np.arccos(np.clip(np.array(v["R"])[:, 2]@Rt[:, 2], -1, 1)))), 3))
+        v = store[st.name]
+        return np.array(v["R"]), np.array(v["o"]), float(v["deg"])
 
     # ---- planning (IK / trajectories): the phase-2 planning node would own these
     def fk(self, q):
@@ -456,7 +485,7 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         """Phase-1 order of the steps."""
         yield from self.prepare()
         yield from self.wait_tire()
-        self.measure_pick()
+        yield from self.measure_pick()
         yield from self.pick()
         yield from self.transfer()
         yield from self.align()

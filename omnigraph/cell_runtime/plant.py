@@ -101,7 +101,8 @@ class CellPlant:
         session = self.stage.GetSessionLayer()
         self.layer = Sdf.Layer.CreateAnonymous("cn7_cell_plant.usda")
         session.subLayerPaths.insert(0, self.layer.identifier)
-        out = os.path.join(self.config.get("out_dir") or "/tmp/cn7_cell_plant", "plant")
+        # CN7_OUT_DIR: 여러 프로세스를 함께 돌릴 때(반복 시험) 프로세스마다 다른 출력 폴더
+        out = os.path.join(os.environ.get("CN7_OUT_DIR") or self.config.get("out_dir") or "/tmp/cn7_cell_plant", "plant")
         with Usd.EditContext(self.stage, self.layer):
             # 캐리지는 시작 위치(rail.home, 평벨트: P+)에 있다(덧씌움 레이어). 장착 로봇도 처음부터 거기에 만든다.
             home = self.rail_cfg.get("home", "P0")

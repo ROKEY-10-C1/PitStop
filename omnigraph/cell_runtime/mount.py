@@ -85,7 +85,7 @@ class MountRobot(RobotSlot):
             elif step == "wait_tire":
                 yield from u.wait_tire(timeout=60.)
             elif step == "pick":
-                u.measure_pick()
+                yield from u.measure_pick()
                 yield from u.pick()
             elif step == "stage":
                 u.lifted = False
