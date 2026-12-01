@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import argparse
 import shutil
 import sqlite3
-from math import atan2, ceil, cos, degrees, hypot, sin, sqrt, tau
+from math import atan2, ceil, cos, degrees, hypot, pi, radians, sin, sqrt, tau
 from pathlib import Path
 
 import numpy as np
@@ -824,15 +824,76 @@ def animate_arm(stage, arm, path, plan):
                 "cell:jointTargetDeg",Sdf.ValueTypeNames.Double).Set(degrees(q[i-1]),frame(seconds))
 
 
+def arc_block(stage, path, r0, r1, a0, a1, z0, z1, to_flange, rgb, n=12):
+    """Annular sector (grip frame: arc in x-y about the wheel centre, z0..z1 along the wheel axis) as a mesh in
+    the flange frame. Quads only, so the curved faces triangulate correctly."""
+    points = []
+    for i in range(n+1):
+        a = a0+(a1-a0)*i/n
+        for r in (r0, r1):
+            for z in (z0, z1):
+                points.append(tuple(float(v) for v in to_flange((r*cos(a), r*sin(a), z))))
+    faces = []
+    for i in range(n):
+        p, q = 4*i, 4*(i+1)                     # per angle: (r0,z0) (r0,z1) (r1,z0) (r1,z1)
+        faces += [(p, q, q+1, p+1), (p+2, p+3, q+3, q+2), (p, p+2, q+2, q), (p+1, q+1, q+3, p+3)]
+    last = 4*n
+    faces += [(0, 1, 3, 2), (last, last+2, last+3, last+1)]
+    mesh = UsdGeom.Mesh.Define(stage, path)
+    mesh.CreatePointsAttr(points)
+    mesh.CreateFaceVertexCountsAttr([4]*len(faces))
+    mesh.CreateFaceVertexIndicesAttr([k for face in faces for k in face])
+    mesh.CreateSubdivisionSchemeAttr("none")
+    mesh.CreateExtentAttr([tuple(min(p[k] for p in points) for k in range(3)),
+                           tuple(max(p[k] for p in points) for k in range(3))])
+    color(mesh, rgb)
+    return mesh
+
+
 def mount_gripper(stage, path):
-    """Parked visual of the PHL-W 63-080-S, with the two shoes at the tread diameter."""
+    """Parked visual of the PHL-W 63-080-S, with the two shoes at the tread diameter.
+    The shoes follow the physics gripper (cn7_common/mount/scene.py): wide shoe by default (MOUNT_WIDE_SHOE)."""
+    repo = str(Path(__file__).resolve().parents[1])
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    import pxr
+    if not hasattr(pxr, "PhysxSchema"):
+        # build.sh의 독립 USD 라이브러리엔 PhysxSchema가 없다. scene은 모듈 상수(슈 치수)만 읽으므로 빈 모듈로 대신한다
+        import types
+        pxr.PhysxSchema = sys.modules["pxr.PhysxSchema"] = types.ModuleType("pxr.PhysxSchema")
+    from cn7_common.mount import scene as S
     box(stage, path+"/Adapter", (0,0,.010), (.22,.16,.020), ALLOY)
     box(stage, path+"/Housing", (0,0,.08435), (.541,.164,.1287), BLUE)
+    shoe = S.SHOE
+    ri, rpu, rb = shoe["r_in"], shoe["r_in"]+shoe["pu"], shoe["r_in"]+shoe["pu"]+shoe["backing"]
+    f1 = S.BODY_FRONT-S.JAW_BLOCK
     for side, name in ((-1, "Left"), (1, "Right")):
         jaw = path+"/"+name
         box(stage, jaw+"/Slide", (side*.267,0,.1612), (.10,.12,.025), BRUSHED)
-        box(stage, jaw+"/Finger", (side*.324,0,.276), (.025,.10,.22), ALLOY)
-        box(stage, jaw+"/Shoe", (side*.31,0,.32), (.012,.090,.155), RUBBER)
+        if not S.WIDE_SHOE:
+            box(stage, jaw+"/Finger", (side*.324,0,.276), (.025,.10,.22), ALLOY)
+            box(stage, jaw+"/Shoe", (side*.31,0,.32), (.012,.090,.155), RUBBER)
+            continue
+        # same angles as scene.robot(): shoe from WIDE_LOW deg below to WIDE_UP deg above horizontal,
+        # finger an 8 deg arc right under the shoe's lower end, lip over the original narrow range
+        lo, up = radians(90.-S.WIDE_LOW), radians(90.+S.WIDE_UP)
+        if side > 0:
+            a0, a1 = -pi/2+lo, -pi/2+up
+            fa0, fa1 = a0-radians(8.), a0
+        else:
+            a0, a1 = -pi/2-up, -pi/2-lo
+            fa0, fa1 = a1, a1+radians(8.)
+        arc_block(stage, jaw+"/ShoePU", ri, rpu, a0, a1, shoe["z0"], shoe["z1"], S.g2f, RUBBER, 20)
+        arc_block(stage, jaw+"/ShoeBack", rpu, rb, a0, a1, shoe["z0"], shoe["z1"], S.g2f, ALLOY, 20)
+        c0 = -pi/2+side*S.SHOE_A
+        arc_block(stage, jaw+"/Lip", shoe["lip_r0"], rb, c0-S.P.SHOE_ARC/2, c0+S.P.SHOE_ARC/2,
+                  shoe["lip"][0], shoe["lip"][1], S.g2f, RUBBER, 6)
+        arc_block(stage, jaw+"/Finger", rb, rb+.020, fa0, fa1, shoe["z0"], f1, S.g2f, ALLOY, 3)
+        am = (fa0+fa1)/2
+        fx, fy = (rb+.010)*cos(am), (rb+.010)*sin(am)
+        bx = side*S.JAW_BASE_X
+        box(stage, jaw+"/Arm", tuple(float(v) for v in S.g2f(((bx+fx)/2, (S.CHORD_Y+fy)/2, f1-.010))),
+            (abs(fx-bx)+.025, abs(fy-S.CHORD_Y)+.025, .020), ALLOY)
 
 
 def fasten_head(stage, head):
