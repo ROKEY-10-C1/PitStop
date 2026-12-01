@@ -211,6 +211,10 @@ class LiveOutletInspection:
                 self.next_slot = max(self.next_slot, now)
                 self._launch(name)
                 self.state[name] = "reject"         # 교체가 통과할 때까지 집지 않는다
+        if self.monitor is not None and self.state and all(v == "pass" for v in self.state.values()):
+            # 이 차의 타이어가 모두 통과해 B1에 도착했다: 판별 창은 더 필요 없으니 닫는다(다음 차 판별 때 다시 뜬다)
+            self.monitor.close()
+            self.monitor = None
         if self.monitor is not None:
             try:
                 self.monitor.update(self.outlet, now)
