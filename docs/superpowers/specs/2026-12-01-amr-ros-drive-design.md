@@ -107,3 +107,5 @@
   그러나 실제 42.2 mm·0.52°) → fine_dock **0.77 mm, −0.008°** → `docked`. 구간 도착 오차 10~19 mm, 레인 이탈 최대 55 mm.
 - 남은 것: opennav_docking만으로 42 mm가 남는 원인(감지 필터·odom 프레임 판정으로 보임, 미확인). 출고(discharge)는
   이번에 확인하지 않음 — 셀 FL 체결이 `fail:vision`으로 멈춤(AMR 밖, 체결 비전 쪽).
+- 정밀 도킹 목표를 0.5 mm·0.05°로 줄였다(사용자). `FineDock` 멈춤 기준을 목표의 40 %(0.2 mm)로, opennav_docking 뒤에도
+  0.5 mm 밖이면 항상 fine_dock. cycle5: opennav_docking 뒤 42.9 mm·0.80° → fine_dock 한 번에 **0.17 mm, −0.004°** → `docked`.
