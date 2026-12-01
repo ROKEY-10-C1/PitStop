@@ -11,7 +11,7 @@
 |---|
 | ![AMR과 바퀴](images/amr_wheel.png) |
 
-장착·체결 로봇은 둘 다 고정식 Kawasaki RS080N이며, 로봇 에셋은 [`map_fasten/assets/RS080N.usdc`](../map_fasten/assets/RS080N.usdc)(URDF `rs080n.urdf`, Kawasaki `khi_robot` 메시)를 씁니다.
+장착·체결 로봇은 둘 다 고정식 Kawasaki RS080N이며, 로봇 에셋은 [`wheel_fasten_sim/assets/RS080N.usdc`](../wheel_fasten_sim/assets/RS080N.usdc)(URDF `rs080n.urdf`, Kawasaki `khi_robot` 메시)를 씁니다.
 
 ## 값의 기준 파일
 

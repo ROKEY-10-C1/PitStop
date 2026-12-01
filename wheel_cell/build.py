@@ -87,9 +87,9 @@ FLOOR_MID, FLOOR_LEN = (FLOOR_Y-FLOOR_S)/2, FLOOR_Y+FLOOR_S
 CAR_HALF = (4.71/2, 1.825/2)
 ZONE_MARGIN = .10
 ZONE_FILL = (.78, .70, .44)
-# Fixed fastening robot: Kawasaki RS080N from the fastening team (map_fasten/, main 1fc0e9c).
-RS080N_ASSETS = Path(__file__).resolve().parent.parent/"map_fasten"/"assets"
-KAWASAKI_GRAY = (.84, .85, .86)    # displayColor of map_fasten/assets/RS080N.usdc
+# Kawasaki RS080N link meshes and matching URDF.
+RS080N_ASSETS = Path(__file__).resolve().parent.parent/"wheel_fasten_sim"/"assets"
+KAWASAKI_GRAY = (.84, .85, .86)
 # Static park posture (no fastening motion in the cell yet): wrist over the base front, sockets
 # facing down. In the robot frame (+y = toward the car) every joint origin and the socket tips stay
 # within y -0.30..+0.50 m and below z 2.32 m in the parked pose.
