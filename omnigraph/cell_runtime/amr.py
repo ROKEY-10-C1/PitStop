@@ -17,6 +17,7 @@ import carb
 from pxr import Sdf, Usd, UsdGeom
 
 from . import safety
+from .drive import CmdDrive
 from .plan import clamp, make_plan, wrap
 from .session_xform import SessionXforms
 
@@ -64,6 +65,8 @@ class Amr:
             self.body_rect = tuple(cfg["body"])
             self.car_rects = {path: _local_rect(stage, path) for path in CARS}
             carb.log_warn("[CellGraph] 안전 라이다 %d개, 몸 %s" % (len(cfg["sensors"]), self.body_rect))
+        self.ros = route.get("drive") == "ros"     # True: /cmd_vel·/amr/lift_cmd로 움직임(mission.py가 경로를 몬다)
+        self.drive = CmdDrive(route["speed"])
         self.xf = SessionXforms(stage)
         self.clear_session()
         self.reset()
@@ -102,6 +105,11 @@ class Amr:
         self.diag_t = 0.
         self.faulted = False
         self.safety.reset()
+        self.drive.reset()
+        self.lift_target = None                # ros: 마지막 /amr/lift_cmd
+        self.gate_passed = False               # ros: 셀 입구를 지나 물리 차를 켰는가
+        self.want_plant = False                # ros: docked를 받았는데 설비가 아직 준비 전
+        self.lift_pub = None                   # ros: 마지막으로 발행한 리프트 값
         self.safety_pub = None                 # 마지막으로 발행한 (state, field, hold). 첫 진행 스텝에 발행한다
         self.cars = {path: list(value) for path, value in self.home.items()}
         self.io.set("StationPub", "inputs:data", "")
@@ -377,6 +385,60 @@ class Amr:
                 carb.log_warn("[CellGraph] " + text)
 
     # ---- 매 물리 스텝 ----
+    def step_ros(self, dt, lift_cmd=None, states=(), field=None):
+        """ROS 구동: 차량 제어기 역할만 한다. 경로는 mission.py가 /cmd_vel·/amr/lift_cmd로 몬다.
+        속도는 drive(CmdDrive)가 사양 한계로 따르고, 안전 라이다 배율·외부 정지·B 인터록이 0까지 줄인다."""
+        if lift_cmd is not None:
+            self.lift_target = float(lift_cmd)
+        for state in states:
+            self.reported.add(state)               # run_headless 끝 판정(charging) 등이 본다
+            if state == "docked":
+                self.want_plant = True
+            elif state == "undocked":
+                self.want_plant = False            # 설비 인터록이 되면 물리 설비 → 운동학 AMR (아래)
+        if not 0. < dt <= .1:
+            return
+        if self.physical and self.plant.fault:
+            if not self.faulted:
+                self.faulted = True
+                carb.log_warn("[CellGraph] 설비 고장: AMR 정지")
+            self.drive.reset()
+            self.vel = (0., 0., 0.)
+            self.write()
+            return
+        if self.want_plant and not self.physical and self.plant is not None and self.plant.ready:
+            self.enter_plant()
+        if self.want_plant and self.plant is None:
+            self.want_plant = False
+        if (not self.gate_passed and self.pose[0] >= self.route["gate_x"] - .05 and abs(self.pose[1]) < .2
+                and self.plant is not None and getattr(self.plant, "car_kinematic", None)):
+            self.gate_passed = True
+            self.plant.release_car()
+            carb.log_warn("[CellGraph] 셀 입구: 물리 차·허브 물리 켬")
+        x, y, yaw = self.pose
+        cx, cy, _ = self.drive.cmd
+        want = (math.cos(yaw) * cx - math.sin(yaw) * cy, math.sin(yaw) * cx + math.cos(yaw) * cy)
+        far = (x + 1e3 * math.cos(math.atan2(want[1], want[0])), y + 1e3 * math.sin(math.atan2(want[1], want[0])))
+        scale = self.guard(dt, {"name": "ros", "field": field or "full", "target": far}, want)
+        if self.physical and not self.want_plant:
+            ok, why = self.gate("B")               # 차량 쪽 인터록: mission이 undocked를 일찍 보내도 기다린다
+            if ok:
+                self.leave_plant()
+                self.note(None)
+            else:
+                self.note("B 출발 대기: %s" % why)
+        if self.physical:
+            scale = 0.                             # 물리 설비가 잡고 있다: 언도크 전에는 움직이지 않는다
+        self.vel = self.drive.step(self.pose, dt, scale)
+        if self.lift_target is not None:
+            self.lift += clamp(self.lift_target - self.lift, self.route["speed"]["lift"] * dt * scale)
+        self.carry()
+        self.write()
+        at_target = self.lift_target is not None and abs(self.lift - self.lift_target) < 1e-6
+        if self.lift_pub is None or abs(self.lift - self.lift_pub) > 5e-4 or (at_target and self.lift != self.lift_pub):
+            self.lift_pub = self.lift              # /amr/lift: mission이 리프트 도착을 확인한다
+            self.publish("LiftPub", "%.4f" % self.lift)
+
     def step(self, dt, work=None, release=None, events=()):
         """work·release는 최신 문자열(없으면 그대로), events는 이번 스텝에 들어온 목록."""
         if work is not None:

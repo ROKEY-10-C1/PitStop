@@ -146,6 +146,8 @@ def load_route_config():
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
         # 시험용 시작 위치: CN7_START=B면 차를 실은 AMR이 B 정차점에서 시작한다(레일 셀)
         "start_at": os.environ.get("CN7_START", "buffer").strip().upper() or None,
+        # AMR 구동(2026-12-01): plan = 내장 경로(기본), ros = /cmd_vel·/amr/lift_cmd를 따름(amr_nav/mission.py가 경로를 몬다)
+        "drive": os.environ.get("CN7_AMR_DRIVE", "plan").strip().lower() or "plan",
         # AMR 두 대(2026-11-30): 1번은 셀 입구(게이트)에서 1번 차를 싣고 시작, 2번은 입고 칸 2의 차를 실어 와 입구에서
         # 대기하다가 1번 차가 나가기 시작하면(언도크) B로 들어간다(2번 차 장착·체결 물리는 없음)
         "amr2": os.environ.get("CN7_TWO_AMR") == "1",
@@ -158,6 +160,8 @@ def load_route_config():
                      "fov": math.radians(LIDAR_FOV), "min": LIDAR_RANGE[0], "max": LIDAR_RANGE[1]}
                     for name, _, xyz, yaw in LIDARS],
     }
+    if route["drive"] == "ros":
+        route["amr2"] = False                       # ROS 구동은 AMR 1대(mission.py 하나)
     if route["amr2"]:
         route["start_at"] = "GATE"                  # 1번 AMR은 셀 입구에서 차를 싣고 시작
     return route
@@ -523,11 +527,15 @@ def graph():
                    ("WorkStation", "amr/work_station", "String"),
                    ("CellEvents", "wheel_cell/events", "String"),
                    ("Release", "wheel_cell/amr_release", "String"),
+                   # ROS 구동(CN7_AMR_DRIVE=ros): mission.py가 내는 AMR 상태(docked·undocked → 물리 설비 교대)와 안전 구역 세트
+                   ("AmrState", "amr/state", "String"),
+                   ("SafetyField", "amr/safety_field", "String"),
                    *[("Cmd_" + name, cmd, "String") for name, (cmd, _) in ROBOTS.items()]]
     subscribers = ["CmdVel", *[name for name, _, _ in string_subs]]
     # 바뀔 때만 발행하는 String 노드
     string_pubs = [("StationPub", "amr/work_station"), ("StatePub", "amr/state"),
                    ("SafetyPub", "amr/safety"), ("HoldPub", "cell/hold_state"),
+                   ("LiftPub", "amr/lift"),        # 리프트 lift_joint 값(바뀔 때만): ROS 구동 mission이 도착 확인
                    *[("State_" + name, state) for name, (_, state) in ROBOTS.items()],
                    *[("Fb_" + name, feedback_topic(state)) for name, (_, state) in ROBOTS.items()
                      if FEEDBACK_HZ > 0],
@@ -535,7 +543,8 @@ def graph():
     tx_nodes = [*[name for name, _ in string_pubs], "DockPosePub"]
     pose_pubs = ("Truth", "Odom", "Tf")
     ros_nodes = ("Clock", *subscribers, *pose_pubs, *tx_nodes)
-    latched = {"Release", "StationPub", "StatePub", "DockPosePub", "SafetyPub", "HoldPub"}
+    latched = {"Release", "StationPub", "StatePub", "DockPosePub", "SafetyPub", "HoldPub",
+               "AmrState", "SafetyField", "LiftPub"}
 
     def message(name, package, folder, msg, topic):
         return [(f"{name}.inputs:messagePackage", package), (f"{name}.inputs:messageSubfolder", folder),

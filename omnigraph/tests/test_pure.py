@@ -222,3 +222,39 @@ def test_brake_speed_caps_zone_near_target():
     v = S.brake_speed((1., 0.), 1.5, .25)
     assert v[0] < 1. and S.judge(wall, rect, v, .25, "full")[0] != "stop"
     assert S.brake_speed((1., 0.), 10., .25) == (1., 0.)
+
+
+SPEED = {"x": 1.0, "y": .56, "yaw": .20, "accel": .25}
+
+
+def test_drive_body_frame_and_limits():
+    from cell_runtime.drive import CmdDrive
+    d = CmdDrive(SPEED)
+    pose = [0., 0., math.pi / 2]
+    d.command(5.0, 0., 0.)                      # 한계 넘는 앞 방향 명령
+    for _ in range(1000):                       # 10 s, 명령은 매 0.1 s 다시 온다
+        if _ % 10 == 0:
+            d.command(5.0, 0., 0.)
+        d.step(pose, .01, 1.)
+    assert abs(pose[0]) < 1e-6                  # 차체 앞 = 월드 +y
+    assert 7.5 < pose[1] < 8.5                  # 가속 0.25로 4 s(2 m) 올라간 뒤 1.0 m/s로 6 s
+
+
+def test_drive_timeout_stops():
+    from cell_runtime.drive import CmdDrive
+    d = CmdDrive(SPEED)
+    pose = [0., 0., 0.]
+    d.command(.5, 0., 0.)
+    for _ in range(400):
+        v = d.step(pose, .01, 1.)
+    assert v == (0., 0., 0.) and pose[0] < 1.0  # 0.5 s 뒤 감속해 섬
+
+
+def test_drive_scale_zero_holds():
+    from cell_runtime.drive import CmdDrive
+    d = CmdDrive(SPEED)
+    pose = [0., 0., 0.]
+    for _ in range(100):
+        d.command(.5, .2, .1)
+        d.step(pose, .01, 0.)
+    assert pose == [0., 0., 0.]

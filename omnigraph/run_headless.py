@@ -298,8 +298,8 @@ try:
             continue
         sim = timeline.get_current_time()
         rt = runtime()
-        if rt is not None and rt.amr.index >= len(rt.amr.plan):
-            reason = "route_done"
+        if rt is not None and ("charging" in rt.amr.reported if rt.amr.ros else rt.amr.index >= len(rt.amr.plan)):
+            reason = "route_done"                   # ROS 구동: mission이 charging을 보고하면 끝
             break
         if args.until_placed and rt is not None and any(
                 s.get("report") == "placed" for s in rt.amr.plan[:rt.amr.index]):

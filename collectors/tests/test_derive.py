@@ -126,10 +126,83 @@ def test_close_aborts_open_run():
 
 def test_topics_cover_all_slots():
     t = Deriver().topics()
-    assert "/mount_robot/left/cmd" in t and "/rail/right/state" in t and "/amr/state" in t and len(t) == 16
+    assert "/mount_robot/left/cmd" in t and "/rail/right/state" in t and "/amr/state" in t and len(t) == 20
 
 
 def test_table_keys_match_schema():
     sql = (Path(__file__).parents[1] / "schema.sql").read_text()
     for table, cols in TABLE_KEYS.items():
         assert f"PRIMARY KEY ({', '.join(cols)})" in sql or (table == "runs" and "run_id UUID PRIMARY KEY" in sql)
+
+
+def test_messages_before_first_clock_rebased_to_sim():
+    """collector가 켜진 뒤 한참 지나 /clock보다 먼저 온 메시지: 시작 시각을 sim 기준으로 옮긴다(total_s 음수 방지)."""
+    d = Deriver(new_id=lambda: RUN)
+    d.on_message("/amr/state", "idle", 1000.)          # wall 기준 첫 메시지(collector는 이미 오래 떠 있었다)
+    rows = []
+    rows += d.on_message("/amr/state", "picked", 1880.)
+    rows += d.on_message("/mount_robot/left/cmd", "FL:pick", 1880.5)
+    rows += d.on_clock(1., 1881.)                       # 첫 /clock: sim 1 s = wall 1881
+    rows += d.on_message("/mount_robot/left/state", "FL:pick:done", 1890.)
+    d._sim = 60.
+    rows += d.on_message("/amr/state", "charging", 1940.)
+    step = [r for r in rows if r.table == "step_results" and r.values["actor"] == "mount_left"][0]
+    assert step.values["start_s"] == 0.5 and step.values["duration_s"] == 0.5
+    end = [r for r in rows if r.table == "runs"][-1]
+    assert end.values["total_s"] >= 0
+
+
+def test_safety_and_hold_become_events_without_starting_run():
+    d = Deriver(new_id=lambda: RUN)
+    assert feed(d, [(1, "/amr/safety", '{"state": "clear"}')]) == []     # 실행 밖 상태 변화: 새 실행을 만들지 않는다
+    rows = feed(d, [(2, "/amr/state", "picked"), (3, "/amr/safety", '{"state": "stop", "nearest_m": 0.4}'),
+                    (4, "/cell/hold_state", '{"state": "held", "active": []}'), (5, "/amr/safety", "garbage")])
+    codes = [r.values["code"] for r in rows if r.table == "events"]
+    assert codes == ["picked", "safety_stop", "hold_held", "bad_message"]
+    assert "/amr/safety" in d.topics() and "/cell/hold_state" in d.topics()
+
+
+def _fb(pos, moving):
+    return '{"slot": "fasten_left", "rail": {"pos": "%s", "x": 0.0, "moving": %s}}' % (pos, "true" if moving else "false")
+
+
+def test_fasten_carriage_move_from_feedback():
+    d = Deriver(new_id=lambda: RUN)
+    assert feed(d, [("clock", 1.), (1, "/fasten_robot/left/feedback", _fb("F", False))]) == []   # 실행 밖: 새 실행 안 만듦
+    rows = feed(d, [(2, "/amr/state", "picked"), ("clock", 10.), (10, "/fasten_robot/left/feedback", _fb("F", False)),
+                    ("clock", 11.), (11, "/fasten_robot/left/feedback", _fb("F", True)),
+                    ("clock", 12.), (12, "/fasten_robot/left/feedback", _fb("F", True)),
+                    ("clock", 14.5), (14.5, "/fasten_robot/left/feedback", _fb("R", False)),
+                    (15, "/fasten_robot/left/feedback", '{"plant": "loading"}')])
+    [s] = [r for r in rows if r.table == "step_results"]
+    assert s.values["actor"] == "fasten_rail_left" and s.values["step"] == "R:move" and s.values["wheel"] == "-"
+    assert s.values["start_s"] == 11. and s.values["duration_s"] == 3.5 and s.values["result"] == "done"
+    assert "/fasten_robot/right/feedback" in d.topics()
+
+
+def test_cars_in_one_play_numbered_and_complete():
+    ids = iter([RUN, RUN2])
+    d = Deriver(new_id=lambda: next(ids))
+    rows = feed(d, [("clock", .5), (.5, "/amr/work_station", '{"order": "ORD-1", "station": "B"}'),
+                    (1, "/mount_robot/left/cmd", "FL:pick"), (2, "/mount_robot/left/state", "FL:pick:done"),
+                    ("clock", 90.), (90, "/amr/state", "charging"),
+                    ("clock", 95.), (95, "/amr/work_station", '{"order": "ORD-2", "station": "B"}'),
+                    (96, "/mount_robot/left/cmd", "FL:pick"), (97, "/mount_robot/left/state", "FL:pick:done"),
+                    ("clock", 180.), (180, "/amr/state", "charging")])
+    runs = [r for r in rows if r.table == "runs"]
+    assert [r.values.get("vehicle") for r in runs if "host" in r.values] == [1, 2]
+    ends = [r for r in runs if "host" not in r.values]
+    assert [e.values["order_id"] for e in ends] == ["ORD-1", "ORD-2"]
+    assert [e.values["complete"] for e in ends] == [True, True]
+    steps = [r for r in rows if r.table == "step_results"]
+    assert [s.values["vehicle"] for s in steps] == [1, 2]
+    wheels = [r for r in rows if r.table == "wheel_results"]
+    assert [w.values["vehicle"] for w in wheels] == [1, 2]
+
+
+def test_rewind_resets_car_number():
+    ids = iter([RUN, RUN2])
+    d = Deriver(new_id=lambda: next(ids))
+    rows = feed(d, [("clock", 5.), (5, "/amr/state", "charging"), ("clock", .2), (.3, "/amr/state", "picked")])
+    starts = [r for r in rows if r.table == "runs" and "host" in r.values]
+    assert [r.values["vehicle"] for r in starts] == [1, 1]
