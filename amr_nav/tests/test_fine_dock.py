@@ -44,3 +44,13 @@ def test_fine_dock_reaches_half_millimetre():
     ok, (ex, ey, ew), _ = fd.run(target)
     assert ok
     assert math.hypot(ex, ey) <= .0005 and abs(ew) <= math.radians(.05)
+
+
+def test_fine_dock_yaw_to_thousandth_degree():
+    """각도는 사실상 0°: 0.001°(차 끝 4.7 m에서 약 0.08 mm, 2026-12-01 사용자)."""
+    target = (2.27, 0., 0.)
+    sim = Sim((2.27 - .042, .004, math.radians(.8)))
+    fd = FineDock(sim.pose, sim.send, sim.now, sim.sleep, lambda s: None, tol=.0005, yaw_tol=math.radians(.001))
+    ok, (ex, ey, ew), _ = fd.run(target)
+    assert ok
+    assert abs(ew) <= math.radians(.001) and math.hypot(ex, ey) <= .0005

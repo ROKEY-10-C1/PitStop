@@ -19,7 +19,7 @@ B 도킹: 도크 앞 0.7 m(staging)까지 레인 추종 → Nav2 opennav_docking
 안전: 단계마다 /amr/safety_field에 구역 세트(full/near/idle/cell). 감속·정지는 Isaac(차량 쪽 안전 스캐너)이 한다.
 
 에러 (멈추고 보고, 자동 복구는 도킹 재시도 한 번만):
-  - 정밀 도킹: 목표 0.5 mm·0.05° (2026-12-01 사용자) / 하드 한계 ±5 mm (KUKA KMP 1500 데이터시트) · 0.2° (추정)
+  - 정밀 도킹: 목표 0.5 mm·0.001° (2026-12-01 사용자) / 하드 한계 ±5 mm (KUKA KMP 1500 데이터시트) · 0.2° (추정)
   - 시간 제한: 구간마다 (예상 시간 × 3 + 10 s). 넘으면 'timeout'
   - /cell/estop (Bool, latched) true → 즉시 정지 'estop'
   - 취소 → 'canceled', 프로그램 종료(Ctrl+C) → 'interrupted'
@@ -129,7 +129,7 @@ class Mission(Node):
         self.lane_tol = p('lane_tol', 0.02)             # m, 구간 끝 정차 오차
         self.yaw_tol = math.radians(p('yaw_tol_deg', 0.5))
         self.dock_goal = p('dock_goal', 0.0005)             # m, 정밀 도킹 목표 (2026-12-01 사용자: 0.5 mm)
-        self.dock_goal_yaw = math.radians(p('dock_goal_yaw_deg', 0.05))
+        self.dock_goal_yaw = math.radians(p('dock_goal_yaw_deg', 0.001))   # 사실상 0°(사용자, 4.7 m 끝 0.08 mm)
         self.dock_tol = p('dock_tol', 0.005)                # m, 하드 한계: KMP 1500 데이터시트 ±5 mm
         self.dock_yaw_tol = math.radians(p('dock_yaw_tol_deg', 0.2))   # 추정
         self.timeout_factor = p('timeout_factor', 3.0)      # 구간 시간 제한 = 예상 × 이 값 + 10 s (추정)
