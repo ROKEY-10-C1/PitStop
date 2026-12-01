@@ -405,12 +405,18 @@ class Mission(Node):
         """Isaac AMR에 리프트 목표를 주고(/amr/lift_cmd), 보고된 높이(/amr/lift)가 1 mm 안에 들 때까지 기다린다."""
         self.info(f'리프트 {self.lift:.3f} → {target:.3f} m (lift_joint)')
         self.feedback('lift')
-        self.limit_time(abs(target - self.lift) / AMR_LIFT_SPEED + 2.0)
-        was_carrying, sent = self.carrying, -1e9
+        # 시작 전 대기 한도는 release_timeout: B에서는 Isaac이 설비 인터록(체결 완료·팔 비킴)이 될 때까지 리프트를
+        # 움직이지 않는다. 움직이기 시작하면 이동 시간 기준 한도로 바꾼다
+        self.deadline = self.now() + self.release_timeout
+        was_carrying, sent, start = self.carrying, -1e9, self.lift
+        moving = False
         while not (self.lift_seen and abs(target - self.lift) <= 1e-3):
             if self.now() - sent > 1.0:            # 늦게 붙은 구독자도 받게 1 s마다 다시
                 self.lift_cmd_pub.publish(Float64(data=float(target)))
                 sent = self.now()
+            if not moving and abs(self.lift - start) > 1e-3:
+                moving = True
+                self.limit_time(abs(target - self.lift) / AMR_LIFT_SPEED + 2.0)
             self.wait(0.05)
         if was_carrying and not self.carrying:     # 받침대에 내려놓음 → 차는 그 자리에 남음(표시)
             self.car_pose = self.pose()
@@ -717,12 +723,19 @@ class Mission(Node):
             self.init_pub.publish(m)
             self.info(f'AMCL 초기 위치 {self.init_pose}')
         self.info('위치 기다림 (TF map→base_link 또는 pose_topic)...')
+        sent = time.monotonic()
         while rclpy.ok():
             try:
                 self.pose()
                 break
             except Exception:
                 rclpy.spin_once(self, timeout_sec=0.1)
+            if self.init_pose and time.monotonic() - sent > 2.0:   # AMCL이 늦게 뜨면 초기 위치를 다시
+                m = PoseWithCovarianceStamped()
+                g = self.goal(*self.init_pose)
+                m.header, m.pose.pose = g.header, g.pose
+                self.init_pub.publish(m)
+                sent = time.monotonic()
         self.route_pub.publish(route_markers(self.get_clock().now().to_msg(),
                                              mission_steps(self.route, 'bring') + mission_steps(self.route, 'discharge')))
         self.set_footprint(CAR_SIZE if self.carrying else HANGER_SIZE)
