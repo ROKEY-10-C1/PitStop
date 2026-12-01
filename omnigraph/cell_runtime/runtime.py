@@ -39,7 +39,7 @@ class Runtime:
         self.stage = omni.usd.get_context().get_stage()
         self.amr = Amr(self.stage, config["route"], self.io)
         self.amr2 = None
-        if config["route"].get("amr2"):                # 두 번째 AMR(보이기용): 입고 칸 2 → 셀 입구 대기 → B
+        if config["route"].get("amr2") and not self.amr.ros:   # ROS 구동은 1대만                # 두 번째 AMR(보이기용): 입고 칸 2 → 셀 입구 대기 → B
             from .amr2 import Amr2
             self.amr2 = Amr2(self.stage, config["route"], self.amr)
         self.plant_cfg = config.get("plant")
@@ -67,7 +67,8 @@ class Runtime:
         self.inbox = []
         self.outq = {}
         self.cost = self.cost_sim = 0.
-        self.cmd = self.lift_cmd = None        # 받아 두기만 함(AMR은 정해진 경로를 따름)
+        self.cmd = self.lift_cmd = None        # 내장 경로 구동이면 받아 두기만 함. ROS 구동이면 Amr에 넘김
+        self.safety_field = None               # ROS 구동: mission이 고른 안전 구역 세트(/amr/safety_field)
         self.hold = False                      # 외부 일시정지
         self.deferred = []                     # 일시정지 중에 받은 로봇 명령 (cmd 노드, 문자열)
         self.hold_state = None
@@ -107,6 +108,7 @@ class Runtime:
         self.inbox.clear()
         self.outq.clear()
         self.cmd = self.lift_cmd = None
+        self.safety_field = None
         self.hold = False
         self.deferred.clear()
         self.hold_state = None
@@ -191,6 +193,8 @@ class Runtime:
         messages, self.inbox = self.inbox, []
         work = release = None
         events = []
+        states = []
+        lift_cmd = None
         for name, value in messages:
             if name == "WorkStation":
                 work = value
@@ -200,8 +204,14 @@ class Runtime:
                 events.append(value)
             elif name == "CmdVel":
                 self.cmd = value
+                if self.amr.ros:
+                    self.amr.drive.command(*value)
             elif name == "LiftCmd":
-                self.lift_cmd = value
+                self.lift_cmd = lift_cmd = value
+            elif name == "AmrState":
+                states.append(value)
+            elif name == "SafetyField":
+                self.safety_field = value or None
             elif name == "Hold":
                 self.set_hold(bool(value))
             elif name in self.robots:
@@ -222,7 +232,10 @@ class Runtime:
 
         # 발행 노드 준비(처음 두 스텝) 동안은 AMR을 진행하지 않는다: B에서 바로 시작하면(CN7_START=B) 첫 스텝의
         # docked·work_station이 준비 전 발행 노드로 가서 사라졌다(시퀀서가 B 도착을 못 받음, 2026-11-29)
-        self.amr.step(0. if self.prime_left else dt, work, release, events)
+        if self.amr.ros:
+            self.amr.step_ros(0. if self.prime_left else dt, lift_cmd, states, self.safety_field)
+        else:
+            self.amr.step(0. if self.prime_left else dt, work, release, events)
         if self.amr2 is not None:
             self.amr2.step(0. if self.prime_left else dt)
         if 0. < dt <= .1:
