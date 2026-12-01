@@ -13,6 +13,7 @@ from scipy.spatial.transform import Rotation
 
 from cn7_common.cell.fitment import BOLT_ANGLES, NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
 from cn7_common.cell.robot import Arm
+from wheel_fasten_sim.config import Settings
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 TRAVEL_HALF_WIDTH = 1.06
@@ -46,25 +47,6 @@ class Observation:
     seats: np.ndarray
     nuts: tuple
     rotors: tuple
-
-
-@dataclass(frozen=True)
-class Settings:
-    stand_off: float = .10
-    control_period: float = 1 / 30
-    entry_error: float = .0007
-    axis_error_deg: float = .5
-    pattern_error_deg: float = .5
-    seat_error: float = .0007
-    turn_error: float = .15
-    wheel_gap: float = .0065
-    wheel_tilt_deg: float = 2.7
-    stud_protrusion: float = .003
-    spindle_deg_s: float = 1440.
-    feed_lateral_error: float = .001
-    motion_timeout: float = 20.
-    phase_timeout: float = 6.
-    reload_rise_m: float = .12
 
 
 # 관측 및 USD 핸들. Pose 읽기만 바꾸면 비전/TF 관측을 연결할 수 있다.

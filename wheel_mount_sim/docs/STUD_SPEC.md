@@ -3,7 +3,7 @@
 조사일 2026-11-28. 체결 쪽 자료:
 - `wheel_cell/fitment.py`: 공용 수치
 - `wheel_cell/wheel_geometry.py`의 `hub()`, `nut()`: 겉모양과 나사산
-- `map_fasten/fasten_pose_check.py`: 체결 시험, 물리 나사 접촉
+- Git 커밋 `b5e5e373`의 `map_fasten/fasten_pose_check.py`: 초기 체결 시험, 물리 나사 접촉
 - `wheel_fasten_sim/wheel_fasten.usda`: B 정차점 정지 장면. 우리 라이브 셀 장면에서 내보낸 파일이라 충돌체는 우리 값과 같다.
 
 ## 1. 규격 (공용 값)

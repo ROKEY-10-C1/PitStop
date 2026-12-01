@@ -28,36 +28,44 @@ def layout_position(stage, path):
     return np.asarray(UsdGeom.XformCache().GetLocalToWorldTransform(prim).ExtractTranslation())
 
 
-def build_template():
+def fixture_paths(corner):
+    label = "Left" if corner.endswith("L") else "Right"
+    return label, f"/{label}FastenRobot", f"/{label}NutMagazine", f"/Rail{label}/Carriage"
+
+
+def build_template(corner="FL"):
     # Flatten captures the compact overlay, collider settings and joint relationships.
     source = Usd.Stage.Open(str(SOURCE))
     stage = Usd.Stage.Open(source.Flatten())
     if UsdGeom.GetStageMetersPerUnit(stage) != 1 or UsdGeom.GetStageUpAxis(stage) != "Z":
         raise ValueError("Expected a metre-based Z-up template")
-    # Preserve the fixed left rail fixture used for the Phase 1 measurements.
-    rail = "/World/RailLeft"
+    # Preserve the fixed rail fixture used for the Phase 1 measurements.
+    label, robot, mag, carriage_path = fixture_paths(corner)
+    other = "Right" if label == "Left" else "Left"
+    side = 1 if label == "Left" else -1
+    rail = f"/World/Rail{label}"
     UsdGeom.Xform.Define(stage, rail)
     for i, dy in enumerate((-.32, .32)):
         beam = UsdGeom.Cube.Define(stage, f"{rail}/Beam_{i}")
         beam.CreateSizeAttr(1.)
-        beam.AddTranslateOp().Set(Gf.Vec3d(sum(RAIL_X)/2, 2.50+dy, .03))
+        beam.AddTranslateOp().Set(Gf.Vec3d(sum(RAIL_X)/2, side * 2.50+dy, .03))
         beam.AddScaleOp().Set(Gf.Vec3f(RAIL_X[1]-RAIL_X[0], .12, .06))
         beam.CreateDisplayColorAttr([Gf.Vec3f(.35, .36, .38)])
-    carriage = UsdGeom.Xform.Define(stage, "/World" + CARRIAGE)
-    carriage.AddTranslateOp().Set(Gf.Vec3d(-.33, 2.50, 0.))
+    carriage = UsdGeom.Xform.Define(stage, "/World" + carriage_path)
+    carriage.AddTranslateOp().Set(Gf.Vec3d(-.33, side * 2.50, 0.))
     UsdPhysics.RigidBodyAPI.Apply(carriage.GetPrim()).CreateKinematicEnabledAttr(True)
-    magazine_prim = stage.OverridePrim("/World" + MAG)
+    magazine_prim = stage.OverridePrim("/World" + mag)
     magazine_prim.SetTypeName("Xform")
     magazine = UsdGeom.Xformable(magazine_prim)
     if not magazine.GetOrderedXformOps():
         magazine.AddTranslateOp()
-    magazine.GetOrderedXformOps()[0].Set(Gf.Vec3d(0., .75, 0.))
-    for name in ("RightFastenRobot", "RightNutMagazine", "RailRight", "Camera", "Lighting",
+    magazine.GetOrderedXformOps()[0].Set(Gf.Vec3d(0., side * .75, 0.))
+    for name in (f"{other}FastenRobot", f"{other}NutMagazine", f"Rail{other}", "Camera", "Lighting",
                  "Live/MountSim"):
         stage.RemovePrim("/World/" + name)
     UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath("/World/Live/DockedAMR")).CreateKinematicEnabledAttr(True)
-    hub_x = layout_position(stage, "/World" + HUB)[0]
-    robot_x = layout_position(stage, "/World" + ROBOT)[0]
+    hub_x = layout_position(stage, f"/World/Live/{corner}/Hub")[0]
+    robot_x = layout_position(stage, "/World" + robot)[0]
     baseline = dict(BASELINE, offset_m=float(robot_x - hub_x))
     return stage.GetRootLayer(), baseline
 
@@ -68,34 +76,36 @@ def installation_error(config):
     return ""
 
 
-def place_candidate(stage, root, config, baseline):
+def place_candidate(stage, root, config, baseline, corner="FL"):
+    label, robot, mag, carriage = fixture_paths(corner)
+    side = 1 if label == "Left" else -1
     if reason := installation_error(config):
         raise ValueError(reason)
     dx = config["offset_m"] - baseline["offset_m"]
-    for suffix in (ROBOT, CARRIAGE):
+    for suffix in (robot, carriage):
         attr = stage.GetPrimAtPath(root + suffix).GetAttribute("xformOp:translate")
         value = attr.Get()
         x = float(value[0]) + dx
-        if suffix == CARRIAGE and not RAIL_X[0] + .30 <= x <= RAIL_X[1] - .30:
+        if suffix == carriage and not RAIL_X[0] + .30 <= x <= RAIL_X[1] - .30:
             raise ValueError("Carriage extends beyond the rail")
         attr.Set(Gf.Vec3d(x, value[1], value[2]))
-    magazine = UsdGeom.Xformable(stage.GetPrimAtPath(root + MAG))
+    magazine = UsdGeom.Xformable(stage.GetPrimAtPath(root + mag))
     translate = magazine.GetOrderedXformOps()[0]
     translate.Set(translate.Get() + Gf.Vec3d(*config["mag_delta_xyz_m"]))
     if config["mag_yaw_deg"]:
         # Rotate the assembly around its cassette centre, preserving the authored port pattern.
-        cassette = stage.GetPrimAtPath(root + MAG + "/Cassette")
+        cassette = stage.GetPrimAtPath(root + mag + "/Cassette")
         pivot = cassette.GetAttribute("xformOp:translate").Get()
         magazine.AddTranslateOp(opSuffix="pivot").Set(Gf.Vec3d(*pivot))
         magazine.AddRotateZOp().Set(config["mag_yaw_deg"])
         magazine.AddTranslateOp(opSuffix="pivot", isInverseOp=True)
     # Carriage is stationary in this bench. Anchor at its exact production attachment pose.
     # A world anchor avoids applying a dynamic fixed constraint while the clone is initialized.
-    joint = UsdPhysics.FixedJoint.Get(stage, root + ROBOT + "/Joints/root_joint")
+    joint = UsdPhysics.FixedJoint.Get(stage, root + robot + "/Joints/root_joint")
     joint.GetBody0Rel().SetTargets([])
     joint.GetExcludeFromArticulationAttr().Set(False)
-    joint.GetLocalPos0Attr().Set(Gf.Vec3f(*layout_position(stage, root + ROBOT + "/base_link")))
-    author_phase_zero_home(stage, root + ROBOT, 1, config["home_deg"])
+    joint.GetLocalPos0Attr().Set(Gf.Vec3f(*layout_position(stage, root + robot + "/base_link")))
+    author_phase_zero_home(stage, root + robot, side, config["home_deg"])
 
 
 def localize(stage, root, old):
@@ -109,7 +119,8 @@ def localize(stage, root, old):
                 rel.SetTargets(remapped)
 
 
-def build_batch(stage, template, configs, baseline):
+def build_batch(stage, template, configs, baseline, corner="FL"):
+    label, robot, mag, _ = fixture_paths(corner)
     from isaacsim.core.cloner import GridCloner
     layer = stage.GetRootLayer()
     layer.customLayerData = {"fastenNutAsset": "CompactFastenNut.usdc"}
@@ -124,7 +135,7 @@ def build_batch(stage, template, configs, baseline):
     cloner.define_base_env("/World/envs")
     paths = cloner.generate_paths("/World/envs/env", len(configs))
     stage.DefinePrim(paths[0], "Xform")
-    for name in ("Live", "Floor", "RailLeft", "LeftFastenRobot", "LeftNutMagazine"):
+    for name in ("Live", "Floor", f"Rail{label}", robot[1:], mag[1:]):
         Sdf.CopySpec(template, "/World/" + name, layer, paths[0] + "/" + name)
     localize(stage, paths[0], "/World")
     if len(paths) > 1:
@@ -139,9 +150,9 @@ def build_batch(stage, template, configs, baseline):
                     for target in rel.GetTargets():
                         if not target.HasPrefix(Sdf.Path(root)) or not stage.GetPrimAtPath(target):
                             raise RuntimeError(f"Nonlocal joint {prim.GetPath()} -> {target}")
-            if prim.HasAPI(UsdPhysics.RigidBodyAPI) and str(prim.GetPath()).startswith(root + ROBOT):
+            if prim.HasAPI(UsdPhysics.RigidBodyAPI) and str(prim.GetPath()).startswith(root + robot + "/"):
                 PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr(0.)
-        place_candidate(stage, root, config, baseline)
+        place_candidate(stage, root, config, baseline, corner)
     return paths
 
 

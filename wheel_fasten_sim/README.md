@@ -1,16 +1,24 @@
 # CN7 B→C 너트 체결 시험
 
-저장소 루트에서 실행한다. GUI는 완료 또는 실패 프레임에서 일시정지한다.
+## 실행
+
+저장소 루트에서 실행한다.
 
 ```bash
-~/isaacsim/python.sh -B wheel_fasten_sim/main.py
-~/isaacsim/python.sh -B wheel_fasten_sim/main.py --headless
+isaac_python -B wheel_fasten_sim/main.py
+isaac_python -B wheel_fasten_sim/main.py --vision
 ```
 
-단계별 시험은 `--through FR` → `--through front` → `--through reload` → `--through move` → `--through full` 순으로 실행할 수 있다. `--through FL`은 기존 좌전륜 단독 시험이다. `reload`는 B에 정차한 상태에서 재장전까지, `move`는 C 정차와 재장전 확인까지 진행한다. 콘솔 `RESULT`에서 단계·측정값·실패 원인을 확인할 수 있다. 헤드리스 실행은 성공 시 0, 나머지는 1을 반환한다.
+기본 실행은 카메라 없는 RS080N과 144 mm 5축 헤드로 전후륜 4개를 체결한다. `--vision`은 같은 헤드에 손목 D455를 장착한 좌전륜 시험을 실행한다. 두 실행에 `--headless`를 붙일 수 있다. RGB-D 렌더에는 CUDA 지원 GPU가 필요하다.
 
-- **일시정지 → Play**는 같은 프레임과 제어 상태에서 이어서 실행한다.
-- **Stop → Play**는 원본 USD를 다시 열어 B 정차점에서 시작한다. 미완료 시도는 `STOPPED`로 진단 로그에 남는다. 프로그램을 종료하고 다시 실행할 때도 같은 초기 상태에서 시작한다.
+비전 실행의 RGB·Depth와 검출점을 보려면 별도 Bash 터미널에서 실행한다. 두 터미널은 같은 ROS 도메인과 RMW 구현을 사용한다.
+
+```bash
+ros_set
+/usr/bin/python3 -B wheel_fasten_sim/monitor.py
+```
+
+모니터는 `/vision/fasten/frame`에서 체결에 사용한 RGB·Depth, 검출점과 PCD 정합 좌표를 받고, `/vision/fasten/state`에서 체결 상태를 받는다. 노란 오각형은 최종 3프레임 합의가 나오면 체결 목표로 채택한 배열을 표시한다. 모니터는 포즈 추정을 다시 수행하지 않는다. GUI의 **Pause → Play**는 이어서 실행하고, **Stop → Play**는 새 장면과 장전 상태로 HOME에서 다시 시작한다.
 
 ## 공정과 모듈
 
@@ -18,7 +26,7 @@
 
 단독·최적화 시험의 전륜 가조립은 임시 Fixed Joint로 유지하며 안착 시 기존 휠 고정 관절로 교체한다.
 
-좌전륜 비전 시험은 `~/isaacsim/python.sh -B visual_pose_sim/preview_fasten_wrist.py`로 실행한다. GUI에서 Stop을 누르면 새 장면을 준비하고, Play를 누르면 HOME에서 다시 시작한다. RGB-D 촬영에는 CUDA 지원 GPU가 필요하며, GPU가 감지되지 않으면 실패 사유를 출력하고 종료한다.
+`main.py`는 두 실행의 진입점, `fastening.py`는 공통 상태 머신과 모션, `vision.py`는 촬영과 프레임 합의·전송, `monitor.py`는 화면 표시를 담당한다. 관측 거리는 `config.py`에서 0.26 m로 설정한다. `assets/`에는 로봇·헤드·D455 모델이 있고 `modeling/`과 `optimization/`에는 모델 생성과 성능 시험이 있다. 소형 헤드 USD는 기존 `wheel_fasten.usda`를 기반 레이어로 사용한다.
 
 1. B에서 FL·FR 컨트롤러를 동시에 갱신한다. 후륜은 기존 림·링 타이어 구조를 런타임에 후륜 허브에 생성해 가결합을 모사한다.
 2. 관측한 스터드 축과 배열에 정렬하고, 실제 스핀들 회전수에 맞춰 피치 1.5 mm/rev로 전진한다. 안착 검증 후 소켓 관절을 해제하고 너트를 허브 Fixed Joint에 결합한다. 체결 이후 휠을 현재 자세에서 허브에 고정하는 관절로 조임 효과를 모사한다. 두 로봇의 안전 후퇴와 후륜 가결합 상태를 확인한다.

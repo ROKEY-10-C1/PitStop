@@ -338,7 +338,9 @@ def build_camera(src, out):
 def main():
     src = Source(SCENE)
     built = []
-    build_camera(src, HERE/"tools"/CAMERA_FILE); built.append("tools/"+CAMERA_FILE)
+    camera = HERE.parent / "wheel_fasten_sim" / "assets" / CAMERA_FILE
+    build_camera(src, camera)
+    print("wrote", camera, f"{camera.stat().st_size/1e6:.1f} MB")
     wheel = "CN7_Wheel_205-55R16.usd"
     build_wheel(src, HERE/"vehicle"/wheel); built.append("vehicle/"+wheel)
     build_car(src, HERE/"vehicle"/"Hyundai_Avante_CN7_Body.usd", wheel)

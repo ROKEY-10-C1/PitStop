@@ -179,8 +179,6 @@
 map/assets/
 ├── amr/
 │   └── KUKA_KMP1500_AMR.usd          # AMR 차대 + 차체 행거(승강)
-├── tools/
-│   └── RealSense_D455.usd            # 손목 카메라
 ├── vehicle/
 │   ├── Hyundai_Avante_CN7_Body.usd   # 차체 (허브·브레이크·현가 포함, 바퀴 장착 선택 가능)
 │   └── CN7_Wheel_205-55R16.usd       # 타이어 + 휠(림) 한 벌
@@ -194,7 +192,7 @@ map/assets/
 | 기존 파일 | 쓰임 |
 |---|---|
 | `wheel_cell/assets/tire_example.usda` | 타이어 고무만 있는 메시. 바퀴 에셋의 `Tire`가 이 메시입니다 |
-| `wheel_cell/assets/d455_tool.usda` | D455 원본 메시. `tools/RealSense_D455.usd`가 이 메시입니다 |
+| `wheel_cell/assets/d455_tool.usda` | D455 원본 메시. `wheel_fasten_sim/assets/RealSense_D455.usd`가 이 메시입니다 |
 
 ## 에셋 한눈에 보기
 
@@ -203,7 +201,7 @@ map/assets/
 | AMR | `amr/KUKA_KMP1500_AMR.usd` | KUKA KMP 1500 omniMove | 차대 711 kg + 승강부 144 kg |
 | 차체 | `vehicle/Hyundai_Avante_CN7_Body.usd` | 현대 아반떼 CN7 페이스리프트 G1.6 IVT | 1,196.6 kg |
 | 바퀴 | `vehicle/CN7_Wheel_205-55R16.usd` | 205/55 R16 타이어 + 6.5J × 16 휠 | 17.1 kg |
-| 카메라 | `tools/RealSense_D455.usd` | Intel RealSense D455 (브래킷 포함), 124 × 29 × 26 mm | 0.116 kg |
+| 카메라 | `wheel_fasten_sim/assets/RealSense_D455.usd` | Intel RealSense D455 (브래킷 포함), 124 × 29 × 26 mm | 0.116 kg |
 
 규격은 위 1–3절을 보세요.
 

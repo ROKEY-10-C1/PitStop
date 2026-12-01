@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-import config as cfg
+from wheel_fasten_sim import config as cfg
 
 
 @dataclass
@@ -27,7 +27,6 @@ class PoseResult:
     observation_mode: cfg.ObservationMode
     timestamp: int
     frame_id: str
-    object_id: str = cfg.OBJECT
     position_xyz: np.ndarray | None = None
     orientation_quaternion: np.ndarray | None = None
     normal_vector: np.ndarray | None = None

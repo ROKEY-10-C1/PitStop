@@ -1,21 +1,19 @@
-"""RGB-D observation consensus and FL socket error measurements."""
+"""RGB-D observation consensus and socket error measurements."""
 
 from copy import copy
 from itertools import combinations
+from io import BytesIO
+import json
 from time import perf_counter
+from uuid import uuid4
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial.transform import Rotation
 
-import config
-from evaluator import angular_errors, to_world
-from pose_estimator import estimate, rigid_fit
-
-MAX_OBSERVATION_FRAMES = 5
-MIN_AGREEING_FRAMES = 3
-RENDER_SUBFRAMES = 12
-
+from wheel_fasten_sim import config
+from wheel_fasten_sim.vision_geometry import angular_errors, to_world
+from wheel_fasten_sim.pose_estimator import estimate, project, rigid_fit
 
 def match_studs(points, reference):
     # The detector orders the five studs cyclically, with an arbitrary first stud.
@@ -27,7 +25,7 @@ def observation_consensus(samples, settings):
     from fastening import Pose
 
     agreed = []
-    for group in combinations(samples, MIN_AGREEING_FRAMES):
+    for group in combinations(samples, config.MIN_AGREEING_FRAMES):
         spread = axis = phase = 0.
         for (_, points_a, rotation_a), (_, points_b, rotation_b) in combinations(group, 2):
             spread = max(spread, float(np.max(np.linalg.norm(match_studs(points_b, points_a) - points_a, axis=1))))
@@ -55,7 +53,7 @@ def observation_consensus(samples, settings):
     return None, {}
 
 
-def capture_target(controller, camera_path, resolution, timestamp):
+def capture_target(controller, camera_path, resolution, timestamp, publish_frame):
     import omni.physics.tensors as tensors
     import omni.replicator.core as rep
     from pxr import UsdGeom
@@ -86,8 +84,8 @@ def capture_target(controller, camera_path, resolution, timestamp):
         for annotator in (rgb_annotator, depth_annotator):
             annotator.attach([product.path])
             attached.append(annotator)
-        for index in range(1, MAX_OBSERVATION_FRAMES + 1):
-            rep.orchestrator.step(rt_subframes=RENDER_SUBFRAMES, delta_time=0., pause_timeline=False)
+        for index in range(1, config.MAX_OBSERVATION_FRAMES + 1):
+            rep.orchestrator.step(rt_subframes=config.RENDER_SUBFRAMES, delta_time=0., pause_timeline=False)
             rgb = np.asarray(rgb_annotator.get_data())
             depth = np.asarray(depth_annotator.get_data(), dtype=np.float32)
             if (rgb.dtype != np.uint8 or rgb.shape not in ((height, width, 3), (height, width, 4))
@@ -98,13 +96,19 @@ def capture_target(controller, camera_path, resolution, timestamp):
             result = estimate(config.ObservationMode.FASTEN, rgb[..., :3], depth.reshape(height, width), k, timestamp)
             frames.append({"quality": result.quality, "detected": result.detected_feature_count,
                            "diagnostics": result.diagnostics})
+            optical = result
             if result.quality == "FULL":
                 result = to_world(result, rotation, xyz)
                 orientation = Rotation.from_quat(result.orientation_quaternion).as_matrix()
                 samples.append((index, result.fitted_feature_points, orientation))
                 target, consensus = observation_consensus(samples, controller.config)
-                if target is not None:
-                    break
+            measured = project(optical.measured_feature_points, k) if optical.valid else []
+            fitted = project(optical.fitted_feature_points, k) if optical.valid else []
+            agreed = project((target[1] - xyz) @ rotation, k) if target is not None else []
+            publish_frame(rgb[..., :3], depth.reshape(height, width), measured, fitted, agreed,
+                          {"index": index, "quality": optical.quality, **consensus})
+            if target is not None:
+                break
     finally:
         for annotator in reversed(attached):
             annotator.detach([product.path])
@@ -158,3 +162,43 @@ def score(task, kind):
         "axis_deg": float(np.degrees(np.arccos(np.clip(-obs.tcp.rotation[:, 2] @ outward, -1., 1.)))),
         "max_phase_deg": float(np.max(np.abs(phase))),
     }
+
+
+class VisionPublisher:
+    """Publish the detector's own frames and results from the Isaac Jazzy process."""
+
+    def __enter__(self):
+        import rclpy
+        from sensor_msgs.msg import CompressedImage
+        from std_msgs.msg import String
+
+        self.ros, self.image_type, self.state_type = rclpy, CompressedImage, String
+        rclpy.init()
+        try:
+            self.node = rclpy.create_node("cn7_fasten_vision")
+            qos = config.monitor_qos()
+            self.images = self.node.create_publisher(CompressedImage, config.MONITOR_FRAME_TOPIC, qos)
+            self.states = self.node.create_publisher(String, config.MONITOR_STATE_TOPIC, qos)
+        except BaseException:
+            if hasattr(self, "node"):
+                self.node.destroy_node()
+            rclpy.try_shutdown()
+            raise
+        return self
+
+    def __exit__(self, *_):
+        self.node.destroy_node()
+        self.ros.try_shutdown()
+
+    def state(self, corner, state, message=""):
+        if state == "HOME":
+            self.session = uuid4().hex
+        data = json.dumps(dict(session=self.session, corner=corner, state=state, message=message))
+        self.states.publish(self.state_type(data=data))
+
+    def frame(self, rgb, depth, measured, fitted, agreed, metadata):
+        packet = BytesIO()
+        np.savez_compressed(packet, rgb=rgb, depth=depth, measured=measured, fitted=fitted,
+                            agreed=agreed, metadata=json.dumps(dict(session=self.session, **metadata)))
+        msg = self.image_type(format=config.MONITOR_FRAME_FORMAT, data=packet.getvalue())
+        self.images.publish(msg)

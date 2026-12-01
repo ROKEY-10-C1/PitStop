@@ -5,12 +5,16 @@
 """
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-GUI_RENDER_INTERVAL = 1. / 30.
+if str(HERE.parent) not in sys.path:
+    sys.path.insert(0, str(HERE.parent))
+
+from wheel_fasten_sim.config import GUI_RENDER_INTERVAL, VISION_CORNER
 
 WRITEBACK_KEYS = (
     "/physics/updateToUsd",
@@ -24,40 +28,69 @@ WRITEBACK_KEYS = (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless", action="store_true")
-    parser.add_argument("--through", choices=("FL", "FR", "front", "reload", "move", "full"), default="full")
-    parser.add_argument("--fabric", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument("--compact-head", action=argparse.BooleanOptionalAction, default=True,
-                        help="Use the compact five-axis head USD (default)")
+    parser.add_argument("--vision", action="store_true", help="Fasten from the wrist D455 observation")
     args = parser.parse_args()
+    if args.vision:
+        import torch
+
+        if not torch.cuda.is_available():
+            print('VISION_RESULT {"status": "FAILED", "reason": "RGB-D capture requires a CUDA-capable GPU"}',
+                  flush=True)
+            return 1
+        prepare_isaac_ros()
 
     from isaacsim import SimulationApp
-    app = SimulationApp({"headless": args.headless, "multi_gpu": False})
+
+    options = {"headless": args.headless, "multi_gpu": False}
+    if args.vision:
+        options["extra_args"] = ["--/app/asyncRendering=false", "--/app/asyncRenderingLowLatency=false"]
+    app = SimulationApp(options)
     try:
-        return run(app, args.headless, args.through, args.fabric, compact_head=args.compact_head)
+        return run(app, args.headless, vision=args.vision)
     finally:
         app.close()
 
 
-def run(app, headless, through, fabric=False, *, compact_head=False):
+def prepare_isaac_ros():
+    """Load Isaac's Python 3.11 Jazzy libraries before Kit starts."""
+    root = Path(os.environ.get("ISAAC_PATH", Path.home() / "isaacsim"))
+    lib = str(root / "exts/isaacsim.ros2.bridge/jazzy/lib")
+    libraries = os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+    if libraries[0] != lib:
+        env = dict(os.environ, ROS_DISTRO="jazzy",
+                   LD_LIBRARY_PATH=os.pathsep.join([lib, *filter(None, libraries)]))
+        env.setdefault("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp")
+        env.pop("AMENT_PREFIX_PATH", None)
+        env["PYTHONPATH"] = os.pathsep.join(
+            path for path in env.get("PYTHONPATH", "").split(os.pathsep)
+            if path and not path.startswith("/opt/ros/"))
+        os.execve(sys.executable, [sys.executable, "-B", *sys.argv], env)
+
+def run(app, headless, through="full", fabric=True, *, vision=False):
     import omni.usd
-    if str(HERE.parent) not in sys.path:
-        sys.path.insert(0, str(HERE.parent))          # fastening.py가 cn7_common을 import한다
 
     context = omni.usd.get_context()
-    stage_name = "wheel_fasten_compact.usda" if compact_head else "wheel_fasten.usda"
+    if vision:
+        from isaacsim.core.utils.extensions import enable_extension
+
+        enable_extension("isaacsim.ros2.bridge")
+        app.update()
+        from wheel_fasten_sim.vision import VisionPublisher
+
+        with VisionPublisher() as monitor:
+            return run_loop(app, context, headless, through, False, monitor)
+    return run_loop(app, context, headless, through, fabric, None)
+
+
+def run_loop(app, context, headless, through, fabric, monitor):
     wait_for_play = False
     while True:
-        code, restart = run_session(
-            app, headless, through, context, wait_for_play, fabric, stage_name
-        )
+        code, restart = run_session(app, headless, through, context, wait_for_play, fabric, monitor)
         if not restart:
             return code
-        # SimulationApp.is_running()는 스테이지가 닫힌 동안 False다.
-        # 다음 루프에서 먼저 원본을 열고, 새 스테이지에서 Play를 기다린다.
         wait_for_play = True
 
-
-def run_session(app, headless, through, context, wait_for_play, fabric=False, stage_name="wheel_fasten.usda"):
+def run_session(app, headless, through, context, wait_for_play, fabric=False, monitor=None):
     import carb
     import omni.kit.app
     import omni.timeline
@@ -69,7 +102,11 @@ def run_session(app, headless, through, context, wait_for_play, fabric=False, st
     manager = omni.kit.app.get_app().get_extension_manager()
     fabric_before = manager.is_extension_enabled("omni.physx.fabric")
     try:
-        return _run_session(app, headless, through, context, wait_for_play, fabric, stage_name)
+        if monitor is not None:
+            from wheel_fasten_sim.vision_session import run_session as run_vision
+
+            return run_vision(app, context, headless, wait_for_play, VISION_CORNER, monitor)
+        return _run_session(app, headless, through, context, wait_for_play, fabric)
     finally:
         try:
             timeline = omni.timeline.get_timeline_interface()
@@ -91,7 +128,25 @@ def restore_bool_setting(settings, key, value):
         settings.set_bool(key, value)
 
 
-def _run_session(app, headless, through, context, wait_for_play, fabric, stage_name):
+def await_play(app):
+    import carb
+    import omni.timeline
+
+    timeline = omni.timeline.get_timeline_interface()
+    print("READY_FOR_PLAY", flush=True)
+    player = carb.settings.get_settings()
+    play_setting = "/app/player/playSimulations"
+    play_before = player.get(play_setting)
+    player.set_bool(play_setting, False)
+    try:
+        while app.is_running() and not timeline.is_playing():
+            app.update()
+        return app.is_running()
+    finally:
+        restore_bool_setting(player, play_setting, play_before)
+
+
+def _run_session(app, headless, through, context, wait_for_play, fabric):
     import carb
     import omni.timeline
     from isaacsim.core.api import World
@@ -99,8 +154,8 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
     from pxr import PhysxSchema
     from fastening import FastenCell, FastenController, FastenTask, author_phase_zero_home
 
-    if not context.open_stage(str(HERE / stage_name)):
-        raise RuntimeError(f"Could not load {stage_name}")
+    if not context.open_stage(str(HERE / "wheel_fasten_compact.usda")):
+        raise RuntimeError("Could not load wheel_fasten_compact.usda")
     while context.get_stage_loading_status()[2]:
         app.update()
     stage = context.get_stage()
@@ -108,19 +163,8 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
     for side, label in ((1, "Left"), (-1, "Right")):
         author_phase_zero_home(stage, f"/World/{label}FastenRobot", side)
     timeline = omni.timeline.get_timeline_interface()
-    if wait_for_play:
-        print("READY_FOR_PLAY", flush=True)
-        player = carb.settings.get_settings()
-        play_setting = "/app/player/playSimulations"
-        play_before = player.get(play_setting)
-        player.set_bool(play_setting, False)
-        try:
-            while app.is_running() and not timeline.is_playing():
-                app.update()
-        finally:
-            restore_bool_setting(player, play_setting, play_before)
-        if not app.is_running():
-            return 1, False
+    if wait_for_play and not await_play(app):
+        return 1, False
     scene = PhysxSchema.PhysxSceneAPI(stage.GetPrimAtPath("/World/Physics"))
     hz = scene.GetTimeStepsPerSecondAttr().Get()
     dt = 1. / hz
