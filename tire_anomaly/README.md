@@ -154,17 +154,17 @@ SDG 단계의 모델 비교(검증 200장, mAP50/mAP50-95/ms)는 YOLO11n 1.000/0
 
 공정 리플레이를 돌리지 않고, 배출구 카메라 아래에 타이어만 놓고 찍는다.
 
-1. 맵을 모든 첫 타이어가 불량이 되게 빌드한다: `build.sh --random-rejects 1.0 --reject-seed 12`
+1. 맵을 빌드한다. `--mode baked`일 때만 모든 첫 타이어를 불량으로 빌드한다: `build.sh --random-rejects 1.0 --reject-seed 12`
 2. `capture_map.py`(헤드리스)
    - 불량 타이어(`OutletReject_*`) 또는 정상 타이어(`SupplyWheel_*`)를 **세션 레이어에서 시각 0에만** 카메라 아래로 옮긴다.
    - 회전·좌우 위치(±0.05 m)·조명을 무작위로 바꾸고, 진행 방향 ±0.20 m 구간에서 6장을 찍는다.
    - 512 모델 입력과 YOLO 라벨(Replicator `bounding_box_2d_tight`, 결함 prim semantics)을 같이 저장한다.
-3. 학습용 300개(불량 70%)와 시험용 60개(다른 시드)를 찍는다.
+3. 학습용과 시험용(다른 시드)을 찍는다. 1차는 300/60개(빌드에 구운 결함, `--mode baked`), 2차는 400/80개(무작위 덮기, `--mode overlay`)다.
 4. 기준 모델(SDG + 맵 정상 배경으로 학습한 YOLO11n)에서 40 epoch 이어서 학습한다(`train_yolo.py --extra --background`).
 5. `eval_map.py`로 타이어 단위로 평가한다(판별 노드와 같은 규칙, NG 장 2장 이상이면 NG).
 
 ```bash
-# Isaac PC (GUI 불필요). 빌드 -> 촬영 -> 학습 -> 시험. 로그 ~/tire_capture_pipeline.log, 결과 ~/yolo_mapcap_eval.md
+# Isaac PC (GUI 불필요). 빌드 -> 촬영 -> 학습 -> 시험. 로그 ~/tire_capture_pipeline.log, 결과 ~/<모델 이름>_eval.md
 bash tire_anomaly/capture_pipeline.sh                 # 빌드부터
 SKIP_BUILD=1 bash tire_anomaly/capture_pipeline.sh    # 빌드된 장면으로
 ```
@@ -175,20 +175,59 @@ SKIP_BUILD=1 bash tire_anomaly/capture_pipeline.sh    # 빌드된 장면으로
 - Fabric 장면 전달을 끄면 박스 라벨이 엉뚱한 메시(타이어 전체, 스포크)에 붙었다. 끄지 않는다.
 - 전체 촬영 전에 타이어 10여 개로 찍고, 박스를 그려 눈으로 확인한다.
 
-### 결과
+### 1차 결과: 고정 모양 결함 (`yolo11n_mapcap`, 지금은 쓰지 않음)
 
 | 시험 | 결과 |
 |---|---|
 | 검증(촬영 데이터 10%) | mAP50 1.000, mAP50-95 0.873 |
-| 맵 촬영 시험셋(타이어 60개, 360장), conf 0.25~0.6 | 불량 타이어 41/41, 정상 오검출 0/19, 불량 장 246/246, 정상 장 오검출 0/114, 종류 41/41 |
-| 맵 리플레이 + ROS2 판별 노드(10.10.0.2, 도메인 102) | 차 3대 불량 12개 모두 NG(NG 9~11/11장), 종류 12/12 정답(6종 중 변형 제외 5종 모두 나옴), 교체 12개 모두 OK(NG 0/11장) |
-| 추론 | 장당 약 13 ms(RTX 5080 Laptop) |
+| 맵 촬영 시험셋(타이어 60개, 360장), conf 0.25~0.6 | 불량 타이어 41/41, 정상 오검출 0/19, 종류 41/41 |
+| 맵 리플레이 + ROS2 판별 노드(10.10.0.2, 도메인 102) | 차 3대 불량 12개 모두 NG(NG 9~11/11장), 종류 12/12 정답, 교체 12개 모두 OK(NG 0/11장) |
 
-모델: `tire_anomaly/models/yolo11n_mapcap/weights/best.pt`(5.5 MB, git 제외). 학습 PC 10.10.0.2의 `~/yolo_runs/yolo11n_mapcap`에 있다.
-
-미검증: 실제 카메라 사진(sim-to-real). 시험셋도 같은 맵, 같은 결함 형상에서 찍은 것이다. 실제 결함은 모양이 더 다양하다.
+이 시험셋은 학습과 같은 생성기(종류마다 모양 하나)로 만든 것이라 쉬웠다. 아래 2차 시험에서 모양이 바뀌면 불량 7개를 놓치고 정상 22개 중 10개를 NG로 판정했다.
 
 ![리플레이 판별 화면](docs/yolo_replay_sim.jpg)
+
+### 2차: 결함 다양화 + 헷갈리는 정상 무늬 (`yolo11n_mapcap2`, 현재 판별 모델)
+
+빌드에 구운 결함은 종류마다 모양이 하나라 모델이 그 모양만 외운다. 그래서 `capture_map.py --mode overlay`(기본)로 바꿨다. 정상 타이어 위에 **타이어마다 다른 결함 메시**를 덮어 찍는다(`map_defects.py`). 메시는 렌더 시작 전에 모두 만들어 카메라 밖에 세워 두고, 찍을 때 타이어와 같은 위치·회전으로 옮긴다. 다시 빌드할 필요가 없다.
+
+| 결함 | 무작위로 바꾸는 것 |
+|---|---|
+| 타이어 긁힘 | 길이 3~16 cm, 홈 굵기 1~3 mm, 쓸림 폭, 진하기(0.035~0.10), 반지름 위치, 구불거림, 끝이 가늘어짐. 20%는 홈 없이 쓸림만 |
+| 타이어 구멍 | 지름 12~50 mm, 타원·불규칙 테두리, 위치 |
+| 이질 재질 | 폭(옆면의 25~100%), 길이 15~90°, 색(갈색·회색·붉은색·푸른 회색) × 밝기 0.5~1.2 |
+| 휠 긁힘 | 길이 3~15 cm, 굵기 1.6~6 mm, 어두운 회색(60%) 또는 밝은 생알루미늄(40%) |
+| 휠 찍힘 | 지름 6~20 mm, 진하기 0.02~0.15 |
+| 결함 2개 | 불량 타이어의 15% |
+
+헷갈리는 정상 무늬는 라벨 없이 타이어당 0~3개를 붙인다: 먼지(밝은 흐린 덩어리), 물 얼룩, 각인 글자 줄, 휠 얼룩. 결함과 색이 비슷해서 모양으로 구별해야 한다.
+
+![2차 촬영 사진과 라벨](docs/map_capture_v2_labels.jpg)
+![2차 결함 확대](docs/map_capture_v2_zoom.jpg)
+
+학습: `yolo11n_mapcap`에서 시작해 40 epoch를 학습했다. 데이터는 2차 촬영 학습용 2400장(불량 1680, 박스 1890), 1차 촬영 1800장, 맵 정상 배경 396장이고, 9:1로 검증을 뗐다(`capture_pipeline.sh`). 10.10.0.2 RTX 5080 Laptop에서 촬영 15분, 학습 14분이 걸렸다.
+
+| 시험 (conf 0.25) | 새 모델 `yolo11n_mapcap2` | 1차 모델 `yolo11n_mapcap` |
+|---|---|---|
+| 2차 시험셋(다른 시드, 타이어 80개 480장): 불량 검출 | **58/58** | 51/58 |
+| 2차 시험셋: 정상 오검출 | **0/22** | 10/22 |
+| 2차 시험셋: 종류 정확 | 52/58 | 32/51 |
+| 1차 시험셋(고정 모양, 타이어 60개): 불량 / 오검출 / 종류 | 41/41 / 0/19 / 41/41 | 41/41 / 0/19 / 41/41 |
+
+- 검증(박스 312개): 정밀도 0.976, 재현율 0.963, mAP50 0.987, mAP50-95 0.783
+- 종류별 재현율: 긁힘 0.967, 구멍 0.905, 이질 재질 1.000, 휠 긁힘 1.000, 휠 찍힘 0.942. 작고 흐린 구멍·찍힘이 가장 어렵다.
+- conf 0.1~0.5에서 불량 검출이 57~58/58이다. 0.7이면 43/58로 떨어진다. 판별 노드 기본값은 0.25다.
+- 종류 정확 52/58: 시험은 라벨 파일 첫 줄의 종류만 정답으로 본다. 결함이 2개인 타이어에서 다른 쪽을 고르면 틀린 것으로 센다(미확인).
+
+![학습 곡선](docs/yolo11n_mapcap2_results.png)
+![혼동 행렬](docs/yolo11n_mapcap2_confusion_matrix_normalized.png)
+
+모델: `tire_anomaly/models/yolo11n_mapcap2/weights/best.pt`(5.5 MB, git에 있음). 학습 기록은 10.10.0.2 `~/yolo_runs/yolo11n_mapcap2`에 있다.
+
+미검증
+- 실제 카메라 사진(sim-to-real)
+- 위에서만 보므로 아랫면 옆면과 트레드 결함은 볼 수 없다.
+- 변형(deformation)은 맵 데이터에 없다(SDG 학습분만).
 
 ## 배출구 판별 맵 연결
 
@@ -231,7 +270,7 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 
 ```bash
 bash tire_anomaly/inspection/setup_judge.sh          # 한 번: ~/.cn7/judge_venv (torch cu128 + ultralytics + anomalib 2.7.1)
-bash tire_anomaly/inspection/run_judge.sh             # YOLO (models/yolo11n_mapcap), 판정에 kind·box를 싣는다
+bash tire_anomaly/inspection/run_judge.sh             # YOLO (models/yolo11n_mapcap2), 판정에 kind·box를 싣는다
 CN7_JUDGE_BACKEND=anomalib bash tire_anomaly/inspection/run_judge.sh   # PatchCore
 STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
 ```
@@ -243,7 +282,7 @@ STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모�
 | 환경변수 | 기본값 | 의미 |
 | --- | --- | --- |
 | `CN7_JUDGE_VENV` | `~/.cn7/judge_venv` | 판별 venv 경로. `setup_judge.sh`가 이 폴더를 만들고 `inspection/requirements.txt`의 패키지를 설치한다 |
-| `CN7_JUDGE_MODEL` | yolo: `tire_anomaly/models/yolo11n_mapcap/weights/best.pt`, anomalib: `tire_anomaly/models/patchcore/model.pt` | 모델 경로 |
+| `CN7_JUDGE_MODEL` | yolo: `tire_anomaly/models/yolo11n_mapcap2/weights/best.pt`, anomalib: `tire_anomaly/models/patchcore/model.pt` | 모델 경로 |
 | `CN7_JUDGE_MODEL_SRC` | 없음 | 주면 `setup_judge.sh`가 이 파일을 모델 경로로 복사 |
 | `CN7_JUDGE_BACKEND` | `yolo` | `yolo`, `anomalib` 또는 `stub` (`STUB=1`이면 stub 우선). yolo는 `--conf`(기본 0.25) |
 | `CN7_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | source할 ROS 설정 파일 |

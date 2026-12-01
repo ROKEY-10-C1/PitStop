@@ -1,0 +1,181 @@
+"""맵 타이어 위에 덮어 찍을 결함·방해 무늬 메시를 무작위로 만든다(capture_map.py, 2026-12-01).
+
+빌드에 구운 결함(wheel_cell/visuals.outlet_defect)은 종류마다 모양이 하나라 모델이 그 모양만 외운다. 여기서는 타이어마다
+크기·길이·굵기·위치·진하기가 다른 결함을 만들고, 결함이 아닌데 헷갈리는 무늬(먼지·얼룩·각인·휠 얼룩)를 라벨 없이 섞는다.
+
+좌표는 휠 로컬(축 = +z, 카메라가 보는 면 = +z)이다. 타이어 고무 윗면 높이는 타이어 메시 점에서 반지름별 최댓값으로 구한다.
+"""
+from __future__ import annotations
+
+import math
+import random
+
+# 고무 위에 띄우는 높이(m). 겹침 깜빡임(z-fighting)을 피할 만큼만
+RUBBER_LIFT = 0.0012
+FLANGE_LIFT = 0.0006
+
+
+class Surface:
+    """반지름 r -> 타이어 윗면 z. 점들을 2 mm 반지름 칸으로 나눠 칸별 최댓값."""
+
+    def __init__(self, points, bin_m=0.002):
+        self.bin = bin_m
+        top = {}
+        for x, y, z in points:
+            if z <= 0:
+                continue
+            k = int(math.hypot(x, y) / bin_m)
+            if z > top.get(k, -1.0):
+                top[k] = z
+        self.top = top
+
+    def __call__(self, r):
+        k = int(r / self.bin)
+        near = [self.top[j] for j in range(k - 3, k + 4) if j in self.top]
+        return (max(near) if near else 0.0) + 0.0025
+
+
+class Geometry:
+    """타이어·휠 치수. inner = 림 비드 반지름, outer = 타이어 반지름, rim_width = 림 폭."""
+
+    def __init__(self, inner, outer, rim_width, surface):
+        self.inner, self.outer, self.rim_width, self.surface = inner, outer, rim_width, surface
+        self.rubber = (inner + 0.022, outer - 0.030)          # 카메라에 보이는 고무 옆면
+        self.flange = (inner - 0.020, inner + 0.007)          # 림 플랜지 윗면(wheel_geometry.barrel)
+        self.flange_z = rim_width / 2 + 0.010 + FLANGE_LIFT
+
+
+def _strip(height, a0, span, rc, half, lift, wobble=0.0, phase=0.0, segs=28, rings=2):
+    """호를 따라가는 띠. rc = 가운데 반지름, half = 반폭, wobble = 반지름 흔들림(m)."""
+    pts, counts, idx = [], [], []
+    for i in range(segs + 1):
+        t = i / segs
+        a = math.radians(a0 + span * t)
+        r_mid = rc + wobble * math.sin(phase + 2.3 * math.pi * t)
+        taper = 0.35 + 0.65 * math.sin(math.pi * t) ** 0.5       # 끝이 가늘어지는 긁힘
+        for k in range(rings + 1):
+            r = r_mid + (2 * k / rings - 1) * half * taper
+            pts.append((r * math.cos(a), r * math.sin(a), height(r) + lift))
+    for i in range(segs):
+        for k in range(rings):
+            b = i * (rings + 1) + k
+            counts.append(4)
+            idx += [b, b + 1, b + rings + 2, b + rings + 1]
+    return pts, counts, idx
+
+
+def _blob(height, cx, cy, rx, ry, lift, rng, seg=18, rough=0.25):
+    """불규칙한 원(구멍·먼지·얼룩)."""
+    rot = rng.uniform(0, math.pi)
+    pts = [(cx, cy, height(math.hypot(cx, cy)) + lift)]
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        s = 1 + rng.uniform(-rough, rough)
+        x0, y0 = rx * s * math.cos(a), ry * s * math.sin(a)
+        x = cx + x0 * math.cos(rot) - y0 * math.sin(rot)
+        y = cy + x0 * math.sin(rot) + y0 * math.cos(rot)
+        pts.append((x, y, height(math.hypot(x, y)) + lift))
+    idx = [v for i in range(seg) for v in (0, 1 + i, 1 + (i + 1) % seg)]
+    return pts, [3] * seg, idx
+
+
+def _grey(rng, lo, hi, tint=0.004):
+    g = rng.uniform(lo, hi)
+    return (g, g + rng.uniform(0, tint), g + rng.uniform(0, 2 * tint))
+
+
+def defect_parts(kind, geo: Geometry, rng: random.Random):
+    """[(이름, (pts, counts, idx), rgb)] 한 결함. 같은 종류도 크기·위치·진하기가 매번 다르다."""
+    rub = geo.surface
+    flat = lambda r: geo.flange_z      # noqa: E731
+    a0 = rng.uniform(0, 360)
+    if kind == "scratch":
+        rc = rng.uniform(*geo.rubber)
+        length = rng.uniform(0.03, 0.16)
+        span = math.degrees(length / rc)
+        groove_half = rng.uniform(0.0005, 0.0016)
+        scuff_half = groove_half + rng.uniform(0.0015, 0.006)
+        wob, ph = rng.uniform(0, 0.004), rng.uniform(0, 6.3)
+        parts = [("Scuff", _strip(rub, a0, span, rc, scuff_half, RUBBER_LIFT, wob, ph), _grey(rng, 0.035, 0.10))]
+        if rng.random() < 0.8:          # 홈이 안 보이는 쓸림만 있는 긁힘도 있다
+            parts.append(("Groove", _strip(rub, a0 + 0.4, span - 0.8, rc, groove_half, RUBBER_LIFT + 0.0005, wob, ph),
+                          _grey(rng, 0.0, 0.012)))
+        return parts
+    if kind == "hole":
+        rc = rng.uniform(*geo.rubber)
+        a = math.radians(a0)
+        rx = rng.uniform(0.006, 0.025)
+        ry = rx * rng.uniform(0.6, 1.0)
+        return [("Mark", _blob(rub, rc * math.cos(a), rc * math.sin(a), rx, ry, RUBBER_LIFT, rng, rough=0.15),
+                 _grey(rng, 0.0, 0.01))]
+    if kind == "wrong_material":
+        lo, hi = geo.rubber
+        width = rng.uniform(0.25, 1.0) * (hi - lo)
+        rc = rng.uniform(lo + width / 2, hi - width / 2) if hi - lo > width else (lo + hi) / 2
+        span = rng.uniform(15, 90)
+        base = rng.choice([(0.46, 0.33, 0.19), (0.30, 0.30, 0.28), (0.35, 0.18, 0.12), (0.20, 0.22, 0.26)])
+        s = rng.uniform(0.5, 1.2)
+        rgb = tuple(min(1.0, c * s) for c in base)
+        return [("Mark", _strip(rub, a0, span, rc, width / 2, RUBBER_LIFT, segs=36, rings=3), rgb)]
+    if kind == "wheel_scratch":
+        rc = rng.uniform(*geo.flange)
+        length = rng.uniform(0.03, 0.15)
+        span = math.degrees(length / rc)
+        half = rng.uniform(0.0008, 0.003)
+        rgb = _grey(rng, 0.18, 0.40) if rng.random() < 0.6 else _grey(rng, 0.80, 0.95)   # 어두운 긁힘 / 밝은 생알루미늄
+        return [("Mark", _strip(flat, a0, span, rc, half, 0.0, rng.uniform(0, 0.002), rng.uniform(0, 6.3)), rgb)]
+    if kind == "wheel_hole":
+        rc = rng.uniform(*geo.flange)
+        a = math.radians(a0)
+        rx = rng.uniform(0.003, 0.010)
+        return [("Mark", _blob(flat, rc * math.cos(a), rc * math.sin(a), rx, rx * rng.uniform(0.6, 1.0), 0.0, rng),
+                 _grey(rng, 0.02, 0.15))]
+    raise ValueError(kind)
+
+
+NUISANCES = ("dust", "stain", "mold_text", "wheel_smudge")
+
+
+def nuisance_parts(kind, geo: Geometry, rng: random.Random):
+    """결함이 아닌 무늬(라벨 없음): 먼지(밝은 흐린 덩어리), 얼룩(물 자국 고리), 각인(작은 글자 줄), 휠 얼룩."""
+    rub = geo.surface
+    flat = lambda r: geo.flange_z      # noqa: E731
+    a0 = rng.uniform(0, 360)
+    if kind == "dust":
+        rc, a = rng.uniform(*geo.rubber), math.radians(a0)
+        r = rng.uniform(0.008, 0.035)
+        return [("Dust", _blob(rub, rc * math.cos(a), rc * math.sin(a), r, r * rng.uniform(0.4, 1), RUBBER_LIFT, rng,
+                               rough=0.45), _grey(rng, 0.035, 0.09))]
+    if kind == "stain":
+        rc, a = rng.uniform(*geo.rubber), math.radians(a0)
+        r = rng.uniform(0.012, 0.03)
+        cx, cy = rc * math.cos(a), rc * math.sin(a)
+        return [("Stain", _blob(rub, cx, cy, r, r * rng.uniform(0.6, 1), RUBBER_LIFT, rng, rough=0.2),
+                 _grey(rng, 0.022, 0.04))]
+    if kind == "mold_text":
+        rc = rng.uniform(*geo.rubber)
+        rgb = _grey(rng, 0.025, 0.05)
+        parts = []
+        n = rng.randint(4, 10)
+        step = math.degrees(rng.uniform(0.008, 0.014) / rc)
+        for j in range(n):
+            parts.append((f"Char_{j}", _strip(rub, a0 + j * step, step * 0.6, rc, rng.uniform(0.003, 0.006),
+                                              RUBBER_LIFT, segs=2, rings=1), rgb))
+        return parts
+    if kind == "wheel_smudge":
+        rc, a = rng.uniform(*geo.flange), math.radians(a0)
+        r = rng.uniform(0.006, 0.02)
+        return [("Smudge", _blob(flat, rc * math.cos(a), rc * math.sin(a), r, r * rng.uniform(0.5, 1), 0.0, rng,
+                                 rough=0.4), _grey(rng, 0.45, 0.56))]
+    raise ValueError(kind)
+
+
+def plan(rng: random.Random, kinds, defect_ratio=0.7, second=0.15, nuisance_max=3):
+    """한 타이어에 붙일 (결함 종류 목록, 방해 무늬 목록)."""
+    defects = []
+    if rng.random() < defect_ratio:
+        defects.append(rng.choice(kinds))
+        if rng.random() < second:
+            defects.append(rng.choice(kinds))
+    nuis = [rng.choice(NUISANCES) for _ in range(rng.randint(0, nuisance_max))]
+    return defects, nuis
