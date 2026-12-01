@@ -44,7 +44,7 @@
 | `/cell/event` | 상태 변화·알람·인터록 거절(`fail:order` 등) | `seq`, `source`, `code`, `detail` | reliable |
 | `/cell/failure_snapshot` | 단계 fail·jam 재시도 때만 | 스냅샷 메타 + `data_b64`(npz, 직전 2~3 s: 플랜지·휠 자세, F/T, 집게, 압입 s) | reliable, depth 5 |
 
-- 단계 이름은 `cn7_common/contract.py`(장착 `prepare…judge`, 체결 `tighten`·`reload`, 캐리지 `P+/P0/P-:move`, AMR `docked`·`undocked`·`placed`·`charging`)를 그대로 쓴다. 토픽 이름도 contract에 둔다
+- 단계 이름은 `cn7_common/contract.py`(장착 `prepare…judge`, 체결 `tighten`·`reload`, 장착 캐리지 `P+/P0:move`, AMR `docked`·`undocked`·`placed`·`charging`)를 그대로 쓴다. 체결 캐리지 F/R은 ROS 토픽 없이 plant가 옮긴다. 토픽 이름도 contract에 둔다
 - `metrics` 예: insert → `travel_mm`, `expected_mm`, `f_axial_N`, `lateral_mm`, `tilt_deg`, `seated`; align → 레이저 횟수, `wheel_in_G_mm`, `jaws_mm`; tighten → `seat_error_mm`, `attached_nuts`, `nut_drift_mm`
 - `fixed`/`seeded`: `seeded`면 `CELL_CONFIG`의 공차를 0으로 두지 않고 seed로 허브 공차·타이어 각도를 뽑는다. 어느 쪽인지와 실제 값(`config`)을 `/cell/run`에 싣는다
 

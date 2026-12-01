@@ -6,7 +6,7 @@
     /mount_robot/<side>/cmd    "<wheel>:<step>"          예: "FL:pick"
     /mount_robot/<side>/state  "<wheel>:<step>:done" | "<wheel>:<step>:fail:<reason>" | "<wheel>:<step>:busy"
     /fasten_robot/<side>/...   같은 형식, step = tighten | reload
-    /rail/<side>/cmd           "<P+|P0|P->:move"
+    /rail/<side>/cmd           "<P+|P0>:move"
     /rail/<side>/state         "<pos>:move:done" | "<pos>:move:fail:<reason>" | "<pos>:move:busy"
 
 wheel_mount_sim/ros2_config.py는 장착 단독 ROS 2 실행용이다(/Parking 한 번: 차 B 도킹, 로봇 P+에서 전륜).
@@ -24,8 +24,8 @@ MOUNT_STEPS = ("prepare", "wait_tire", "pick", "stage", "transfer", "align", "in
 MOUNT_AT_HUB = ("transfer", "align", "insert", "release")   # 그 바퀴 작업 위치에서만 받는 단계
 FASTEN_STEPS = ("tighten", "reload")
 
-# 레일 캐리지 위치: P+ 전륜 장착, P0 타이어 집기·후륜 장착 ‖ 전륜 체결·재장전, P- 후륜 체결
-RAIL_POSITIONS = ("P+", "P0", "P-")
+# 장착 캐리지 위치: P+ 전륜 장착, P0 타이어 집기·후륜 장착. 체결 캐리지는 별도로 F(전륜)·R(후륜·재장전)를 쓴다.
+RAIL_POSITIONS = ("P+", "P0")
 
 ROBOT_KINDS = ("mount", "fasten")
 

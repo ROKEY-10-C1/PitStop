@@ -54,13 +54,14 @@ from process import (
     REJECT_CRATE_Y, REJECT_GATE_HALF, REJECT_X, STATIONS, inbound_pickup, outbound_dropoff, schedule,
 )
 from layout import LAYOUT
-from process import AMR_TO_RETURN, CHARGE_BAY_SIZE, CHARGE_BAY_X, CHARGE_BAY_YS, EXIT_X, FASTEN_HUB_X, RETURN_X, belt_height
+from process import TIRE_CAMERA_X, TIRE_OUTLET_MOUTH_X, TIRE_OUTLET_X, AMR_TO_RETURN, CHARGE_BAY_SIZE, CHARGE_BAY_X, CHARGE_BAY_YS, EXIT_X, FASTEN_HUB_X, RETURN_X, belt_height
 from wheel_geometry import barrel, center_web, hub as make_hub, nut as make_nut, wheelhouse
 from robot import Arm
 from cell_motion import (FASTEN_PLAN_X, GRIP_AT, GRIP_CENTRE, HEAD_LENGTH, MAGAZINE, MOUNT_PLAN_X, NUT_ADVANCE,
                          fasten_keys, mount_keys, reload_keys, samples, solve_plan)
 from visuals import (ALLOY, BRUSHED, CONCRETE, DECAL_FILES, DECAL_SOURCE, GLASS, LIB, PANEL, RUBBER, ZINC, VisualAssets, add_instance,
-                     copy_mesh, decal_for, decal_prototype, finish, mesh)
+                     copy_mesh, decal_for, decal_prototype, finish, mesh, outlet_defect_kind,
+                     WHEEL_DEFECTS, wheel_defect)
 
 BLUE = (.10, .34, .55)
 STEEL = (.38, .45, .49)
@@ -172,6 +173,17 @@ def visibility(item, start, end=None):
         attr.Set("invisible", frame(end))
 
 
+def belt_skin(stage, path, pos, dimensions):
+    """Flat belt look (2026-12-01: every conveyor is drawn as a flat belt). A thin rubber sheet whose top is the
+    belt surface; the rollers under it stay as invisible conveying bodies and conveyor.py gives the skin no collider."""
+    return box(stage, path, (pos[0], pos[1], pos[2]-.005), (dimensions[0], dimensions[1], .010), RUBBER)
+
+
+def hide(item):
+    UsdGeom.Imageable(item.GetPrim()).CreateVisibilityAttr("invisible")
+    return item
+
+
 def belt(stage, name, a, b, width=.8, outlet_x=None):
     x, y = (a[0]+b[0])/2, (a[1]+b[1])/2
     longitudinal = abs(a[0]-b[0]) > abs(a[1]-b[1])
@@ -207,8 +219,9 @@ def belt(stage, name, a, b, width=.8, outlet_x=None):
         offset = (i + .5) * length / rollers - length / 2
         z=BELT_Z-ROLLER_RADIUS
         pos = (x + offset, y, z) if longitudinal else (x, y + offset, z)
-        cylinder(stage, f"/World/Factory/{name}_roller{i}", pos, ROLLER_RADIUS, width-.09, ZINC,
-                 "Y" if longitudinal else "X")
+        hide(cylinder(stage, f"/World/Factory/{name}_roller{i}", pos, ROLLER_RADIUS, width-.09, ZINC,
+                      "Y" if longitudinal else "X"))
+    belt_skin(stage, body+"/BeltSkin", (x, y, BELT_Z), (dx, width-.07) if longitudinal else (width-.07, dy))
     return gate
 
 
@@ -373,35 +386,82 @@ def write_concrete(path):
     Image.fromarray(np.clip(rgb,0,255).astype(np.uint8)).save(path,optimize=True)
 
 
+BRIDGE_GAP = .37     # half opening in a conveyor edge where another belt joins
+OUTLET_END = 1.90   # outlet belt end past supply_x (0.35 m past the tyre appear point TIRE_OUTLET_X, 2026-12-01)
+
+
 def tiered_feed(stage, label, side):
-    """One outboard lane from the 1F loading deck to the B1 pick conveyor."""
+    """One outboard lane from the 1F bridge down to the B1 pick conveyor."""
     y = side*LINE_Y
     prefix = f"/World/Factory/{label}TieredFeed"
+    # The lane starts just past the bridge, so its upper end is capped.
     for name, start, end in (("Ramp", LAYOUT.ramp_bottom_x, LAYOUT.ramp_top_x),
-                              ("Upper", LAYOUT.ramp_top_x, LAYOUT.supply_x+.4)):
+                              ("Upper", LAYOUT.ramp_top_x, LAYOUT.supply_x+.34)):
         z0, z1 = belt_height(start), belt_height(end)
         length = hypot(end-start, z1-z0)
         part = f"{prefix}/{name}"
-        frame, _ = xform(stage, part, ((start+end)/2,y,(z0+z1)/2))
+        mid = (start+end)/2
+        frame, _ = xform(stage, part, (mid,y,(z0+z1)/2))
         frame.AddRotateYOp().Set(-degrees(atan2(z1-z0,end-start)))
         box(stage, part+"/Bed", (0,0,-.090), (length,.67,.060), RUBBER)
         for sign in (-1, 1):
-            box(stage, part+f"/Edge_{sign+1}", (0,sign*.347,.04), (length,.040,.12), BRUSHED)
+            # Inner edge (towards the aisle) opens where the bridge joins the flat upper section.
+            a, b = (start, LAYOUT.supply_x-BRIDGE_GAP) if name == "Upper" and sign == -side else (start, end)
+            box(stage, part+f"/Edge_{sign+1}", ((a+b)/2-mid,sign*.347,.04), (b-a,.040,.12), BRUSHED)
+        if name == "Upper":
+            box(stage, part+"/EndStop", (length/2-.02,0,.04), (.040,.67,.12), BRUSHED)
         count = ceil(length/.105)
         for i in range(count):
             x = ((i+.5)/count-.5)*length
-            cylinder(stage, part+f"/Roller_{i}", (x,0,-ROLLER_RADIUS), ROLLER_RADIUS,.58,ZINC,"Y")
-        for i in range(max(1,ceil((end-start)/1.25))):
-            x = start+(i+.5)*(end-start)/max(1,ceil((end-start)/1.25))
-            height = belt_height(x)-.12
-            for sign in (-1,1):
-                box(stage,prefix+f"/{name}Support_{i}_{sign+1}",(x,y+sign*.25,height/2),
-                    (.08,.08,height),BRUSHED)
-    box(stage,prefix+"/FirstFloorLoadingDeck",(LAYOUT.supply_x,y+side*.8,LAYOUT.floor_rise-.10),
-        (1.1,.95,.20),CONCRETE)
+            hide(cylinder(stage, part+f"/Roller_{i}", (x,0,-ROLLER_RADIUS), ROLLER_RADIUS,.58,ZINC,"Y"))
+        belt_skin(stage, part+"/BeltSkin", (0,0,0), (length,.62))
+
+
+def supply_bridge(stage):
+    """Centre 1F tyre outlet, its infeed belt and the bridge to both lanes (static flat belts).
+
+    No legs: supports are left out of the model on request."""
+    prefix = "/World/Factory/SupplyBridgeFeed"
+    x, z = LAYOUT.supply_x, belt_height(LAYOUT.supply_x)
+    half = LINE_Y-.335
+    part = prefix+"/Span"
+    xform(stage, part, (x,0,z))
+    # Flat belt (2026-12-01): the rubber top is the belt surface z, no rollers in view. The outlet camera
+    # sees the same flat belt as the tyre defect training scene (tire_anomaly/scene.py).
+    box(stage, part+"/Bed", (0,0,-.030), (.67,2*half,.060), RUBBER)
+    # -x edge is closed; the +x edge opens at the centre for the outlet belt.
+    box(stage, part+"/Edge_0", (-.347,0,.04), (.040,2*half,.12), BRUSHED)
     for sign in (-1,1):
-        box(stage,prefix+f"/DeckSupport_{sign+1}",(LAYOUT.supply_x+sign*.44,y+side*1.10,
-            LAYOUT.floor_rise/2),(.12,.12,LAYOUT.floor_rise),BRUSHED)
+        box(stage, part+f"/Edge_2_{sign+1}", (.347,sign*(half+BRIDGE_GAP)/2,.04),
+            (.040,half-BRIDGE_GAP,.12), BRUSHED)
+    box(stage, part+"/Truss", (0,0,-.20), (.60,2*half,.10), BRUSHED)
+    # Swing diverter in the bridge middle sends tyres alternately to +y / -y.
+    box(stage, part+"/BranchDiverter", (-.20,0,.07), (.06,.50,.14), AMBER)
+    # Outlet infeed: from the bridge's +x edge to the belt end, on the centre line.
+    x0, x1 = x+.335, x+OUTLET_END
+    infeed = prefix+"/OutletBelt"
+    xform(stage, infeed, ((x0+x1)/2,0,z))
+    box(stage, infeed+"/Bed", (0,0,-.030), (x1-x0,.67,.060), RUBBER)
+    for sign in (-1,1):
+        box(stage, infeed+f"/Edge_{sign+1}", (0,sign*.347,.04), (x1-x0,.040,.12), BRUSHED)
+    box(stage, infeed+"/Truss", (0,0,-.20), (x1-x0,.60,.10), BRUSHED)
+    # Open outlet (no hood): tyres appear on the belt at TIRE_OUTLET_X and run -x.
+    outlet = prefix+"/TireOutlet"
+    ref = UsdGeom.Xform.Define(stage, outlet+"/OutletFrame")
+    ref.AddTranslateOp().Set(Gf.Vec3d(TIRE_OUTLET_X,0,z))
+    for sign in (-1,1):
+        # Through-beam pair under the camera centre: tyre-present trigger for the outlet camera
+        # (it streams only while the tyre is within process.INSPECT_HALF, tire_anomaly/inspection).
+        box(stage, outlet+f"/OutletSensor_{sign+1}", (TIRE_OUTLET_MOUTH_X,sign*.40,z+.10),
+            (.04,.04,.12), RED)
+    # Top-down camera over the sensor; image up = travel direction (-x). The tyre appears above the view
+    # (TIRE_OUTLET_X) and runs through it.
+    centre = TIRE_CAMERA_X
+    cam = UsdGeom.Camera.Define(stage, "/World/TireOutletCam")
+    cam.CreateFocalLengthAttr(18)
+    cam.AddTransformOp().Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(centre,0,z+2.0),
+        Gf.Vec3d(centre,0,z),Gf.Vec3d(-1,0,0)).GetInverse())
+    # Conveyor legs are omitted on request (2026-11-30); the elevated belts are drawn floating.
 
 
 def factory(stage, arm):
@@ -502,6 +562,7 @@ def factory(stage, arm):
         tiered_feed(stage,label,side)
         for j in (-1,1):
             beacon(stage,path+f"/{label}Signal_{j+1}",(j*4.65,side*CELL_Y))
+    supply_bridge(stage)
     belt(stage,"QA_Reject",(REJECT_X,LINE_Y+.38),(REJECT_X,REJECT_CRATE_Y-.22),.67)
     box(stage,path+"/RejectCrate",(REJECT_X,REJECT_CRATE_Y,.255),(.72,.42,.48),RED)
     industrial_hall(stage,path)
@@ -682,7 +743,8 @@ def make_wheel(stage, assets, path, wheel, damaged=False):
         spec["massKg"]=WHEEL_MASS
     for key,value in spec.items():
         item.GetPrim().CreateAttribute("cell:"+key,Sdf.ValueTypeNames.Double).Set(value)
-    prototype=LIB+f"/Wheel_{wheel.inches}"+("_Rejected" if damaged else "")
+    prototype=LIB+f"/Wheel_{wheel.inches}"+(f"_Rejected_{damaged}" if isinstance(damaged,str)
+                                             else "_Rejected" if damaged else "")
     if not stage.GetPrimAtPath(prototype):
         UsdGeom.Xform.Define(stage,prototype)
         wheel_visual(stage,assets,prototype,wheel,damaged)
@@ -692,7 +754,10 @@ def make_wheel(stage, assets, path, wheel, damaged=False):
 
 
 def wheel_visual(stage, assets, path, wheel, damaged):
-    assets.tire_instance(path+"/Tire",wheel,damaged)
+    wheel_kind = damaged if isinstance(damaged, str) and damaged in WHEEL_DEFECTS else None
+    assets.tire_instance(path+"/Tire",wheel,False if wheel_kind else damaged)
+    if wheel_kind:
+        wheel_defect(stage, path+"/OutletDefect", wheel, wheel_kind)
     barrel(stage,path+"/Barrel",wheel)
     center_web(stage,path+"/CenterWeb")
     for i,a in enumerate(BOLT_ANGLES):
@@ -871,6 +936,17 @@ def order(stage, assets, arm, data, record):
                                            (departure,FASTEN_CARRIAGE_X["R"],FASTEN_CARRIAGE_X["F"])))
         for t in data["reloads"]:
             animate_arm(stage,arm,fasten,solve_plan(arm,FASTEN_PLAN_X,side,reload_keys(side,t)))
+    for name,out in data.get("outlet_rejects",{}).items():
+        # Judged defective by the outlet camera (tire_anomaly/inspection): taken off the belt after the
+        # camera zone; the replacement for the same station is in deliveries.
+        # Visibly defective (scratch / hole / wrong material, fixed per tyre id) for the outlet camera model.
+        kind=outlet_defect_kind(f"car{number}/{name}#0")
+        item,pos,_,_=make_wheel(stage,assets,root+f"/OutletReject_{name}",wheel,damaged=kind)
+        visibility(item,out["path"][0][0],out["hide"])
+        for t,(wx,wy) in out["path"]:
+            move(pos,t,(wx,wy,belt_height(wx)+wheel.width/2))
+        record(out["path"][0][0],vehicle,name,"outlet_inspect",f"car{number}/{name}#0 under the outlet camera")
+        record(out["hide"],vehicle,name,"outlet_reject","Outlet camera: defective, off the belt; replacement launched")
     for name,(x,side) in STATIONS.items():
         wheel_y=side*half_track(x)
         axle="F" if x>0 else "R"
@@ -933,6 +1009,25 @@ def order(stage, assets, arm, data, record):
     return cleared
 
 
+def outlet_reject_ids(value):
+    """--outlet-rejects: comma list of tyre ids, or a verdict .jsonl ({"tire_id":..., "ok": false})."""
+    if not value:
+        return set()
+    path = Path(value)
+    if path.suffix in (".jsonl", ".json") and path.is_file():
+        import json
+        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        return {row["tire_id"] for row in rows if not row.get("ok", True)}
+    return {v.strip() for v in value.split(",") if v.strip()}
+
+
+def random_reject_ids(rate, seed, cars=len(BUFFER_SLOT_X)):
+    """--random-rejects: each first tyre (car<n>/<station>#0) is defective with probability rate (seeded)."""
+    import random
+    rng = random.Random(seed)
+    return {f"car{n}/{name}#0" for n in range(1, cars+1) for name in STATIONS if rng.random() < rate}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path(__file__).parent/"output",
@@ -940,6 +1035,13 @@ def main():
     parser.add_argument("--scene", type=Path, default=Path(__file__).resolve().parent.parent/"scene",
                         help="Layered scene folder; overrides/ inside it is never overwritten")
     parser.add_argument("--inject-defect", action="store_true", help="Reject and replace first FL wheel")
+    parser.add_argument("--outlet-rejects", default="",
+                        help="Tyres the outlet camera judged defective: 'car1/FL#0,car2/RR#0' or a verdict "
+                             ".jsonl from tire_anomaly/inspection (lines with ok=false)")
+    parser.add_argument("--random-rejects", type=float, default=0.,
+                        help="Each tyre is defective (visible sidewall cut, off at the outlet, replaced) with this "
+                             "probability; added to --outlet-rejects")
+    parser.add_argument("--reject-seed", type=int, default=None, help="Seed for --random-rejects (default: random)")
     parser.add_argument("--fasten-urdf", "--urdf", type=Path, default=RS080N_ASSETS/"rs080n.urdf")
     parser.add_argument("--mixed-wheel-sizes", action="store_true", help="Include R15 and R17 demo orders")
     parser.add_argument("--asset-root", type=Path,
@@ -974,7 +1076,12 @@ def main():
         events.append((round(seconds, 3), vehicle, station, code, detail))
 
     first_gate=inbound_pickup(BUFFER_SLOT_X[0])[-1][0]
-    for data in schedule(args.inject_defect, args.mixed_wheel_sizes, start=first_gate):
+    rejects = outlet_reject_ids(args.outlet_rejects)
+    if args.random_rejects > 0:
+        rejects |= random_reject_ids(args.random_rejects, args.reject_seed)
+    print("Outlet rejects:", ", ".join(sorted(rejects)) or "none", flush=True)
+    for data in schedule(args.inject_defect, args.mixed_wheel_sizes, start=first_gate,
+                         outlet_rejects=rejects):
         margins=fit(data["wheel"])
         if min(margins.values())<=0:
             raise ValueError(f"Nominal wheel interference for {data['wheel'].name}: {margins}")

@@ -1,0 +1,167 @@
+"""라이브 셀(omnigraph CellPlant)에 붙이는 배출구 판별.
+
+라이브 셀은 타이어를 처음부터 B1 벨트(물리)에 둔다. 1F 배출구는 물리로 돌지 않으므로, 도킹해서 물리 셀이 켜질 때
+네 자리 타이어를 배출구 카메라 구간에 차례로 흘리는 **보이기만 하는 프록시**로 촬영·판정한다.
+
+- 통과: 프록시는 사라지고(B1로 간 것으로 봄) 그 자리 타이어를 집을 수 있다.
+- 불량: B1 위 실제 타이어(+휠)를 숨기고 물리를 끈다. 같은 자리 교체 타이어 프록시가 다음 빈 자리(gap)로 다시 나간다.
+  교체가 통과하면 실제 타이어를 다시 보이고 물리를 켠다(= 교체 타이어가 도착).
+- cleared(side): 그 쪽 타이어가 모두 통과했는가. CellPlant.pick_ready가 이것으로 장착 로봇의 집기를 막는다.
+
+판정 노드가 없으면 OutletStation의 시간 초과 정책(기본 pass)을 따르므로 공정이 멈추지 않는다.
+
+결함 타이어: 첫 타이어(#0)마다 defect_rate 확률로 학습 장면과 같은 결함(흠집·구멍·이질 재질·변형,
+scene.add_defect)을 입혀 내보낸다. defects={"car1/FL#0": "hole"}로 직접 정할 수도 있다. 교체 타이어(#1~)는
+정상이다. 정답은 self.truth와 프록시 prim의 `cn7:defect` 속성에 남는다(판정과 비교용).
+"""
+
+from __future__ import annotations
+
+import random
+
+from .contract import tire_id
+from .outlet_station import OutletStation
+
+WHEEL_ASSET_PRIM = "/Wheel_205_55R16/Visuals"
+ORDER = ("FL", "FR", "RL", "RR")
+
+
+class LiveOutletInspection:
+    def __init__(self, stage, stations, car=1, *, start=0.0, gap=4.2, speed=None, station=None, root=None,
+                 defect_rate=0.0, defects=None, seed=None):
+        from cn7_common.cell import process
+
+        self.stage = stage
+        self.defect_rate = float(defect_rate)
+        self.defects = dict(defects or {})        # tire_id -> 결함 종류(강제)
+        self.rng = random.Random(seed)
+        self.truth = {}                           # tire_id -> 결함 종류 또는 None(정상)
+        self.stations = stations                  # name -> object with .tire, .wheel (USD 경로)
+        self.car = car
+        self.gap = gap
+        self.speed = speed or process.SPEED
+        self.x0 = process.TIRE_OUTLET_X
+        # 촬영 구간(센서 ± INSPECT_HALF)을 다 빠져나간 뒤 멈춰 판정을 기다린다
+        self.x_end = process.TIRE_OUTLET_MOUTH_X - process.INSPECT_HALF - self.speed * process.OUTLET_JUDGE_S
+        self.root = root or "/World/OutletInspection"
+        self.proxies = {}                         # tire_id -> {"path", "launch", "name"}
+        self.state = {}                           # station name -> "pending" | "pass" | "reject"
+        self.attempt = {name: 0 for name in ORDER}
+        self.next_slot = start
+        if station is None:
+            try:
+                station = OutletStation(stage, self._active, on_replace=None)
+            except Exception:       # ROS 없음: 판정 없이 시간 초과 정책(pass)으로만 돈다
+                station = OutletStation(stage, self._active, on_replace=None, ros=False)
+        self.outlet = station
+        for name in ORDER:
+            if name in stations:
+                self._launch(name)
+
+    # ---------------------------------------------------------------- 프록시
+    def _launch(self, name):
+        from pathlib import Path
+
+        from pxr import Gf, Sdf, UsdGeom
+
+        tid = tire_id(name, self.attempt[name], self.car)
+        path = f"{self.root}/{tid.replace('/', '_').replace('#', '_')}"
+        xf = UsdGeom.Xform.Define(self.stage, path)
+        asset = Path(__file__).resolve().parents[2] / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
+        visual = UsdGeom.Xform.Define(self.stage, path + "/Wheel")
+        visual.GetPrim().GetReferences().AddReference(str(asset), WHEEL_ASSET_PRIM)
+        xf.AddTranslateOp().Set(Gf.Vec3d(self.x0, 0.0, self._z(self.x0)))
+        defect = self._pick_defect(tid)
+        self.truth[tid] = defect
+        xf.GetPrim().CreateAttribute("cn7:defect", Sdf.ValueTypeNames.String).Set(defect or "")
+        if defect:
+            from tire_anomaly import scene
+            params = scene.sample_defect(self.rng, defect, frame=len(self.truth))
+            scene.add_defect(self.stage, path, params, normal_visual=path + "/Wheel")
+        self.proxies[tid] = dict(path=path, launch=self.next_slot, name=name)
+        self.state[name] = "pending"
+        self.next_slot += self.gap
+
+    def _pick_defect(self, tid):
+        """강제 지정이 우선, 아니면 첫 타이어만 defect_rate 확률로 결함 종류를 고른다."""
+        from tire_anomaly.scene import CLASSES
+
+        if tid in self.defects:
+            return self.defects[tid] or None
+        if not tid.endswith("#0") or self.rng.random() >= self.defect_rate:
+            return None
+        return self.rng.choice(CLASSES)
+
+    def _z(self, x):
+        from cn7_common.cell.process import CN7_R16, belt_height
+        return belt_height(x) + CN7_R16.width / 2
+
+    def _active(self):
+        return {tid: p["path"] for tid, p in self.proxies.items()}
+
+    def _move(self, now):
+        from pxr import Gf, UsdGeom
+
+        for tid, p in self.proxies.items():
+            t = now - p["launch"]
+            prim = self.stage.GetPrimAtPath(p["path"])
+            if t < 0:
+                UsdGeom.Imageable(prim).MakeInvisible()
+                continue
+            x = max(self.x_end, self.x0 - self.speed * t)
+            UsdGeom.Imageable(prim).MakeVisible()
+            UsdGeom.Xformable(prim).GetOrderedXformOps()[0].Set(Gf.Vec3d(x, 0.0, self._z(x)))
+
+    def _retire(self, tid):
+        from pxr import UsdGeom
+
+        p = self.proxies.pop(tid, None)
+        if p is not None:
+            UsdGeom.Imageable(self.stage.GetPrimAtPath(p["path"])).MakeInvisible()
+
+    # ---------------------------------------------------------------- 실제 타이어
+    def _set_real(self, name, enabled):
+        from pxr import UsdGeom, UsdPhysics
+
+        s = self.stations[name]
+        for path in (s.tire, s.wheel):
+            prim = self.stage.GetPrimAtPath(path)
+            if not prim:
+                continue
+            if enabled:
+                UsdGeom.Imageable(prim).MakeVisible()
+            else:
+                UsdGeom.Imageable(prim).MakeInvisible()
+            if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                UsdPhysics.RigidBodyAPI(prim).CreateRigidBodyEnabledAttr(bool(enabled))
+
+    # ---------------------------------------------------------------- 매 스텝
+    def step(self, now):
+        self._move(now)
+        actions = self.outlet.step(now)
+        for kind, tid in actions:
+            if tid not in self.proxies and kind not in ("replace",):
+                continue
+            name = self.proxies[tid]["name"] if tid in self.proxies else None
+            if kind == "pass":
+                self._retire(tid)
+                if self.state.get(name) == "reject":
+                    self._set_real(name, True)      # 교체 타이어 도착
+                self.state[name] = "pass"
+            elif kind == "reject":
+                self._retire(tid)
+                self._set_real(name, False)
+                self.state[name] = "reject"
+                self.attempt[name] += 1
+                self.next_slot = max(self.next_slot, now)
+                self._launch(name)
+                self.state[name] = "reject"         # 교체가 통과할 때까지 집지 않는다
+        return actions
+
+    def cleared(self, side):
+        """side 'L'/'R': 그 쪽 자리 타이어가 모두 통과했는가."""
+        names = [n for n in ORDER if n.endswith(side) and n in self.stations]
+        return all(self.state.get(n) == "pass" for n in names)
+
+    def close(self):
+        self.outlet.close()

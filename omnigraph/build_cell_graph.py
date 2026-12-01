@@ -71,7 +71,7 @@ PHYSICS_TICK = "isaacsim.core.nodes.OnPhysicsStep"
 PLAYBACK_TICK = "omni.graph.action.OnPlaybackTick"
 SIM_TIME = "isaacsim.core.nodes.IsaacReadSimulationTime"
 # 로봇 칸: 이름 → (cmd 토픽, state 토픽). 이름·명령 형식은 cn7_common/contract.py.
-# 레일 셀: 차는 B에 한 번 도킹하고, 좌우 캐리지 하나에 장착·체결 로봇 2대가 실려 레일로 움직인다.
+# 레일 셀: 차는 B에 한 번 도킹하고, 좌우 레일마다 장착 캐리지(P+/P0)와 체결 캐리지(F/R)가 따로 움직인다.
 ROBOTS = robot_slots()                          # 장착·체결 좌우 + 레일 좌우 (cn7_common/contract.py)
 RAIL_Y = 2.50                                   # process.ROBOT_BASE_Y (로봇 베이스 줄)
 RAIL_X = (-4.2, 6.4)                            # 레일 길이(보이기)
@@ -144,7 +144,7 @@ def load_route_config():
                   "lift": float(os.environ.get("CN7_AMR_LIFT", AMR_LIFT_SPEED)), "accel": AMR_ACCELERATION},
         "tol": {"pos": .005, "yaw": math.radians(.2)},
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
-        # 시험용 시작 위치: CN7_START=B(레일 셀)·A(고정 셀)이면 차를 실은 AMR이 그 정차점에서 시작한다
+        # 시험용 시작 위치: CN7_START=B면 차를 실은 AMR이 B 정차점에서 시작한다(레일 셀)
         "start_at": os.environ.get("CN7_START", "buffer").strip().upper() or None,
         # AMR 두 대(2026-11-30): 1번은 셀 입구(게이트)에서 1번 차를 싣고 시작, 2번은 입고 칸 2의 차를 실어 와 입구에서
         # 대기하다가 1번 차가 나가기 시작하면(언도크) B로 들어간다(2번 차 장착·체결 물리는 없음)
@@ -348,9 +348,9 @@ def author_safety(stage):
 
 
 def rail_config():
-    """캐리지 위치는 P0 기준 x 이동량. P+ = 전륜 장착, P0 = 후륜 장착 ‖ 전륜 체결, P- = 후륜 체결."""
+    """장착 캐리지 위치는 P0 기준 x 이동량. P+ = 전륜 장착, P0 = 타이어 집기·후륜 장착."""
     return {"carriages": CARRIAGES, "p0_x": CARRIAGE_P0_X,
-            "positions": {"P0": 0., "P+": ROUTE_WHEELBASE, "P-": -ROUTE_WHEELBASE},
+            "positions": {"P0": 0., "P+": ROUTE_WHEELBASE},
             # 최고 속도(m/s). 2.72 m에 약 5 s(1.0) — 타이어를 든 이동도 최대 가속 약 0.6 m/s²
             "speed": float(os.environ.get("CN7_RAIL_SPEED", "1.0")), "accel_s": 1.0,
             # 타이어를 든 채 이동할 때 최고 속도(m/s). 두 집게만으로는 1.0에서 휠이 집게 안에서 2 mm 밀려 0.5였다.
@@ -476,6 +476,10 @@ def author_fasten(stage):
     from cn7_common.fasten import author_phase_zero_home
     for side, label in ((1, "Left"), (-1, "Right")):
         author_phase_zero_home(stage, f"/World/{label}FastenRobot", side)
+    # 손목 D455(통합 비전 체결, 2026-12-01): 단독 비전 체결과 같은 배치. 물리 전에 달아야 link_6 충돌체로 함께 읽힌다
+    from cell_runtime.vision_fasten import author_wrist_camera
+    for side, label in ((1, "Left"), (-1, "Right")):
+        author_wrist_camera(stage, f"/World/{label}FastenRobot", side, SCENE_DIR)
     for path in FACTORY_FASTEN:
         prim = stage.GetPrimAtPath(path)
         if prim:

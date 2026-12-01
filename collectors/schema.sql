@@ -49,3 +49,22 @@ CREATE OR REPLACE VIEW recording_list AS
 SELECT r.run_no, c.vehicle, c.actor, c.wheel, c.step, c.attempt, c.reason, c.bucket, c.object_key, c.size_bytes,
        c.sim_start_s, c.sim_end_s, c.created_at
 FROM recordings c JOIN runs r USING (run_id) ORDER BY r.run_no DESC, c.created_at;
+
+-- 배출구 카메라 타이어 판별(tire_anomaly/inspection). 이미지 본문은 MinIO(inspection/<run_id>/<car>_<자리>_<시도>.png),
+-- 불량·시간 초과는 항상, 정상은 일부만 올린다. run_id는 실행 밖 시험이면 비어 있다.
+CREATE TABLE IF NOT EXISTS tire_inspections (
+  inspection_id UUID PRIMARY KEY, run_id UUID REFERENCES runs, tire_id TEXT NOT NULL, vehicle SMALLINT,
+  station TEXT, attempt SMALLINT, sim_s REAL, ok BOOLEAN NOT NULL, decision TEXT NOT NULL, score REAL, model TEXT,
+  bucket TEXT, object_key TEXT, size_bytes BIGINT, sha256 TEXT, created_at TIMESTAMPTZ DEFAULT now());
+-- 2026-12-01: 센서 구간 연속 촬영. frames 받은 장 수, ng_frames NG 장 수, frame 저장한 장(점수 최고) 번호
+ALTER TABLE tire_inspections ADD COLUMN IF NOT EXISTS frames SMALLINT;
+ALTER TABLE tire_inspections ADD COLUMN IF NOT EXISTS ng_frames SMALLINT;
+ALTER TABLE tire_inspections ADD COLUMN IF NOT EXISTS frame SMALLINT;
+CREATE INDEX IF NOT EXISTS tire_inspections_run_idx ON tire_inspections (run_id, vehicle, station);
+CREATE INDEX IF NOT EXISTS tire_inspections_ng_idx ON tire_inspections (created_at) WHERE decision <> 'pass';
+CREATE OR REPLACE VIEW tire_inspection_list AS
+SELECT r.run_no, t.vehicle, t.station, t.attempt, t.decision, round(t.score::numeric, 3) AS score,
+       t.ng_frames, t.frames, t.model,
+       t.sim_s, t.bucket, t.object_key, to_char(t.created_at AT TIME ZONE 'Asia/Seoul', 'MM-DD HH24:MI:SS') AS at_kst,
+       t.tire_id
+FROM tire_inspections t LEFT JOIN runs r USING (run_id) ORDER BY t.created_at DESC;

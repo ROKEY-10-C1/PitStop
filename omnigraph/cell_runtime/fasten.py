@@ -1,8 +1,8 @@
 """체결 로봇 칸 — wheel_fasten_sim/fastening.py의 FastenController(설비 plant.CellPlant가 만들고 매 스텝 갱신).
 
 명령 "<corner>:<step>", side left = FL·RL, right = FR·RR:
-    tighten   그 바퀴 작업 위치에서(plant.hub_ready): 캐리지 P0(전륜)·P-(후륜).
-    reload    캐리지 P0(매거진은 P0 체결 로봇 옆 레일 바깥 고정). 차가 움직이는 동안 재장전하지 않는다:
+    tighten   그 바퀴 작업 위치에서(plant.hub_ready): 체결 캐리지 F(전륜)·R(후륜).
+    reload    체결 캐리지 R(매거진은 R 체결 로봇 옆 레일 바깥 고정). 차가 움직이는 동안 재장전하지 않는다:
               새 너트(강체·관절)를 만들면 PhysX가 낡은 차체 자세를 읽을 수 있다(mount_control --fasten 시험).
 순서는 FL:tighten → FL:reload → RL:tighten.
 """
@@ -22,6 +22,8 @@ SESSION_ROOTS = ("/World/Live", "/World/LeftFastenRobot", "/World/RightFastenRob
 def reason_code(message):
     """컨트롤러 메시지를 state 토픽용 짧은 사유로 줄인다(':' 없이)."""
     text = (message or "").lower()
+    if text.startswith("vision"):
+        return "vision"
     for key, code in (("timeout", "timeout"), ("ik", "ik"), ("seating window", "wheel"),
                       ("blocked", "path"), ("no clear", "path"), ("magazine", "magazine"),
                       ("alignment", "align"), ("reload", "reload"), ("retention", "nut")):

@@ -2,7 +2,7 @@
 
 Isaac Sim에서 **USD를 열고 Play만 누르면** AMR이 공정 경로를 돌고 ROS2와 통신하는 그래프를 만든다. `scene/wheel_cell.usda`는 그대로 두고 덧씌움 레이어만 만든다. 같은 장면·그래프를 standalone 루프(`run.sh`)로도 띄울 수 있다(헤드리스 반복 시험). 두 방식 모두 ROS2 송수신은 그래프의 C++ 노드가 맡는다.
 
-현재(**레일 셀**): AMR이 차를 B에 한 번 도킹하고, 좌우 레일의 캐리지 하나에 **실제 장착 로봇**(`MountSide`)·**실제 체결 로봇**(`FastenController`)이 실려 전륜(P+)·후륜(P0/P-)을 오간다. 너트 매거진은 P0 체결 로봇 옆 레일 바깥에 고정. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`).
+현재(**레일 셀**): AMR이 차를 B에 한 번 도킹하고, 좌우 레일마다 장착 캐리지(P+/P0)와 체결 캐리지(F/R)가 따로 있다. **실제 장착 로봇**(`MountSide`)은 P+·P0을, **실제 체결 로봇**(`FastenController`)은 F·R을 오간다. 너트 매거진은 R 체결 로봇 옆 레일 바깥에 고정. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`).
 설계: [런타임 구조](../docs/superpowers/specs/2026-11-28-omnigraph-runtime-design.md), [실제 체결 로봇](../docs/superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)
 
 ## 구조
@@ -16,10 +16,10 @@ scripts/node.py          ScriptNode 본문 1개 (빌더가 role·경로·VERSION
 cell_runtime/            Play 중에 도는 패키지 (ScriptNode가 import)
   __init__.py            진입점 tick()/receive()/cleanup(), 그래프마다 Runtime 1개
   runtime.py             Runtime: 받은 메시지 배분 → AMR → 로봇 칸 → 발행할 노드 목록 (USD 변경은 session 레이어)
-  amr.py                 Amr: 경로 이동·차 운반·장면 반영·발행 값 쓰기, A~C 물리 설비 교대
+  amr.py                 Amr: 경로 이동·차 운반·장면 반영·발행 값 쓰기, B 물리 설비 교대
   plant.py               CellPlant: Play 뒤 physics.Cell(장착 셀·타이어 공급·AMR 위 차)을 만들고 인터록·이동·로봇 제어
   mount.py               MountRobot(장착 로봇 칸, mount_control.MountSide 단계)
-  rail.py                RailSlot(레일 캐리지 칸: P+/P0/P- 이동)
+  rail.py                RailSlot(장착 캐리지 칸: P+/P0 이동, 체결 캐리지 F/R은 plant가 따로 이동)
   fasten.py              FastenRobot(체결 로봇 칸)
   plan.py                경로 단계 make_plan() (단계마다 안전 구역 세트 field: full·near·idle)
   safety.py              안전 라이다 판정(순수): 진행 방향 경고·보호 구역, 감속·정지·1 s 뒤 재출발
@@ -153,11 +153,11 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 
 - 장착: `cn7_common/contract.py` 계약(단계 `prepare`, `wait_tire`, `pick`, `transfer`, `align`, `insert`, `release`, `home`, `judge`).
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `order`(같은 바퀴의 바로 앞 단계가 done이 아님, `prepare`는 바퀴 처음에만), `fault`, 그리고 장착 실패 사유(`pick`·`ik`·`jam`·`release`·`timeout`·`feed`).
-- 체결: side left = FL·RL, right = FR·RR. 단계 `tighten`(전륜 B, 후륜 C), `reload`(C). 순서는 `FL:tighten` → `FL:reload` → `RL:tighten`.
+- 체결: side left = FL·RL, right = FR·RR. 단계 `tighten`(전륜 F, 후륜 R), `reload`(R). 순서는 `FL:tighten` → `FL:reload` → `RL:tighten`.
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `state`(순서 위반), `fault`, 그리고 컨트롤러 실패 `timeout`·`ik`·`wheel`·`path`·`magazine`·`align`·`reload`·`nut`·`control`.
 - 허가 `/wheel_cell/amr_release`: `{"amr","order","cycle","station"}`이 `/amr/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
-- 레일(레일 셀): `/rail/<side>/cmd` `"P+:move"`·`"P0:move"`·`"P-:move"` → `/rail/<side>/state` `"<pos>:move:done|fail:<r>"`.
-  실패 사유: `not_ready`, `moving`, `mount_busy`, `mount_at_hub`, `fasten_not_clear`, `fault`. 허브 쪽 장착 단계(transfer·align·insert·release)는 FL·FR P+, RL·RR P0에서, 체결은 전륜·재장전 P0, 후륜 P-에서만 받는다.
+- 레일(레일 셀): `/rail/<side>/cmd` `"P+:move"`·`"P0:move"` → `/rail/<side>/state` `"<pos>:move:done|fail:<r>"`. 장착 캐리지만 이 토픽을 쓰고, 체결 캐리지는 `plant.fasten_prepare()`가 F↔R로 옮긴다.
+  실패 사유: `not_ready`, `moving`, `mount_busy`, `mount_at_hub`, `fasten_not_clear`, `fault`. 허브 쪽 장착 단계(transfer·align·insert·release)는 FL·FR P+, RL·RR P0에서, 체결은 전륜 F, 후륜·재장전 R에서만 받는다.
 - 그 밖은 [`../wheel_part/INTERFACE.md`](../wheel_part/INTERFACE.md).
 
 ## 확인

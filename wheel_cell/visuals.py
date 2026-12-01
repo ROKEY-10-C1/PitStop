@@ -71,6 +71,124 @@ def mesh(stage, path, points, counts, indices, rgb, double=False, material=None)
     return item
 
 
+# Tyre defects sit on the rubber sidewall, wheel defects on the alloy rim flange (both seen by the outlet camera).
+TIRE_DEFECTS = ("scratch", "hole", "wrong_material")
+WHEEL_DEFECTS = ("wheel_scratch", "wheel_hole")
+OUTLET_DEFECTS = TIRE_DEFECTS + WHEEL_DEFECTS
+# A scratch on black rubber is not white: a near-black groove with faintly scuffed (slightly lighter) edges.
+SCRATCH_GROOVE, SCRATCH_SCUFF = (.004, .004, .005), (.055, .058, .062)
+OUTLET_DEFECT_COLORS = {"scratch": SCRATCH_SCUFF, "hole": (.008, .008, .008), "wrong_material": (.46, .33, .19),
+                        "wheel_scratch": (.28, .29, .30), "wheel_hole": (.05, .05, .055)}
+
+
+def outlet_defect_kind(tire_id):
+    """The defect of a rejected tyre, fixed by its id so every build shows the same one."""
+    import zlib
+    return OUTLET_DEFECTS[zlib.crc32(tire_id.encode()) % len(OUTLET_DEFECTS)]
+
+
+def sidewall_top(points, radius, window=.006):
+    """Highest tyre point (+z sidewall) near this radius: the defect is laid 2.5 mm above it."""
+    from math import hypot
+    near = [p[2] for p in points if p[2] > 0 and abs(hypot(p[0], p[1])-radius) < window]
+    if not near:
+        near = [max((p for p in points if p[2] > 0), key=lambda p: -abs(hypot(p[0], p[1])-radius))[2]]
+    return max(near)+.0025
+
+
+def outlet_defect(stage, path, wheel, kind, points):
+    """A defect the outlet camera can see on the upper sidewall (between rim flange and tread), like the
+    tire_anomaly training defects: scratch = light grey arc, hole = black disc, wrong_material = brown band."""
+    from math import cos, sin, radians
+    inner, outer = wheel.inner, wheel.radius
+    r0, r1 = inner+.30*(outer-inner), outer-.12*(outer-inner)
+    mid = (r0+r1)/2
+    cache = {}
+
+    def top(r):
+        key = round(r, 3)
+        if key not in cache:
+            cache[key] = sidewall_top(points, r)
+        return cache[key]
+
+    group = UsdGeom.Xform.Define(stage, path)
+    group.GetPrim().CreateAttribute("cell:defectKind", Sdf.ValueTypeNames.String).Set(kind)
+    if kind == "scratch":
+        # Scuffed band (lighter) with a thin near-black groove 0.3 mm above it, along an arc of 12 cm
+        a0, span = 20., degrees_of(.12, mid)
+        _sidewall_arc(stage, path+"/Scuff", top, a0, span, mid-.005, mid+.005, SCRATCH_SCUFF, .0003)
+        _sidewall_arc(stage, path+"/Groove", top, a0+.5, span-1., mid-.0012, mid+.0012, SCRATCH_GROOVE, .0006)
+        return
+    path = path+"/Mark"
+    pts, counts, idx = [], [], []
+    if kind == "hole":
+        cx, cy, rad, seg = mid, 0., .022, 18
+        pts.append((cx, cy, top(mid)+.0005))
+        for i in range(seg):
+            a = 6.283185*i/seg
+            x, y = cx+rad*cos(a), cy+rad*sin(a)
+            pts.append((x, y, top((x*x+y*y)**.5)))
+        for i in range(seg):
+            counts.append(3)
+            idx += [0, 1+i, 1+(i+1) % seg]
+    else:
+        a0, span, ra, rb = 20., 60., r0, r1
+        segs, rings = 24, 6
+        for i in range(segs+1):
+            a = radians(a0+span*i/segs)
+            for k in range(rings+1):
+                r = ra+(rb-ra)*k/rings
+                pts.append((r*cos(a), r*sin(a), top(r)))
+        for i in range(segs):
+            for k in range(rings):
+                b = i*(rings+1)+k
+                counts.append(4)
+                idx += [b, b+1, b+rings+2, b+rings+1]
+    mesh(stage, path, pts, counts, idx, OUTLET_DEFECT_COLORS[kind], double=True)
+
+
+def _sidewall_arc(stage, path, top, a0, span, ra, rb, rgb, lift, segs=24, rings=3):
+    """Arc strip between radii ra..rb laid on the sidewall (top(r) = surface height), lifted by lift."""
+    from math import radians
+    pts, counts, idx = [], [], []
+    for i in range(segs+1):
+        a = radians(a0+span*i/segs)
+        for k in range(rings+1):
+            r = ra+(rb-ra)*k/rings
+            pts.append((r*cos(a), r*sin(a), top(r)+lift))
+    for i in range(segs):
+        for k in range(rings):
+            b = i*(rings+1)+k
+            counts.append(4)
+            idx += [b, b+1, b+rings+2, b+rings+1]
+    mesh(stage, path, pts, counts, idx, rgb, double=True)
+
+
+def wheel_defect(stage, path, wheel, kind):
+    """A defect on the rim flange face the outlet camera sees (+z, flat ring r-.022..r+.009 at half+.010, see
+    wheel_geometry.barrel): wheel_scratch = darker grey curb-rash arc, wheel_hole = small dark chip/pit."""
+    from math import radians
+    r, z = wheel.inner, wheel.rim_width/2+.010+.0004
+    ra, rb = r-.020, r+.007
+    group = UsdGeom.Xform.Define(stage, path)
+    group.GetPrim().CreateAttribute("cell:defectKind", Sdf.ValueTypeNames.String).Set(kind)
+    flat = lambda rr: z      # noqa: E731
+    if kind == "wheel_scratch":
+        a0, span = 200., degrees_of(.10, (ra+rb)/2)
+        _sidewall_arc(stage, path+"/Mark", flat, a0, span, (ra+rb)/2-.002, (ra+rb)/2+.002,
+                      OUTLET_DEFECT_COLORS[kind], 0.)
+        return
+    cx, cy, rad, seg = (ra+rb)/2*cos(radians(200.)), (ra+rb)/2*sin(radians(200.)), .007, 16
+    pts = [(cx, cy, z)]+[(cx+rad*cos(tau*i/seg), cy+rad*sin(tau*i/seg), z) for i in range(seg)]
+    idx = [v for i in range(seg) for v in (0, 1+i, 1+(i+1) % seg)]
+    mesh(stage, path+"/Mark", pts, [3]*seg, idx, OUTLET_DEFECT_COLORS[kind], double=True)
+
+
+def degrees_of(arc_length, radius):
+    from math import degrees
+    return degrees(arc_length/radius)
+
+
 def add_instance(stage, path, asset):
     item = UsdGeom.Xform.Define(stage, path)
     item.GetPrim().GetReferences().AddInternalReference(asset)
@@ -194,7 +312,10 @@ class VisualAssets:
             copy_mesh(self.stage, path, part, Gf.Matrix4d(1), GLASS if rgb == GLASS else BRUSHED)
 
     def tire_instance(self, path, wheel, damaged):
-        name = f"{LIB}/Tire_{wheel.inches}" + ("_Rejected" if damaged else "")
+        """damaged: False, True (small sidewall cut, --inject-defect) or an outlet defect kind
+        (OUTLET_DEFECTS: clearly visible to the outlet camera, tire_anomaly/inspection)."""
+        kind = damaged if isinstance(damaged, str) and damaged in TIRE_DEFECTS else None
+        name = f"{LIB}/Tire_{wheel.inches}" + (f"_Rejected_{kind}" if kind else "_Rejected" if damaged else "")
         if not self.stage.GetPrimAtPath(name):
             UsdGeom.Xform.Define(self.stage, name)
             rotate = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(1, 0, 0), 90))
@@ -207,7 +328,11 @@ class VisualAssets:
             if wheel.inches==16:
                 for part in self.tire_markings:
                     copy_mesh(self.stage,f"{name}/{part.GetName()}",part,transform,(.035,.039,.044))
-            if damaged:
+            if kind:
+                outlet_defect(self.stage, name+"/OutletDefect", wheel, kind,
+                              [p for part in self.rubber for p in (transform.Transform(Gf.Vec3d(v))
+                               for v in UsdGeom.Mesh(part).GetPointsAttr().Get())])
+            elif damaged:
                 # A small modeled sidewall cut makes the injected rejection visible.
                 r = wheel.radius*.91
                 z = wheel.width*.488

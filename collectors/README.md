@@ -16,6 +16,10 @@ ROS2 토픽을 받아 중앙 PostgreSQL(이 PC 10.10.0.4, DB `cell`)에 쌓는�
 
 MCAP 원본 저장소(MinIO) 설치·키 규칙·보관 기간: [minio/README.md](minio/README.md).
 
+### 배출구 판별 기록 (`inspection.py`)
+
+`/tire_inspection/image`와 `/tire_inspection/verdict`를 같은 `tire_id`로 짝지어 `tire_inspections` 표에 한 줄씩 쓴다. 불량(reject)·시간 초과(timeout) 이미지는 항상, 정상은 `CN7_INSPECT_KEEP_OK`(기본 0.05) 비율만 PNG로 MinIO `inspection/<run_id>/<car>_<자리>_<시도>.png`에 올린다(녹화와 같은 업로드 스레드·버킷 한도). MinIO 설정이 없으면 이미지 없이 줄만 쓴다. `CN7_INSPECT=0`이면 끈다. 보기: `SELECT * FROM tire_inspection_list WHERE decision <> 'pass';`
+
 ### 단계 녹화 (`recorder.py`)
 
 collector 안에서 같이 돈다. 장착·체결 로봇 4칸의 단계(`FL:pick` → `FL:pick:done|fail`)마다, 성공·실패 모두 그 칸의 원본 토픽을 rosbag2 MCAP으로 써서 MinIO에 올리고 `recordings`에 적는다. 레일 캐리지 이동·AMR 구간은 녹화하지 않는다.

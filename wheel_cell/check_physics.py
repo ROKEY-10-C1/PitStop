@@ -108,7 +108,7 @@ def check_layout(stage, seed):
     cell=Cell(stage,seed,robots=False,start="gate")
     reported=set()
     try:
-        # 70 s: B·C floor clamps add ~9 s (close 2.4 s, release wait 1 s, twice); the exit is at ~58 s.
+        # 70 s: B floor clamp adds ~3.4 s (close 2.4 s, release wait 1 s); the exit is at ~58 s.
         for _ in range(70*HZ):
             cell.step()
             for header in cell.sim.get_contact_report()[0]:
@@ -360,7 +360,7 @@ def main():
     args.add_argument("--seed",type=int,default=42)
     args.add_argument("--without-robots",action="store_true")
     args.add_argument("--interference-probe",action="store_true",help="Command same-rail arms toward each other")
-    args.add_argument("--layout-probe",action="store_true",help="Check loaded envelope and the four AMR stops")
+    args.add_argument("--layout-probe",action="store_true",help="Check loaded envelope and the two AMR stops (B dock, exit)")
     args.add_argument("--supply-probe",choices=("left","right"),help="Run one wheel from 1F to the B1 pick zone")
     args.add_argument("--insertion-probe",choices=("nominal","skew"),help="Press the FL wheel onto its hub on a bench slide")
     args.add_argument("--export-setup",type=Path,help="Save the physical scene before stepping")
@@ -372,11 +372,8 @@ def main():
     args.add_argument("--entry",type=float,help="Hanger entry height for --buffer-probe (default process.AMR_LIFT_ENTRY)")
     config=args.parse_args()
     if config.interference_probe:
-        # The probe drove the mount and fasten carriages of one rail into each other; the fastening
-        # robots are fixed RS080N now, so a rail carries only one robot.
-        args.error("--interference-probe is retired: each rail carries only the mount robot")
-    if config.interference_probe and config.without_robots:
-        args.error("--interference-probe requires robots")
+        # Each rail now carries two independent carriages: mount P+/P0 and fasten F/R.
+        args.error("--interference-probe is retired: use the rail interlock tests in omnigraph/tests")
     if config.buffer_probe is not None:
         stage=Usd.Stage.Open(str(config.stage))
         stage.SetEditTarget(stage.GetSessionLayer())

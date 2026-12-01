@@ -283,6 +283,7 @@ class FastenController:
         self.until_control = 0.
         self.message = ""
         self.metrics = {}
+        self.run_down_sample = None
         self.motion = []
         self.mapping = None
         self.locked = []
@@ -678,10 +679,17 @@ class FastenController:
                     or obs.tcp.rotation[:, 2] @ -outward < np.cos(np.deg2rad(s.axis_error_deg))):
                 raise RuntimeError("Lost spindle alignment during run-down")
             remaining = self.required-self.turns
-            self.speed(np.clip(remaining*1800., 0., s.spindle_deg_s))
+            command = np.clip(remaining*s.spindle_decel_gain, 0., s.spindle_deg_s)
             advance = np.clip(np.min(self.turns/self.required), 0., 1.)
-            self.feed(obs, tips+(seats-tips)*advance)
-            if np.max(np.abs(remaining)) <= .025:
+            targets = tips+(seats-tips)*advance
+            if self.run_down_sample is not None:
+                if np.max(np.abs(remaining)) <= s.spindle_stop_turns:
+                    command = np.zeros(5)
+                feed_error = (np.array([pose.xyz for pose in obs.nuts])-targets) @ outward
+                self.run_down_sample(self.elapsed, command, self.turns, feed_error)
+            self.speed(command)
+            self.feed(obs, targets)
+            if np.max(np.abs(remaining)) <= s.spindle_stop_turns:
                 self.speed(np.zeros(5))
                 self.enter("SEAT")
         elif self.state == "SEAT":

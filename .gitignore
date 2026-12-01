@@ -40,9 +40,20 @@ docs/replay/*.npz
 # 반복 벤치 결과(크기 큼)
 wheel_mount_sim/bench/output/
 
+# 배출구 판별: 학습된 모델과 생성 데이터는 저장소에 넣지 않는다
+tire_anomaly/models/*
+# 배출구 판별에 쓰는 YOLO 모델(5.5 MB)만 저장소에 둔다(2026-12-01). 나머지 실험 모델은 각 PC에
+!tire_anomaly/models/yolo11n_mapcap/
+tire_anomaly/output/
 # 반복 벤치 결과 (크기 큼)
 wheel_mount_sim/bench/output/
 wheel_fasten_sim/benchmark_results/
+wheel_fasten_sim/spindle_benchmark_results/
 
 # 실행 로그
 *.log
+
+# 가상환경은 PC마다 다시 만든다(절대경로·바이너리라 복사하면 깨진다)
+.venv/
+venv/
+judge_venv/

@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+from pxr import Usd, UsdGeom, UsdPhysics
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from tire_anomaly.inspection.live import LiveOutletInspection  # noqa: E402
+
+
+class FakeOutlet:
+    """OutletStation 대신: 미리 정한 행동을 step마다 하나씩 낸다."""
+
+    def __init__(self):
+        self.script = []
+
+    def step(self, now):
+        return self.script.pop(0) if self.script else []
+
+    def close(self):
+        pass
+
+
+def make():
+    stage = Usd.Stage.CreateInMemory()
+    stations = {}
+    for name in ("FL", "FR", "RL", "RR"):
+        paths = {}
+        for part in ("Tire", "Wheel"):
+            prim = UsdGeom.Xform.Define(stage, f"/World/Live/{name}/{part}").GetPrim()
+            UsdPhysics.RigidBodyAPI.Apply(prim)
+            paths[part.lower()] = str(prim.GetPath())
+        stations[name] = SimpleNamespace(**paths)
+    fake = FakeOutlet()
+    return stage, stations, fake, LiveOutletInspection(stage, stations, car=1, start=0.0, station=fake)
+
+
+def visible(stage, path):
+    return UsdGeom.Imageable(stage.GetPrimAtPath(path)).ComputeVisibility() != UsdGeom.Tokens.invisible
+
+
+def test_launch_slots_and_gate():
+    stage, stations, fake, live = make()
+    assert [p["launch"] for p in live.proxies.values()] == [0.0, 4.2, 8.4, 12.600000000000001]
+    assert not live.cleared("L")
+    fake.script = [[("pass", "car1/FL#0"), ("pass", "car1/RL#0")]]
+    live.step(20.0)
+    assert live.cleared("L") and not live.cleared("R")
+
+
+def test_reject_hides_real_tire_until_replacement_passes():
+    stage, stations, fake, live = make()
+    fake.script = [[("reject", "car1/FR#0"), ("replace", "car1/FR#1")], [("pass", "car1/FR#1")]]
+    live.step(6.0)
+    tire = stations["FR"].tire
+    assert not visible(stage, tire)
+    assert UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(tire)).GetRigidBodyEnabledAttr().Get() is False
+    assert "car1/FR#1" in live.proxies and live.proxies["car1/FR#1"]["launch"] >= 6.0
+    assert live.state["FR"] == "reject"
+    live.step(30.0)
+    assert visible(stage, tire) and live.state["FR"] == "pass"
+    assert UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(tire)).GetRigidBodyEnabledAttr().Get() is True
+
+
+def test_proxies_move_down_the_outlet():
+    from cn7_common.cell import process
+    stage, stations, fake, live = make()
+    live.step(1.0)
+    p = live.proxies["car1/FL#0"]["path"]
+    x = UsdGeom.Xformable(stage.GetPrimAtPath(p)).GetOrderedXformOps()[0].Get()[0]
+    assert abs(x - (process.TIRE_OUTLET_X - process.SPEED)) < 1e-6
+    assert not visible(stage, live.proxies["car1/RR#0"]["path"])     # 아직 출발 전
+
+
+def test_forced_and_random_defects_on_outlet_proxies():
+    stage, stations, fake, _ = make()
+    live = LiveOutletInspection(stage, stations, car=1, start=0.0, station=fake, root="/World/Forced",
+                                defects={"car1/FL#0": "hole", "car1/FR#0": "deformation"}, defect_rate=0.0)
+    assert live.truth == {"car1/FL#0": "hole", "car1/FR#0": "deformation", "car1/RL#0": None, "car1/RR#0": None}
+    fl = live.proxies["car1/FL#0"]["path"]
+    assert stage.GetPrimAtPath(fl + "/Defect").IsA(UsdGeom.Mesh)
+    assert stage.GetPrimAtPath(fl).GetAttribute("cn7:defect").Get() == "hole"
+    fr = live.proxies["car1/FR#0"]["path"]
+    assert stage.GetPrimAtPath(fr + "/Deformed/MoldedRubber").IsA(UsdGeom.Mesh)
+    live.step(1.0)
+    assert not visible(stage, fr + "/Wheel") and visible(stage, fl + "/Wheel")
+    # 교체 타이어(#1)는 정상
+    fake.script = [[("reject", "car1/FL#0")]]
+    live.step(2.0)
+    assert live.truth["car1/FL#1"] is None
+
+
+def test_defect_rate_is_seeded_and_first_tyre_only():
+    def run(seed):
+        stage, stations, fake, _ = make()
+        live = LiveOutletInspection(stage, stations, car=2, start=0.0, station=fake,
+                                    root="/World/Seeded", defect_rate=1.0, seed=seed)
+        return live.truth
+    a = run("s")
+    assert a == run("s") and all(a.values())

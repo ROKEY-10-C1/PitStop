@@ -124,7 +124,7 @@ class RailObserver:
         parts=text.split(':')
         if len(parts)<2:raise ValueError('format')
         wheel,step=parts[:2];kind,side=actor.split('_');cmd=wheel+':'+step
-        if kind=='rail':valid=wheel in ('P+','P0','P-') and step=='move'
+        if kind=='rail':valid=wheel in ('P+','P0') and step=='move'
         else:valid=wheel in (('FL','RL') if side=='left' else ('FR','RR')) and step in (MOUNT if kind=='mount' else ('tighten','reload'))
         if not valid:raise ValueError('contract')
         state=r['rails'][side] if kind=='rail' else r['devices'][KEYS[actor]]
@@ -158,7 +158,7 @@ class RailObserver:
         # A judge observation may overlap the next carriage movement; do not
         # move the display backwards just because its delayed cmd was seen.
         if step=='judge':return None
-        if kind=='rail':return {'P+':'RAIL_PLUS','P0':'RAIL_ZERO','P-':'RAIL_MINUS'}[wheel]
+        if kind=='rail':return {'P+':'RAIL_PLUS','P0':'RAIL_ZERO'}[wheel]
         if kind=='fasten':return 'RELOAD' if step=='reload' else ('PARALLEL' if wheel.startswith('F') else 'REAR_FASTEN')
         return 'PARALLEL' if wheel.startswith('R') else ('FRONT_PICK' if step in MOUNT[:3] else 'FRONT_MOUNT')
 
