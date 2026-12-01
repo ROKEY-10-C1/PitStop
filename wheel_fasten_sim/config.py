@@ -89,7 +89,9 @@ class Settings:
     wheel_gap: float = .0065
     wheel_tilt_deg: float = 2.7
     stud_protrusion: float = .003
-    spindle_deg_s: float = 1440.
+    spindle_deg_s: float = 240. * 6.
+    spindle_decel_gain: float = 1800.
+    spindle_stop_turns: float = .025
     feed_lateral_error: float = .001
     motion_timeout: float = 20.
     phase_timeout: float = 6.

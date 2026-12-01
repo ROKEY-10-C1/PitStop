@@ -1,13 +1,13 @@
 """Standalone GridCloner benchmark for the existing CN7 D455 FL fastening flow.
 
-Install this file in cn7-map/wheel_fasten_sim/ and run with Isaac Sim's Python.
-No changes to the original detector, IK, fastening controller or thresholds.
+Run with Isaac Sim's Python. Each clone uses its own spindle settings.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import math
 import sys
 import time
 from dataclasses import replace
@@ -31,7 +31,11 @@ def arguments():
     p.add_argument("--timeout", type=float, default=80., help="maximum simulation seconds per batch")
     p.add_argument("--gui", action="store_true", help="show scene; headless by default")
     p.add_argument("--output", type=Path, default=None)
+    p.add_argument("--rpm", type=float, nargs="+", help="spindle speed candidates in RPM")
+    p.add_argument("--decel-gain", type=float, nargs="+", help="spindle deceleration gain candidates")
     args = p.parse_args()
+    if any(not math.isfinite(x) or x <= 0 for x in (args.rpm or []) + (args.decel_gain or [])):
+        p.error("--rpm and --decel-gain must be finite and positive")
     if args.envs < 1 or args.trials < 1 or args.timeout <= 0:
         p.error("--envs, --trials and --timeout must be positive")
     return args
@@ -251,6 +255,20 @@ class Trial:
         self.trajectory = []
         self.last_sim_s = 0.
         self.record = None
+        self.spindle_samples = []
+        self.peak_overshoot = np.zeros(5)
+        self.ctrl.run_down_sample = self.sample_run_down
+
+    def sample_run_down(self, elapsed, command, turns, feed_error):
+        import numpy as np
+
+        measured = None
+        if self.spindle_samples:
+            previous = self.spindle_samples[-1]
+            measured = (60 * (turns - previous["turns"]) / (elapsed - previous["elapsed_s"])).tolist()
+        self.spindle_samples.append(dict(elapsed_s=elapsed, command_rpm=(command / 6.).tolist(),
+                                         measured_rpm=measured, turns=turns.tolist(),
+                                         feed_lag_mm=(1000 * feed_error).tolist()))
 
     def transition(self, state, sim_s, tcp=None):
         if state == self.state:
@@ -303,6 +321,8 @@ class Trial:
         tcp = self.sample(sim_s, step)
         if self.state not in ("HOME", "OBSERVATION_MOVE", "RECENTER"):
             state = self.ctrl.update(dt)
+            if self.state in ("RUN_DOWN", "SEAT"):
+                self.peak_overshoot = np.maximum(self.peak_overshoot, self.ctrl.turns - self.ctrl.required)
             if state != self.state:
                 if state == "RUN_DOWN":
                     self.entry = score(self.task, "entry")
@@ -405,6 +425,8 @@ class Trial:
             observation_phase_max_deg=self.observation_phase_max_deg, observations=self.observations,
             selected_turn_deg=self.selected_turn_deg, vision=self.vision, entry=self.entry, seat=self.seat,
             contacts=self.contacts, controller=controller, axial_paths=axial,
+            run_down_samples=self.spindle_samples,
+            spindle_overshoot_turns=self.peak_overshoot.tolist() if self.spindle_samples else None,
             tcp_path_mm=1000 * self.tcp_distance, joint_travel_deg=self.joint_travel.tolist(),
             trajectory_columns=["sim_s", "state", "tcp_xyz_env_m", "joint_deg"], trajectory=self.trajectory)
 
@@ -475,8 +497,9 @@ def run_batch(app, specs, args, batch_id):
         world.reset()
         simulator = tensors.create_simulation_view("numpy")
         for spec, root, task, camera, position, rotation, expected in prepared:
-            controller = FastenController(task, replace(Settings(), reload_rise_m=candidate["reload_rise_m"]),
-                                          return_to_park=False)
+            settings = replace(Settings(), reload_rise_m=candidate["reload_rise_m"],
+                               spindle_deg_s=spec["rpm"] * 6., spindle_decel_gain=spec["decel_gain"])
+            controller = FastenController(task, settings, return_to_park=False)
             art = simulator.create_articulation_view(task.robot)
             if art.count != 1:
                 raise RuntimeError(f"Missing articulation: {task.robot}")
@@ -561,9 +584,14 @@ def run_batch(app, specs, args, batch_id):
 
 def flat_record(r):
     row = {key: r.get(key) for key in ("trial_id", "scenario", "repetition", "dx_mm", "dy_mm", "tilt_x_deg",
-           "env", "batch_id", "batch_size", "batch_wall_s", "physics_hz", "status", "reason", "quality_pass",
+           "rpm", "decel_gain", "spindle_stop_turns", "env", "batch_id", "batch_size", "batch_wall_s", "physics_hz", "status", "reason", "quality_pass",
            "sim_time_s", "vision_capture_wall_s", "observation_attempt_count", "vision_first_attempt_ok",
            "observation_phase_max_deg", "selected_turn_deg", "tcp_path_mm")}
+    samples = r.get("run_down_samples", [])
+    for key in ("command_rpm", "measured_rpm", "feed_lag_mm"):
+        row["run_down_peak_abs_" + key] = max(
+            (abs(value) for sample in samples for value in (sample[key] or [])), default=None)
+    row["run_down_peak_overshoot_turns"] = max(r.get("spindle_overshoot_turns") or [], default=None)
     row["vision_ok"] = bool(r.get("vision"))
     row["unexpected_contact"] = bool(r.get("contacts")) if "contacts" in r else None
     row["attached_nuts"] = r.get("controller", {}).get("attached_nuts")
@@ -632,8 +660,23 @@ def summarize(records, batches, requested):
 
 def main():
     args = arguments()
-    specs = trial_specs(args.scenario, args.trials, args.seed)
-    output = args.output or HERE / "benchmark_results" / time.strftime("%Y%m%d_%H%M%S")
+    from wheel_fasten_sim.config import Settings
+
+    defaults = Settings()
+    base_specs = trial_specs(args.scenario, args.trials, args.seed)
+    speeds = dict.fromkeys(args.rpm or [defaults.spindle_deg_s / 6.])
+    gains = dict.fromkeys(args.decel_gain or [defaults.spindle_decel_gain])
+    specs = []
+    for spec in base_specs:
+        for rpm in speeds:
+            for gain in gains:
+                specs.append(dict(spec, trial_id=len(specs), rpm=rpm, decel_gain=gain,
+                                  spindle_stop_turns=defaults.spindle_stop_turns))
+    folder = "spindle_benchmark_results" if args.rpm or args.decel_gain else "benchmark_results"
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    if args.rpm or args.decel_gain:
+        stamp += f"_{next(iter(speeds)):g}rpm_g{next(iter(gains)):g}"
+    output = args.output or HERE / folder / stamp
     output.mkdir(parents=True, exist_ok=True)
     # Avoid overwriting results from a previous run.
     for name in ("trials.jsonl", "trials.csv", "summary.json", "manifest.json"):
@@ -663,6 +706,28 @@ def main():
                 raw.flush()
                 csvfile.flush()
                 summary = summarize(all_records, batches, len(specs))
+                if args.rpm or args.decel_gain:
+                    candidates = []
+                    for rpm in speeds:
+                        for gain in gains:
+                            group = [r for r in all_records if (r["rpm"], r["decel_gain"]) == (rpm, gain)]
+                            stats = summarize(group, [], len(base_specs))["scenarios"]
+                            overall = stats.get("ALL", {})
+                            eligible = (len(group) == len(base_specs)
+                                        and overall.get("quality_pass_count") == len(base_specs))
+                            candidates.append(dict(rpm=rpm, decel_gain=gain, eligible=eligible,
+                                                   scenarios=stats))
+                    summary["spindle_candidates"] = candidates
+                    eligible = [c for c in candidates if c["eligible"]]
+                    def cycle(candidate):
+                        return candidate["scenarios"]["ALL"]["statistics"]["sim_time_s"]["mean"]
+                    best = min(eligible, key=cycle, default=None)
+                    summary["best_spindle_candidate"] = (
+                        dict(rpm=best["rpm"], decel_gain=best["decel_gain"], mean_cycle_s=cycle(best),
+                             cycle_improvement_pct=100 * (1 - cycle(best) / 11.771),
+                             run_down_improvement_pct=100 * (1 - best["scenarios"]["ALL"]["statistics"]
+                                                             ["time_run_down_s"]["mean"] / 4.471))
+                        if best else None)
                 (output / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
                 print(f"BATCH {batch_id}: {len(records)} trials in {elapsed:.2f}s", flush=True)
                 if fatal:
@@ -671,7 +736,7 @@ def main():
     finally:
         app.close()
     print(f"Results: {output.resolve()}", flush=True)
-    return int(len(all_records) != len(specs) or any(r["status"] != "DONE" for r in all_records))
+    return int(len(all_records) != len(specs) or any(not r["quality_pass"] for r in all_records))
 
 
 if __name__ == "__main__":
