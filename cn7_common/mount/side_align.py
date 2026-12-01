@@ -267,23 +267,29 @@ class AlignSteps:
             return self._save_hub_shot(shot, e, n_h, gap, tag=tag), RG@n_h
         meas, axis_w = yield from shoot("s0")
         n_shots = 1
+        hist = [] if meas is None else [meas]                 # 창 글자: 처음 잰 값 → 돌린 뒤 잰 값(D405 측정값만)
+
+        def seq():
+            return " -> ".join("%.2f" % abs(m) for m in hist)
         if meas is None:
-            self.stud_status.update(active=False, t=self.env.t, text="Stud phase: NOT FOUND (design value)")
+            self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): NOT FOUND\n(design value)")
             self.event("stud_phase", found=False, shots=n_shots)
             return R_t, o, p_G
         first = meas
         for _ in range(2):
             if abs(meas) <= STUD_DONE_DEG:
                 break
-            self.stud_status.update(t=self.env.t, text="Stud phase (D405) %.2f deg -> rotate" % meas)
+            self.stud_status.update(t=self.env.t, text="Stud phase (D405): %s deg\nrotating %+.2f deg (done <= %.2f)"
+                                    % (seq(), -meas, STUD_DONE_DEG))
             yield from rotate(-meas, axis_w)
             m2, a2 = yield from shoot(f"s{n_shots}")
             n_shots += 1
             if m2 is None:
                 break
             meas, axis_w = m2, a2
-        self.stud_status.update(active=False, t=self.env.t, text="Stud phase %.2f deg  COMPLETE\n(done <= %.1f deg, first %.1f)"
-                                % (meas, STUD_DONE_DEG, first))
+            hist.append(meas)
+        self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): %s deg\nCOMPLETE (done <= %.2f deg%s)"
+                                % (seq(), STUD_DONE_DEG, ", no rotation" if len(hist) == 1 else ""))
         self.event("stud_phase", found=True, first_deg=round(first, 3), final_deg=round(meas, 3), shots=n_shots,
                    true_after_deg=round(float(self.phase_error()), 3))
         return R_t, o, p_G
