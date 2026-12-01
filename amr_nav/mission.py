@@ -500,6 +500,10 @@ class Mission(Node):
             vx, vy = ux * v + uy * 1.5 * cross, uy * v - ux * 1.5 * cross   # map 기준 속도
             if dist < 0.05:                                     # 끝에서는 점 맞추기
                 vx, vy = 0.8 * ex, 0.8 * ey
+            if length < 0.05 and abs(eyaw) > (yaw_tol or self.yaw_tol):
+                # 제자리 회전 단계: 회전만 하고 위치는 다 돈 뒤에 맞춘다. 회전하며 1 cm/s 보정을 섞으면 Isaac 안전 판정이
+                # 주행으로 보고 차를 든 채 도는 동안 보호 구역 정지가 풀리지 않았다(2026-12-01 cycle6·7)
+                vx = vy = 0.0
             cmd = Twist()
             cmd.linear.x, cmd.linear.y = c * vx + s * vy, -s * vx + c * vy    # 로봇 기준
             k = min(1.0, AMR_SPEED_X / max(abs(cmd.linear.x), 1e-9), AMR_SPEED_Y / max(abs(cmd.linear.y), 1e-9))

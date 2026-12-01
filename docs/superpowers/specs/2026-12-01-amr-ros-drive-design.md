@@ -109,3 +109,6 @@
   이번에 확인하지 않음 — 셀 FL 체결이 `fail:vision`으로 멈춤(AMR 밖, 체결 비전 쪽).
 - 정밀 도킹 목표를 0.5 mm·0.05°로 줄였다(사용자). `FineDock` 멈춤 기준을 목표의 40 %(0.2 mm)로, opennav_docking 뒤에도
   0.5 mm 밖이면 항상 fine_dock. cycle5: opennav_docking 뒤 42.9 mm·0.80° → fine_dock 한 번에 **0.17 mm, −0.004°** → `docked`.
+- 각도 목표 0.001°(사용자 "각도만 정확히 0°"). cycle6·7은 입고 통로 끝 제자리 회전에서 안전 정지가 풀리지 않아 시간 초과:
+  mission이 회전하며 1 cm/s 위치 보정을 섞어 Isaac 판정이 주행으로 봤다 → 제자리 회전 단계는 회전만, 위치는 다 돈 뒤에.
+  cycle8: 각 구간 도착 13~19 mm, opennav_docking 뒤 44.0 mm·1.62° → fine_dock **0.02 mm, −0.000°**(0.0005° 미만) → `docked`.
