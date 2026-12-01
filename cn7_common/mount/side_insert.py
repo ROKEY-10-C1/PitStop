@@ -197,6 +197,47 @@ class InsertSteps:
             if "Pilot" in prim.GetName() and prim.HasAPI(PhysxSchema.PhysxCollisionAPI):
                 PhysxSchema.PhysxCollisionAPI(prim).GetContactOffsetAttr().Set(float(value))
 
+    def laser_search(self, RG_t, axis, o_seat0, stop):
+        """레이저로 찾으며 다가가기(2026-12-01, AMR 도킹 오차): 지금 자리(설계 틈 SEARCH_GAP)에서 레이저로 파일럿 끝을 찾는다.
+        보이면 레이저가 잰 휠–허브 틈으로 APPROACH_GAP 자리까지 옮기고, 안 보이면 SEARCH_STEP씩 들어가며 다시 잰다
+        (설계 틈 SEARCH_MIN_GAP까지, 힘 감시). 스터드 끝은 허브 면에서 30 mm라 잰 틈 34 mm 자리는 어디서도 닿지 않는다.
+        반환: 찾았으면 True(self.stopped_at = 측정 자리)."""
+        real = self.env.laser[self.label]
+        o = np.asarray(self.stopped_at, float)
+        found = None
+        for k in range(40):
+            RG, oG = self.grip_frame()
+            real.follow(RG, oG, beam_on=True)
+            yield from self.wait(.05)
+            e, diag = real.measure_relative(RG, oG)
+            design_gap = float((o-o_seat0)@axis)
+            rel, _ = self.seat()                                  # 평가용 정답(기록만)
+            self.event("laser_search", step=k, design_gap_mm=round(design_gap*1000, 2), found=e is not None,
+                       hub_gap_mm=None if e is None else diag.get("hub_gap_mm"), true_gap_mm=round(float(rel[2])*1000, 2),
+                       reason=None if e is not None else diag.get("reason"))
+            if e is not None:
+                found = float(np.median(diag["hub_gap_mm"]))/1000
+                break
+            if design_gap-SEARCH_STEP < SEARCH_MIN_GAP:
+                break
+            o_new = o-axis*SEARCH_STEP
+            yield from self.move_line(RG_t, o, o_new, .010, stop=stop)
+            o = np.asarray(self.stopped_at, float)
+            if float(np.linalg.norm(o-o_new)) > .001:            # 힘으로 멈춤
+                self.event("laser_search_force", design_gap_mm=round(float((o-o_seat0)@axis)*1000, 2))
+                break
+        if found is None:
+            real.follow(*self.grip_frame(), beam_on=False)
+            self.event("laser_search_failed")
+            return False
+        o_meas = o-axis*(found-APPROACH_GAP)
+        yield from self.move_line(RG_t, o, o_meas, .010, stop=stop)
+        yield from self.wait(.1)
+        rel, _ = self.seat()
+        self.event("laser_search_done", measured_gap_mm=round(found*1000, 2), moved_mm=round((found-APPROACH_GAP)*1000, 2),
+                   true_gap_after_mm=round(float(rel[2])*1000, 2))
+        return True
+
     def insert(self):
         FAST = self.prof.fast
         st = self.station
@@ -236,7 +277,10 @@ class InsertSteps:
                        after_mm=[round(float(x2[i])*1000, 3) for i in self.rcc],
                        radial_mm=round(float(np.hypot(rel[0], rel[1]))*1000, 3))
         RG_t, oG_t, gap_pre = self.RG_t, self.oG_t, self.gap_pre
-        near = oG_t-axis*(gap_pre-APPROACH_GAP)         # 레이저 상대 측정 위치(설계값 기준, 오차 ±2 mm에도 스터드 앞)
+        laser_on = getattr(self.env, "laser", None) is not None
+        # 레이저 상대 측정 위치(설계값 기준). 실제 레이저면 설계값으로는 SEARCH_GAP까지만 가고 레이저로 찾으며 다가간다(아래):
+        # AMR 진입 각 1°면 허브가 축 방향으로 ±18 mm 달라져 설계 34 mm에 멈추면 스터드에 닿거나 레이저 범위 밖이었다(2026-12-01)
+        near = oG_t-axis*(gap_pre-(SEARCH_GAP if laser_on else APPROACH_GAP))
         tare = self.ft_world()
         self.tare_free = tare
         # 빠른 접근 멈춤: 스터드 끝이 닿을 수 있는 곳(남은 틈 < 32 + 10 mm)에서만 400 N. 그보다 멀면 닿을 것이 없으니
@@ -258,7 +302,9 @@ class InsertSteps:
         # 계획한 측정 위치까지 왔으면(빈 공간에서 읽힌 가짜 힘으로 표시만 된 경우 포함) 레이저로 허브를 잰다. 2026-12-01: 접근 시작에
         # 아무 데도 안 닿았는데 478 N이 읽혀 측정을 건너뛰고 설계 근삿값(2 mm 어긋남)으로 밀어 9 mm에서 걸렸다
         reached = float((np.asarray(self.stopped_at)-o_seat0)@axis) > APPROACH_GAP-.002
-        if getattr(self.env, "laser", None) and reached:
+        if laser_on and reached:
+            reached = yield from self.laser_search(RG_t, axis, o_seat0, stop)
+        if laser_on and reached:
             # 실제 레이저(반복 벤치 C): 스터드 직전에서 휠–허브 상대 측정 후 옆으로 맞추고 삽입
             yield from self.relative_align(RG_t, np.asarray(self.stopped_at), axis)
             # 레이저가 잰 허브(축·거리)로 바꾼다: 압입 방향 = 측정 허브 축, 남은 압입량 = 측정 휠–허브 거리

@@ -70,8 +70,16 @@ LASER_MAX_PASSES = int(os.environ.get("MOUNT_LASER_MAX_PASSES", "5"))       # �
 # 구멍–스터드 1.8 mm 어긋남 → 걸림 재시도 5회·실패 1(오차 0: 20/20, 재시도 1). docs/troubleshooting/vision_bench.md 22절
 HUB_NOM_MM = float(os.environ.get("MOUNT_HUB_NOMINAL_MM", "0"))          # 위치, 축마다 ±
 HUB_NOM_DEG = float(os.environ.get("MOUNT_HUB_NOMINAL_DEG", "0"))        # 축 기울기 ±
-HUB_NOM_PHASE = float(os.environ.get("MOUNT_HUB_NOMINAL_PHASE_DEG", "0"))     # 스터드 각도 ±
+DOCK_MM = float(os.environ.get("MOUNT_DOCK_MM", "0"))          # AMR 도킹 오차 시험: x·y·z 각 ±(mm), 차 한 대에 한 변환
+DOCK_YAW = float(os.environ.get("MOUNT_DOCK_YAW_DEG", "0"))    # AMR 진입 각 오차 ±(°), 차 가운데 기준 yaw
+STUD_VISION = os.environ.get("MOUNT_STUD_VISION", "1") == "1"   # 허브 앞 D405 스터드 위상 측정·회전(2026-12-01)
+STUD_DONE_DEG = float(os.environ.get("MOUNT_STUD_DONE_DEG", ".3"))   # 이 안이면 끝(구멍 여유 약 ±1°)
+STUD_LAT_MM = .1                                                      # 옆 어긋남이 이 안이면 스터드 위상을 본다
+STUD_ROT_SPEED = .05                                                  # 위상 회전 속도 배율
 APPROACH_GAP = float(os.environ.get("MOUNT_APPROACH_GAP_MM", "34"))/1000      # 레이저 상대 측정 위치(남은 틈)
+SEARCH_GAP = float(os.environ.get("MOUNT_SEARCH_GAP_MM", "58"))/1000   # 설계값으로 빠르게 가는 곳: 허브가 20 mm 가까워도 스터드 끝(30) 앞
+SEARCH_STEP = .005                                                      # 레이저가 파일럿을 못 보면 이만큼씩 들어가며 다시 잰다
+SEARCH_MIN_GAP = .010                                                   # 설계 틈 이보다 가까이는 안 간다(허브가 24 mm 멀어도 찾음)
 LASER_STABLE_MM = float(os.environ.get("MOUNT_LASER_STABLE_MM", ".02"))      # 이 이하로 변하면 휠이 멈춘 것으로 봄
 RETRY_BACK = .016                      # m of flange travel backed off on a jam (no vision: fixed amount)
 K_DIR = Path.home()/"isaacsim/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n"

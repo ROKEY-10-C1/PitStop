@@ -6,8 +6,8 @@
 
     ~/isaacsim/python.sh wheel_mount_sim/mount_test.py --seed 3 [--gui] [--out DIR]
 
-허브 설계값 오차(제어가 허브 정답에 기대지 않는지 확인, 기본 0): MOUNT_HUB_NOMINAL_MM(위치, 축마다 ±),
-MOUNT_HUB_NOMINAL_DEG(축 기울기 ±), MOUNT_HUB_NOMINAL_PHASE_DEG(스터드 각도 ±).
+AMR 도킹 오차(주목표, 기본 0): MOUNT_DOCK_MM(차 x·y·z 각 ±mm), MOUNT_DOCK_YAW_DEG(진입 각 ±°). 시드마다 차 한 대에 한 변환,
+로봇은 기준 위치만 알고 레이저·D405로 실제 허브를 찾는다. 허브마다 따로 틀리게: MOUNT_HUB_NOMINAL_MM, MOUNT_HUB_NOMINAL_DEG.
 결과: OUT/events.jsonl, 마지막 줄 RESULT {...}.
 """
 import argparse
@@ -26,6 +26,7 @@ def main():
     ap.add_argument("--gui", action="store_true")
     ap.add_argument("--out", default=None)
     ap.add_argument("--t-max", type=float, default=90.)
+    ap.add_argument("--hold", action="store_true", help="GUI: 끝나도 창을 닫지 않는다")
     args = ap.parse_args()
     from isaacsim import SimulationApp
     app = SimulationApp({"headless": not args.gui, "width": 1600 if args.gui else 960,
@@ -48,6 +49,16 @@ def main():
     for u in units:
         u.command()
     env.warmup()
+    extra = []
+    if args.gui:
+        # 통합 셀과 같은 센서 외형·창·수치(omnigraph/cell_runtime/sensors.py): 손목 D405 창(집기·스터드 위상), 레이저 확대 창
+        import importlib.util                       # 패키지 __init__(OmniGraph 런타임)은 읽지 않고 이 파일만
+        spec = importlib.util.spec_from_file_location("cn7_sensors", str(HERE.parent/"omnigraph"/"cell_runtime"/"sensors.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        MountSensors = mod.MountSensors
+        sensors = MountSensors(env.stage, {u.label[0]: u for u in units}, True, cams=env.wrist, lasers=env.laser)
+        extra.append(sensors.step)
 
     def sequence():
         for u in units:
@@ -66,12 +77,15 @@ def main():
                 done[0] = True
     try:
         while env.t < args.t_max and not done[0]:
-            env.tick([seq_tick]+[u.tick for u in units])
+            env.tick([seq_tick]+[u.tick for u in units]+extra)
     except Exception as exc:
         print("ERROR", exc, flush=True)
         import traceback
         traceback.print_exc()
     env.finish(dict(wheels={k: v for u in units for k, v in u.results.items()}))
+    if args.gui and args.hold:
+        while app.is_running():
+            app.update()
     env.cell.close()
     app.close()
 

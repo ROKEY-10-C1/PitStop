@@ -31,7 +31,8 @@ PILOT_CLEAR_MM = .08                        # 파일럿–보어 반경 여유(p
 
 
 class MountSensors:
-    def __init__(self, stage, units, gui):
+    def __init__(self, stage, units, gui, cams=None, lasers=None):
+        """cams·lasers: 이미 만든 측정 센서(단독 시험 셀 wheel_mount_sim/mount_test.py가 넘김). 없으면 여기서 만든다."""
         if _VISION not in sys.path:
             sys.path.insert(0, _VISION)
         from gripper_camera import D405Rig, GripperCamera
@@ -43,6 +44,10 @@ class MountSensors:
             # 2026-12-01: 측정도 실제 센서로 — 손목 D405 렌더 영상(WHEEL_MODE)으로 타이어, 레이저 빔 레이캐스트로 그리퍼 안 휠과
             # 휠–허브 상대 위치. 제어 코드(cn7_common/mount)는 env.wrist·env.laser가 있으면 정답 대신 이것만 쓴다
             env = u.env
+            if cams is not None and lasers is not None:
+                self.rigs[side] = (cams[u.label], lasers[u.label])
+                self.measuring.append("given " + u.label)
+                continue
             try:
                 cam = GripperCamera(None, stage, u.label)
                 cam.sync = getattr(env, "sync_proxies", None)
@@ -76,21 +81,33 @@ class MountSensors:
             if not ui_now:
                 continue
             t = u.env.t
-            if u.phase in CAMERA_PHASES:
+            stud = getattr(u, "stud_status", None)
+            # 허브 앞 대기 위치(120 mm, align)부터 스터드 위상 확인(34 mm)이 끝날 때까지도 창을 띄운다(2026-12-01 사용자)
+            # 허브 앞 대기 위치(120 mm, align)부터 끼워 넣기 끝까지 창을 띄우고(스터드 위상 수치를 보이게), 그동안 숨긴 조명을 켠다
+            at_hub = u.phase in ("align", "insert")
+            if u.phase in CAMERA_PHASES or at_hub or (stud and stud.get("active")):
                 self.cam_until[side] = t + HOLD_S
-            px, py_cam, py_laser = _corner(u.label)
+            if hasattr(cam, "illum"):
+                cam.illum(at_hub)
+            px_cam, px_laser, py = _corner(u.label)
             self._window(("cam", side), TITLE.get(u.label, "Wrist RGB " + u.label), cam.path,
-                         t <= self.cam_until.get(side, -1.), px, py_cam,
+                         t <= self.cam_until.get(side, -1.), px_cam, py,
                          self._camera_text(u, RG))
             if u.phase in LASER_WINDOW_PHASES:
                 self.laser_until[side] = t + HOLD_S
             self._window(("laser", side), LASER_TITLE.get(u.label, "Laser " + u.label), self.zoom_path(u.label),
-                         t <= self.laser_until.get(side, -1.), px, py_laser,
+                         t <= self.laser_until.get(side, -1.), px_laser, py,
                          self._laser_text(side, u, beam))
 
     # ---- 화면 수치
     def _camera_text(self, u, RG):
-        """손목 카메라 창 글자: 집기 자세까지 남은 각도(그리퍼 ↔ 집기 목표 회전), 다 오면 Complete."""
+        """손목 카메라 창 글자: 집기 자세까지 남은 각도(그리퍼 ↔ 집기 목표 회전), 다 오면 Complete.
+        허브 앞에서는 스터드 위상(D405가 잰 값, side_align.stud_align)."""
+        stud = getattr(u, "stud_status", None)
+        if stud and (stud.get("active") or u.phase in ("align", "insert") or u.env.t - stud.get("t", -9.) < HOLD_S + .1):
+            return stud.get("text", "")
+        if u.phase in ("align", "insert"):
+            return "Hub ahead: stud check at 34 mm\n(D405 through the bolt holes)"
         target = getattr(u, "R_pick", None)
         if u.phase == "wait_tire" or target is None:
             spin = getattr(u, "pick_spin_world", None)
@@ -160,18 +177,19 @@ class MountSensors:
 
 
 def _corner(label):
-    """앱 창 오른쪽에 세로로: 왼쪽 로봇(L) 창 위, 오른쪽 로봇(R) 창 아래. 카메라와 레이저 창은 뜨는 때가 겹치지 않아
-    같은 자리를 쓴다(카메라 = 집기 전, 레이저 = 허브 앞 정렬). 반환 (x, 카메라 y, 레이저 y)."""
+    """앱 창 오른쪽 2×2(2026-12-01 사용자 배치): 왼쪽 열 손목 카메라, 오른쪽 열 레이저, 위 줄 L, 아래 줄 R.
+    허브 앞에서는 카메라·레이저 창이 같이 떠서 나란히 둔다. 반환 (카메라 x, 레이저 x, y)."""
     try:
         import omni.appwindow
         w = omni.appwindow.get_default_app_window()
         W, H = w.get_width(), w.get_height()
     except Exception:
         W, H = 1920, 1080
-    px = W - WIN_W - 50
+    px_laser = W - WIN_W - 50
+    px_cam = px_laser - WIN_W - 6
     y_r = H - WIN_H - 60
     y = y_r if label == "Right" else y_r - WIN_H - 8
-    return px, y, y
+    return px_cam, px_laser, y
 
 
 # ---- 창(모듈 수준): 실행 중에는 MountSensors가, 녹화 재생(omnigraph/replay.py)에서는 Player가 같은 함수로 띄운다

@@ -117,6 +117,33 @@ class GripperCamera:
             app.update()
         self.shots = 0                     # 찍은 횟수(GUI 창이 찍은 직후에만 잠깐 갱신하는 데 씀)
         self.power(False)
+        self._light, self._light_on = None, None
+
+    def illum(self, on):
+        """허브 앞 조명(2026-12-01, 보기용): 카메라 바로 앞 숨긴 작은 구 조명(화면에 안 찍힘, 앞 35° 원뿔). 볼트 구멍 너머 스터드
+        끝이 손목 RGB 창에서 눈으로도 보이게 한다. 실제 셀이면 카메라 옆 LED 링 조명에 해당. 스터드 위상 측정은 깊이만 써서
+        영향이 없고, 타이어 집기(WHEEL_MODE, RGB)에는 끈다(허브 앞에서만 켬). 세기: MOUNT_STUD_LIGHT(기본 1e5)."""
+        on = bool(on)
+        if on == self._light_on:
+            return
+        from pxr import Gf, Sdf, UsdGeom, UsdLux
+        if self._light is None:
+            if not on:
+                self._light_on = on
+                return
+            L = UsdLux.SphereLight.Define(self.stage, self.path + "/StudLight")
+            L.CreateRadiusAttr(.01)
+            L.CreateIntensityAttr(float(os.environ.get("MOUNT_STUD_LIGHT", "1e5")))
+            L.CreateColorAttr(Gf.Vec3f(1., 1., 1.))
+            sh = UsdLux.ShapingAPI.Apply(L.GetPrim())
+            sh.CreateShapingConeAngleAttr(35.)
+            sh.CreateShapingConeSoftnessAttr(.3)
+            L.GetPrim().CreateAttribute("visibleInPrimaryRay", Sdf.ValueTypeNames.Bool).Set(False)
+            UsdGeom.Xformable(L).AddTranslateOp().Set(Gf.Vec3d(0., 0., -.012))   # 카메라 앞(−z) 12 mm, 외형 밖
+            self._light = L
+        img = UsdGeom.Imageable(self._light)
+        img.MakeVisible() if on else img.MakeInvisible()
+        self._light_on = on
 
     def power(self, on):
         """센서 켜기/끄기(2026-12-01): 평소에는 끄고 찍는 순간에만 켠다. 꺼 두면 이 렌더 제품(1280×720 RGB-D)을 매 프레임

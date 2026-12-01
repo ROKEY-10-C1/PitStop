@@ -171,8 +171,10 @@ class AlignSteps:
         w_G = getattr(self, "wheel_RG", np.eye(3))[:, 2]
         p_G = getattr(self, "wheel_pG", np.zeros(3))
         axis_m, gap_m = np.asarray(axis, float), None
-        for it in range(passes):
+        stud_done = not (STUD_VISION and getattr(self.env, "wrist", {}).get(self.label) is not None)
+        for it in range(passes+3):
             RG, oG = self.grip_frame()
+            wrist = getattr(self.env, "wrist", {}).get(self.label)
             real.follow(RG, oG, beam_on=True)
             e, diag = real.measure_relative(RG, oG)
             # 평가용 정답(기록만, 제어에 안 씀)
@@ -210,6 +212,14 @@ class AlignSteps:
                 yield from self.wait(.15)
                 R_t, o = R_new, o_new
                 continue
+            if not stud_done and float(np.linalg.norm(e))*1000 < STUD_LAT_MM:
+                # 스터드 위상(2026-12-01): 기울기·옆 어긋남을 맞춘 뒤(옆으로 9 mm 어긋난 채 재면 위상이 틀렸다, 도킹 오차 시험)
+                # 손목 D405로 볼트 구멍 너머 스터드 끝을 보고 휠을 허브 축 둘레로 돌린다. 돌린 뒤 레이저로 다시 잰다.
+                # 옆 맞춤 완료 기준(10 µm)은 레이저 잡음(±25 µm)보다 작아 패스를 다 쓰곤 해 0.1 mm 안이면 스터드부터 본다
+                stud_done = True
+                R_t, o, p_G = yield from self.stud_align(R_t, o, p_G)
+                w_G = self.wheel_RG[:, 2]
+                continue
             if lat_ok:
                 break
             shift = RG@np.array([e[0], e[1], 0.])
@@ -221,6 +231,126 @@ class AlignSteps:
         self.axis_meas = axis_m
         self.hub_gap_meas = gap_m
         real.follow(*self.grip_frame(), beam_on=False)
+
+    def stud_align(self, R_t, o, p_G):
+        """스터드 위상(2026-12-01): 허브 34 mm 앞에서 손목 D405로 볼트 구멍 너머 스터드 끝을 보고 휠을 허브 축 둘레로 돌린다.
+        허브 중심·축·거리는 그 자리 레이저 상대 측정(relative_align), 스터드 패턴은 설계값. 스터드 각도는 브레이크로 고정이라
+        남는 오차는 차 자세(진입 각·기울기)에서 오는 작은 값이다: 측정 → 돌림 → 다시 찍어 STUD_DONE_DEG 안이면 끝(최대 2번).
+        34 mm에서 스터드 끝은 휠 면 4 mm 뒤라 돌려도 닿지 않는다. 돌린 뒤 그리퍼 안 휠을 레이저로 다시 잰다.
+        (120 mm에서 찍는 안은 뺐다: 허브 중심을 설계값으로 둬야 해 2 mm 어긋남이 위상 2°로 보였다, 3회 중 2바퀴 오측정.)
+        반환 (R_t, o, p_G)."""
+        wrist, real = self.env.wrist[self.label], self.env.laser[self.label]
+        self.stud_status = dict(active=True, t=self.env.t, text="Stud phase (D405): measuring")
+
+        def rotate(deg, axis_w):
+            nonlocal R_t, o, p_G
+            R_new = S.rot(axis_w, deg)@R_t
+            o_new = o+R_t@p_G-R_new@p_G                       # 휠 중심 그대로
+            yield from self.move_joints(self.solve(R_new, o_new, self.q[:6]), scale=STUD_ROT_SPEED)
+            yield from self.wait(.15)
+            R_t, o = R_new, o_new
+            R_GW, p_GW = self.laser_measure()                  # 돌리는 동안 밀렸는지 다시 잰다
+            self.wheel_RG, self.wheel_pG = np.asarray(R_GW, float), np.asarray(p_GW, float)
+            p_G = self.wheel_pG
+
+        def shoot(tag):
+            RG, oG = self.grip_frame()
+            real.follow(RG, oG, beam_on=True)
+            e, diag = real.measure_relative(RG, oG)           # 그 자리의 허브 중심·축·거리(레이저)
+            if e is None:
+                return None, None
+            k = np.array(diag["tilt_mrad"], float)/1000
+            n_h = np.array([k[0], k[1], 1.])
+            n_h /= np.linalg.norm(n_h)
+            gap = float(np.median(diag["hub_gap_mm"]))/1000
+            shot = yield from wrist.capture_frames(RG, oG, hold=self.command)
+            return self._save_hub_shot(shot, e, n_h, gap, tag=tag), RG@n_h
+        meas, axis_w = yield from shoot("s0")
+        n_shots = 1
+        hist = [] if meas is None else [meas]                 # 창 글자: 처음 잰 값 → 돌린 뒤 잰 값(D405 측정값만)
+
+        def seq():
+            return " -> ".join("%.2f" % abs(m) for m in hist)
+        if meas is None:
+            self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): NOT FOUND\n(design value)")
+            self.event("stud_phase", found=False, shots=n_shots)
+            return R_t, o, p_G
+        first = meas
+        for _ in range(2):
+            if abs(meas) <= STUD_DONE_DEG:
+                break
+            self.stud_status.update(t=self.env.t, text="Stud phase (D405): %s deg\nrotating %+.2f deg (done <= %.2f)"
+                                    % (seq(), -meas, STUD_DONE_DEG))
+            yield from rotate(-meas, axis_w)
+            m2, a2 = yield from shoot(f"s{n_shots}")
+            n_shots += 1
+            if m2 is None:
+                break
+            meas, axis_w = m2, a2
+            hist.append(meas)
+        self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): %s deg\nCOMPLETE (done <= %.2f deg%s)"
+                                % (seq(), STUD_DONE_DEG, ", no rotation" if len(hist) == 1 else ""))
+        self.event("stud_phase", found=True, first_deg=round(first, 3), final_deg=round(meas, 3), shots=n_shots,
+                   true_after_deg=round(float(self.phase_error()), 3))
+        return R_t, o, p_G
+
+    def _save_hub_shot(self, shot, e=None, n_h=None, gap=None, tag=""):
+        """허브 앞 D405 영상 → 스터드 위상(측정값) 반환. 평가용으로 실제 스터드 끝 자리를 영상에 찍어 둔다(정답은 그림·기록에만)."""
+        st = self.station
+        if shot is None:
+            self.event("hub_shot", ok=False)
+            return None
+        import cv2
+        from gripper_camera import USD_FROM_OPTICAL
+        rgb, depth, k, R_cam, p_cam = shot
+        img = np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]).copy()
+        R = R_cam@USD_FROM_OPTICAL
+
+        def px(pw):
+            pc = R.T@(np.asarray(pw)-p_cam)
+            if pc[2] <= 0:
+                return None
+            u = k@(pc/pc[2])
+            return int(round(u[0])), int(round(u[1]))
+        Rh, oh = self.pose(st.hub_path)
+        tips = []
+        for i in range(5):
+            s_loc = self._stud_local(st, i)
+            tip = oh+Rh@np.array([s_loc[0], s_loc[1], P.OFFSET+.030])   # 허브 면(OFFSET) + 스터드 돌출 30 mm
+            q = px(tip)
+            if q is not None:
+                cv2.circle(img, q, 8, (0, 0, 255), 2)
+                tips.append((q, float((R.T@(tip-p_cam))[2])))
+        base = str(self.env.out/f"hub_{st.name}{'_'+tag if tag else ''}")
+        np.save(base+"_depth.npy", np.asarray(depth, np.float32))
+        cv2.imwrite(base+"_rgb.png", np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]))
+        cv2.imwrite(base+"_marked.png", img)
+        d = np.asarray(depth, np.float32)
+        ok = np.isfinite(d) & (d > .05) & (d < 1.)
+        lo, hi = (np.percentile(d[ok], 2), np.percentile(d[ok], 98)) if ok.any() else (.1, .5)
+        u8 = (255*(1-np.clip((np.nan_to_num(d, nan=hi)-lo)/max(hi-lo, 1e-3), 0, 1))).astype(np.uint8)
+        dimg = cv2.applyColorMap(u8, cv2.COLORMAP_JET)
+        for q, _ in tips:
+            cv2.circle(dimg, q, 8, (255, 255, 255), 2)
+        cv2.imwrite(base+"_depth.png", dimg)
+        # 스터드 끝 자리의 깊이 vs 실제 스터드 끝까지 거리(보이면 같다, 가려지면 더 가깝다)
+        seen = []
+        for (u, v), z in tips:
+            if 0 <= v < d.shape[0] and 0 <= u < d.shape[1]:
+                seen.append([round(float(d[v, u])*1000, 1), round(z*1000, 1)])
+        meas, sdiag = None, {}
+        if e is not None:
+            import stud_phase
+            RG, oG = self.grip_frame()
+            studs = [self._stud_local(st, i) for i in range(5)]          # 설계 스터드 패턴(허브 프레임)
+            meas, sdiag = stud_phase.measure(depth, k, R_cam, p_cam, RG, oG, self.wheel_RG, self.wheel_pG,
+                                             e, n_h, gap, studs)
+        true = float(self.phase_error())                                  # 평가용 정답
+        self.event("hub_shot", ok=True, image=base+"_marked.png", depth_range_mm=[round(lo*1000), round(hi*1000)],
+                   stud_depth_vs_true_mm=seen, phase_meas_deg=None if meas is None else round(meas, 3),
+                   phase_true_deg=round(true, 3),
+                   phase_err_of_meas_deg=None if meas is None else round((meas-true+36.) % 72.-36., 3), **sdiag)
+        return meas
 
     def _pose_diag(self, RG_t, oG_t):
         """Diagnostics only (no control effect): where the robot really is against where it was told to be.
