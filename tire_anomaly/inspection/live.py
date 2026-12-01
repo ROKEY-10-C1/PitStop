@@ -23,6 +23,7 @@ from .contract import tire_id
 from .outlet_station import OutletStation
 
 WHEEL_ASSET_PRIM = "/Wheel_205_55R16/Visuals"
+WHEEL_PROTO = "/AssetLibrary/Wheel_16"         # wheel_cell 맵 빌드의 R16 휠 원형
 ORDER = ("FL", "FR", "RL", "RR")
 
 
@@ -70,9 +71,12 @@ class LiveOutletInspection:
         tid = tire_id(name, self.attempt[name], self.car)
         path = f"{self.root}/{tid.replace('/', '_').replace('#', '_')}"
         xf = UsdGeom.Xform.Define(self.stage, path)
-        asset = Path(__file__).resolve().parents[2] / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
         visual = UsdGeom.Xform.Define(self.stage, path + "/Wheel")
-        visual.GetPrim().GetReferences().AddReference(str(asset), WHEEL_ASSET_PRIM)
+        if self.stage.GetPrimAtPath(WHEEL_PROTO):   # wheel_cell 맵 휠 원형(YOLO 학습 외형과 같다, 2026-12-01 통일)
+            visual.GetPrim().GetReferences().AddInternalReference(WHEEL_PROTO)
+        else:
+            asset = Path(__file__).resolve().parents[2] / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
+            visual.GetPrim().GetReferences().AddReference(str(asset), WHEEL_ASSET_PRIM)
         xf.AddTranslateOp().Set(Gf.Vec3d(self.x0, 0.0, self._z(self.x0)))
         defect = self._pick_defect(tid)
         self.truth[tid] = defect

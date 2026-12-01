@@ -265,6 +265,21 @@ TREAD = ((.216, -.100), (.270, -P.TIRE_HALF_W), (.290, -.100), (P.TIRE_R-.004, -
          (P.TIRE_R, .062), (P.TIRE_R-.004, .081), (.290, .100), (.270, P.TIRE_HALF_W), (.216, .100))
 
 
+WHEEL_PROTO = "/AssetLibrary/Wheel_16"   # wheel_cell 맵 빌드의 R16 휠 원형(wheel_cell/build.py make_wheel)
+
+
+def wheel_visual_ref(stage, path):
+    """path에 휠 외형을 참조하고 부품(Tire·Barrel·CenterWeb·Spoke_*·ValveStem)의 부모 경로를 돌려준다.
+    맵 장면(라이브 셀) 안이면 wheel_cell 원형을 그대로 쓴다(2026-12-01 사용자: 타이어 외형을 wheel_cell로 통일,
+    배출구 YOLO도 이 외형으로 학습했다). 맵이 없는 단독 시뮬은 같은 원형을 복사해 둔 WHEEL_USD를 쓴다."""
+    prim = stage.DefinePrim(path, "Xform")
+    if stage.GetPrimAtPath(WHEEL_PROTO):
+        prim.GetReferences().AddInternalReference(WHEEL_PROTO)
+        return path
+    prim.GetReferences().AddReference(str(WHEEL_USD))
+    return path+"/Visuals"
+
+
 def visual_only(stage, path):
     """The referenced wheel asset is a rigid body with colliders of its own: strip both."""
     for prim in Usd.PrimRange(stage.GetPrimAtPath(path)):
@@ -305,9 +320,8 @@ def wheel(stage, M, V, rng):
         p = extrude(stage, wp+f"/Barrel_{i}", annulus_sector(P.RIM_R-.024, P.RIM_R, a0, a1, 2), -P.RIM_W/2, P.RIM_W/2,
                     phys=M["alloy"])
         UsdGeom.Imageable(p).CreatePurposeAttr("guide")
-    vis = stage.DefinePrim(wp+"/Visual", "Xform")
-    vis.GetReferences().AddReference(str(WHEEL_USD))
-    stage.OverridePrim(wp+"/Visual/Visuals/Tire").SetActive(False)
+    parts = wheel_visual_ref(stage, wp+"/Visual")
+    stage.OverridePrim(parts+"/Tire").SetActive(False)
     visual_only(stage, wp+"/Visual")
 
     tire = rigid(stage, "/World/Tire", c, gq(R0), P.TIRE_MASS, ccd=False, iters=(64, 8))
@@ -322,10 +336,9 @@ def wheel(stage, M, V, rng):
         p = prism(stage, tp+f"/Tread_{i}", [(r*cos(a), r*sin(a), z) for r, z in TREAD],
                   [(r*cos(b), r*sin(b), z) for r, z in TREAD], phys=M["rubber"])
         UsdGeom.Imageable(p).CreatePurposeAttr("guide")
-    tv = stage.DefinePrim(tp+"/Visual", "Xform")
-    tv.GetReferences().AddReference(str(WHEEL_USD))
+    parts = wheel_visual_ref(stage, tp+"/Visual")
     for name in ("Barrel", "CenterWeb", "Spoke_0", "Spoke_1", "Spoke_2", "Spoke_3", "Spoke_4", "ValveStem"):
-        stage.OverridePrim(tp+f"/Visual/Visuals/{name}").SetActive(False)
+        stage.OverridePrim(parts+f"/{name}").SetActive(False)
     visual_only(stage, tp+"/Visual")
     mount = joint(stage, "/World/TireMount", "d6", rim.GetPath(), tire.GetPath())
     z = P.TIRE_ZETA
