@@ -13,7 +13,7 @@ Isaac (CN7_AMR_DRIVE=ros)          ── /odom, TF odom→base_link, /scan_fron
 - 위치: AMCL(지도 `maps/cell.pgm` + 라이다 두 개 합친 `/scan_merged`(실은 차 외형 안 점은 뺌) + 오도메트리). 정차점(경로 단계 목표) 0.3 m 안에서는 Isaac `/ground_truth`를 바닥 QR·반사판 마커 판독 대신 쓰고, 설 때마다 AMCL을 다시 맞춘다.
 - B 도킹: 도크 앞 0.15 m까지 레인 추종 → `fine_dock`(마커 위치로 mm 맞춤). 목표 0.5 mm·0.001°, 2026-12-01 결과 0.02 mm, −0.000°. `opennav_docking`은 40 mm대가 남아 정밀도에 기여하지 않아 뺐다(설계 문서 "실행 결과")
 - 오도메트리 잡음·정차 오차는 넣지 않는다.
-- 기본 셀 실행(`CN7_AMR_DRIVE` 없음)은 지금처럼 내장 경로로 돈다.
+- 기본 셀 실행은 이 지도 방식이다(2026-12-01 사용자, `CN7_AMR_DRIVE` 기본 `ros`). 예전 내장 경로(절대 좌표)는 `CN7_AMR_DRIVE=plan`.
 
 ## 파일
 
@@ -29,7 +29,9 @@ Isaac (CN7_AMR_DRIVE=ros)          ── /odom, TF odom→base_link, /scan_fron
 
 ## 실행 (Isaac PC 10.10.0.2)
 
-한 번에: `amr_nav/run_cycle.sh` (로그 `~/cn7_amr_logs/cycle_*`). 따로 띄우면:
+한 번에: `amr_nav/run_cycle.sh` (로그 `~/cn7_amr_logs/cycle_*`, 도메인 기본 102).
+Isaac 앱(`./omnigraph/run.sh --isaac`)으로 셀을 이미 열어 Play했으면 지도 쪽 노드만: `amr_nav/run_cycle.sh --nodes-only`
+(위치 추정·mission·셀 시퀀서를 띄우고 bring → discharge 한 사이클). 따로 띄우면:
 
 ```bash
 # 터미널 1 (Isaac 내장 ROS): 빌드 + 헤드리스 Play

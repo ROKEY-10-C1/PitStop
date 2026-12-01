@@ -70,7 +70,7 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 
 | 변수 | 기본 | 읽힘 | 뜻 |
 |---|---|---|---|
-| `CN7_AMR_DRIVE` | `plan` | 빌드 | `ros`: AMR이 `/cmd_vel`·`/amr/lift_cmd`를 따르고 `/amr/state`(docked·undocked)로 물리 설비를 교대, `/amr/lift` 발행. 경로는 `amr_nav/mission.py`가 몬다([amr_nav](../amr_nav/README.md)). AMR 1대 |
+| `CN7_AMR_DRIVE` | `ros` | 빌드 | `ros`(기본, 2026-12-01): 지도로 간다. AMR이 `/cmd_vel`·`/amr/lift_cmd`를 따르고 `/amr/state`(docked·undocked)로 물리 설비를 교대, `/amr/lift` 발행. 경로는 `amr_nav/mission.py`가 몬다([amr_nav](../amr_nav/README.md)), 지도 쪽 노드는 `amr_nav/run_cycle.sh`가 함께 띄운다. AMR 1대. `plan`: 예전 내장 경로(절대 좌표) |
 | `CN7_START` | `buffer` | 빌드 | `B`: 차를 실은 AMR이 B에 도킹한 상태로 시작(입고 칸~게이트 생략, 시험용) |
 | `CN7_AUTO_RELEASE` | `2.0` | 빌드 | B 출발 자동 허가 시간(s). `none`이면 `/wheel_cell/amr_release`만 기다린다 |
 | `CN7_ROS_DOMAIN` | `102` | 빌드 | 그래프 ROS2 domain(2026-12-01 177 → 102). 같은 LAN에 다른 셀이 같은 값으로 떠 있으면 섞이므로 혼자 시험할 땐 빈 값(예: 197). 시퀀서도 따른다. 시스템 모니터·collector 기본은 아직 177이라 `--domain-id 102`로 맞춘다 |

@@ -146,8 +146,9 @@ def load_route_config():
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
         # 시험용 시작 위치: CN7_START=B면 차를 실은 AMR이 B 정차점에서 시작한다(레일 셀)
         "start_at": os.environ.get("CN7_START", "buffer").strip().upper() or None,
-        # AMR 구동(2026-12-01): plan = 내장 경로(기본), ros = /cmd_vel·/amr/lift_cmd를 따름(amr_nav/mission.py가 경로를 몬다)
-        "drive": os.environ.get("CN7_AMR_DRIVE", "plan").strip().lower() or "plan",
+        # AMR 구동: ros(기본, 2026-12-01 사용자) = 지도·AMCL 위치로 amr_nav/mission.py가 /cmd_vel·/amr/lift_cmd를 낸다,
+        # plan = 예전 내장 경로(절대 좌표 운동학 이동, 비교용)
+        "drive": os.environ.get("CN7_AMR_DRIVE", "ros").strip().lower() or "ros",
         # AMR 두 대(2026-11-30): 1번은 셀 입구(게이트)에서 1번 차를 싣고 시작, 2번은 입고 칸 2의 차를 실어 와 입구에서
         # 대기하다가 1번 차가 나가기 시작하면(언도크) B로 들어간다(2번 차 장착·체결 물리는 없음)
         "amr2": os.environ.get("CN7_TWO_AMR") == "1",
