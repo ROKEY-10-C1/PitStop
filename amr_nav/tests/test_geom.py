@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from geom import merge_scans, relative_pose  # noqa: E402
+from geom import merge_scans  # noqa: E402
 
 
 def test_merge_two_lidars_into_base_frame():
@@ -20,8 +20,3 @@ def test_merge_two_lidars_into_base_frame():
     assert abs(ranges[i1] - r1) < 1e-6
     assert sum(1 for r in ranges if math.isfinite(r)) == 2     # 나머지는 inf(측정 없음)
 
-
-def test_relative_pose_in_robot_frame():
-    # 로봇 (1, 2, 90°)에서 본 도크 (1, 3, 90°) = 앞 1 m, 0°
-    x, y, yaw = relative_pose((1., 2., math.pi / 2), (1., 3., math.pi / 2))
-    assert abs(x - 1.) < 1e-9 and abs(y) < 1e-9 and abs(yaw) < 1e-9

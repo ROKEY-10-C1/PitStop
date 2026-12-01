@@ -1,8 +1,7 @@
-"""AMR 위치 추정·도킹 보조 기하 — rclpy 없이 import 가능한 순수 코드 (2026-12-01).
+"""AMR 위치 추정 보조 기하 — rclpy 없이 import 가능한 순수 코드 (2026-12-01).
 
 merge_scans: 라이다 두 개(앞왼쪽·뒤오른쪽 모서리)의 LaserScan을 base_link 기준 360° 스캔 하나로 합친다.
   AMCL은 스캔 토픽을 하나만 받는다. 차를 들면 차체·받침대가 한쪽 라이다를 가려 한 개로는 위치가 흘렀다.
-relative_pose: 월드 자세 두 개 → 로봇 기준 상대 자세(도크 감지 값 detected_dock_pose).
 """
 import math
 
@@ -24,10 +23,3 @@ def merge_scans(scans, mounts, n=720, range_max=30.):
                 out[k] = d
     return out
 
-
-def relative_pose(robot, target):
-    """robot, target: (x, y, yaw) 같은 프레임 → target을 robot 기준으로 (x, y, yaw)."""
-    dx, dy = target[0] - robot[0], target[1] - robot[1]
-    c, s = math.cos(robot[2]), math.sin(robot[2])
-    yaw = math.atan2(math.sin(target[2] - robot[2]), math.cos(target[2] - robot[2]))
-    return c * dx + s * dy, -s * dx + c * dy, yaw

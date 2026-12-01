@@ -13,8 +13,8 @@ scene/cell_runtime.json의 route로 만든다(amr_nav/cell_route.py). Isaac AMR�
 위치: TF map→base_link(Nav2 AMCL: 지도 + /scan_merged(라이다 두 개) + /odom). 정차점(경로 단계 목표마다, 실제 공장의
   바닥 QR 코드·반사판 자리) station_marker_radius 안에서는 dock_marker_topic(기본 Isaac /ground_truth) 값을 마커 판독으로
   쓰고, 정차할 때마다 그 값으로 AMCL을 다시 맞춘다(/initialpose). pose_topic은 비교 시험용.
-B 도킹: 도크 앞 0.7 m(staging)까지 레인 추종 → Nav2 opennav_docking(/dock_robot, 감지 값 /detected_dock_pose) →
-  마커로 오차 확인, 하드 한계를 넘으면 fine_dock으로 한 번 더.
+B 도킹: 도크 앞 0.15 m까지 레인 추종 → fine_dock(마커 판독 위치로 mm 맞춤, 목표 0.5 mm·0.001°).
+  opennav_docking은 시험했지만 40 mm대·1.6°가 남아 정밀도에 기여하지 않아 뺐다(2026-12-01).
 리프트: /amr/lift_cmd(Float64, lift_joint m)로 목표를 주고 Isaac이 내는 /amr/lift(String)가 1 mm 안이면 다음 단계.
 안전: 단계마다 /amr/safety_field에 구역 세트(full/near/idle/cell). 감속·정지는 Isaac(차량 쪽 안전 스캐너)이 한다.
 
@@ -53,8 +53,6 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, Float64, String
-from nav2_msgs.action import DockRobot
-from rclpy.action import ActionClient
 from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -62,7 +60,6 @@ from cn7_fleet_msgs.action import AmrTask
 
 from cell_route import REPO, load_route, mission_steps             # noqa: E402  경로는 omnigraph plan.py 하나
 from fine_dock import PRE_DIST, FineDock, pre_dock                 # noqa: E402
-from geom import relative_pose                                     # noqa: E402
 sys.path.insert(0, REPO)
 from cn7_common.cell.physical_data import (AMR_ACCELERATION, AMR_LIFT_SPEED,   # noqa: E402  0.25 m/s², 0.05 m/s
                                            AMR_SPEED_X, AMR_SPEED_Y)           # 1.0 / 0.56 m/s (KMP 1500)
@@ -146,7 +143,6 @@ class Mission(Node):
         # 도크 마커 대신(2026-12-01): 도크에서 이 거리 안이면 정밀 도킹 위치를 이 토픽(Isaac /ground_truth)으로
         self.marker = None
         self.marker_radius = p('station_marker_radius', 0.3)   # m, 정차점 마커를 읽는 거리 (추정)
-        self.staging = p('dock_staging', 0.7)                   # m, opennav_docking staging_x_offset과 같게
         marker_topic = p('dock_marker_topic', '/ground_truth')
         # 시작할 때 AMCL 초기 위치(route start = 입고 통로 끝). Isaac 시작 자세와 같다
         self.init_pose = self.start if p('set_initial_pose', True) else None
@@ -186,9 +182,6 @@ class Mission(Node):
         # 정차점 마커 자리: 경로 단계 목표 전부(입고·출고 칸, 통로 끝, 게이트, B, 충전 칸)
         self.markers = sorted({(round(st_['target'][0], 3), round(st_['target'][1], 3))
                                for task in ('bring', 'discharge') for st_ in mission_steps(self.route, task)})
-        self.detect_pub = self.create_publisher(PoseStamped, 'detected_dock_pose', 10)   # 도크 감지(반사판 역할)
-        self.create_timer(0.05, self.publish_dock_detection)
-        self.dock_client = ActionClient(self, DockRobot, 'dock_robot', callback_group=ReentrantCallbackGroup())
 
         self.state = self.load_state(reset)
         self.lift = self.state['lift']
@@ -300,21 +293,6 @@ class Mission(Node):
         msg.pose.covariance[0] = msg.pose.covariance[7] = 1e-4
         msg.pose.covariance[35] = 1e-4
         self.init_pub.publish(msg)
-
-    def publish_dock_detection(self):
-        """B 3 m 안이면 도크의 로봇 기준 자세를 detected_dock_pose로 (도크 반사판을 라이다로 잰 값 역할)."""
-        if self.marker is None:
-            return
-        m = self.marker
-        robot = (m.position.x, m.position.y, quat_yaw(m.orientation))
-        if math.hypot(robot[0] - self.dock_target[0], robot[1] - self.dock_target[1]) > 3.0:
-            return
-        x, y, yaw = relative_pose(robot, self.dock_target)
-        msg = PoseStamped()
-        msg.header.frame_id, msg.header.stamp = 'base_link', self.get_clock().now().to_msg()
-        msg.pose.position.x, msg.pose.position.y = x, y
-        msg.pose.orientation.z, msg.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
-        self.detect_pub.publish(msg)
 
     def goal(self, x, y, yaw):
         g = PoseStamped()
@@ -535,48 +513,6 @@ class Mission(Node):
         return t + abs(wrap(target[2] - yaw)) / TURN_RATE
 
     def dock(self, target, speed):
-        """B 도킹: staging(도크 앞 dock_staging m)까지 레인 추종 → opennav_docking → 마커로 확인.
-        한계 안이면 끝, 아니면 아래 fine_dock(mm 맞춤)으로 한 번 더. 반환 (거리 오차 m, yaw 오차 rad)."""
-        staging = (target[0] - math.cos(target[2]) * self.staging, target[1] - math.sin(target[2]) * self.staging,
-                   target[2])
-        x, y, _ = self.pose()
-        if math.hypot(x - target[0], y - target[1]) > self.staging + 0.05:
-            self.limit_time(self.expected_time(staging, speed))
-            self.follow('도킹 staging', staging, speed, self.lane_tol)
-            self.relocalize()
-        self.feedback('dock')
-        self.limit_time(120.0)
-        if self.dock_client.wait_for_server(timeout_sec=5.0):
-            goal = DockRobot.Goal(use_dock_id=True, dock_id='B', navigate_to_staging_pose=False)
-            self.info('   opennav_docking: dock_robot B')
-            fut = self.dock_client.send_goal_async(goal)
-            while not fut.done():
-                self.wait(0.05)
-            gh = fut.result()
-            if gh is None or not gh.accepted:
-                self.warn('   opennav_docking이 goal을 거절 → fine_dock')
-            else:
-                res = gh.get_result_async()
-                while not res.done():
-                    self.wait(0.05)
-                r = res.result().result
-                self.info(f'   opennav_docking 결과: success {r.success}, error_code {r.error_code}, '
-                          f'retries {r.num_retries}')
-        else:
-            self.warn('   docking_server 없음(/dock_robot) → fine_dock')
-        self.stop()
-        self.wait(0.5)
-        x, y, yaw = self.pose()
-        d, eyaw = math.hypot(target[0] - x, target[1] - y), wrap(target[2] - yaw)
-        if d <= self.dock_goal and abs(eyaw) <= self.dock_goal_yaw:
-            self.info(f'   도킹 확인: {1000 * d:.2f} mm, {math.degrees(eyaw):+.3f}° (opennav_docking)')
-            self.dock_pose_pub.publish(self.goal(x, y, yaw))    # 'docked'보다 먼저: 셀이 바퀴 위치를 보정
-            return d, eyaw
-        self.info(f'   opennav_docking 뒤 {1000 * d:.1f} mm, {math.degrees(eyaw):+.2f}° → fine_dock으로 '
-                  f'{1000 * self.dock_goal:.1f} mm까지')
-        return self.fine_dock(target, speed)
-
-    def fine_dock(self, target, speed):
         """도크 앞에서 멈춘 뒤 fine_dock으로 mm 단위 맞춤. 하드 한계를 넘으면 뒤로 물러나 한 번 더.
         반환 (거리 오차 m, yaw 오차 rad). 두 번 다 넘으면 Abort('dock_failed')."""
         if self.marker is None and not self.truth:

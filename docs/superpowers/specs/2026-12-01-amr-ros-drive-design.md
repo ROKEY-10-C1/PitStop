@@ -112,3 +112,6 @@
 - 각도 목표 0.001°(사용자 "각도만 정확히 0°"). cycle6·7은 입고 통로 끝 제자리 회전에서 안전 정지가 풀리지 않아 시간 초과:
   mission이 회전하며 1 cm/s 위치 보정을 섞어 Isaac 판정이 주행으로 봤다 → 제자리 회전 단계는 회전만, 위치는 다 돈 뒤에.
   cycle8: 각 구간 도착 13~19 mm, opennav_docking 뒤 44.0 mm·1.62° → fine_dock **0.02 mm, −0.000°**(0.0005° 미만) → `docked`.
+- 정리(사용자 "필요없는건 없애"): opennav_docking을 뺐다(매번 success지만 40 mm대·1.6°가 남아 정밀도에 기여 없음). B 도킹은
+  도크 앞 0.15 m까지 레인 추종 → fine_dock. 도킹 지그(`/World/DockJigB`)·물리 도킹 시험(carrier/cell/check_physics)·
+  `DOCK_APPROACH_*` 미커밋 변경도 지웠다(오차 보정용이었는데 오차를 모델링하지 않기로 함).

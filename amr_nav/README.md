@@ -11,7 +11,7 @@ Isaac (CN7_AMR_DRIVE=ros)          ── /odom, TF odom→base_link, /scan_fron
 
 - 경로는 셀 그래프와 같은 `omnigraph/cell_runtime/plan.make_plan()` 하나에서 만든다(`cell_route.py`). mission은 빌더가 쓴 `scene/cell_runtime.json`의 route를 읽는다.
 - 위치: AMCL(지도 `maps/cell.pgm` + 라이다 두 개 합친 `/scan_merged` + 오도메트리). 정차점(경로 단계 목표) 0.3 m 안에서는 Isaac `/ground_truth`를 바닥 QR·반사판 마커 판독 대신 쓰고, 설 때마다 AMCL을 다시 맞춘다.
-- B 도킹: staging 0.7 m까지 레인 추종 → Nav2 `opennav_docking` → 0.5 mm 밖이면 `fine_dock`. 목표 0.5 mm·0.05°, 2026-12-01 결과 0.17 mm, −0.004° (설계 문서 "실행 결과")
+- B 도킹: 도크 앞 0.15 m까지 레인 추종 → `fine_dock`(마커 위치로 mm 맞춤). 목표 0.5 mm·0.001°, 2026-12-01 결과 0.02 mm, −0.000°. `opennav_docking`은 40 mm대가 남아 정밀도에 기여하지 않아 뺐다(설계 문서 "실행 결과")
 - 오도메트리 잡음·정차 오차는 넣지 않는다.
 - 기본 셀 실행(`CN7_AMR_DRIVE` 없음)은 지금처럼 내장 경로로 돈다.
 
@@ -22,7 +22,7 @@ Isaac (CN7_AMR_DRIVE=ros)          ── /odom, TF odom→base_link, /scan_fron
 | `mission.py` | action 서버 `amr_task`(bring·discharge), 레인 추종 cmd_vel, 정밀 도킹(`fine_dock.py`), `/amr/state`·`/amr/dock_pose`·`/amr/work_station` |
 | `cell_route.py` | plan.py 단계 → mission 단계 (순수, `tests/test_cell_route.py`) |
 | `amr_task.py` | 시험용 action 클라이언트 (`auto` = bring 뒤 discharge) |
-| `launch/localization.launch.py` | map_server + AMCL + 라이다 정적 TF (`params/nav2_cell.yaml`) |
+| `launch/localization.launch.py` | 라이다 합치기(`scan_merge.py`) + map_server + AMCL + 라이다 정적 TF (`params/nav2_cell.yaml`) |
 | `usd_to_map.py`, `maps/cell.*` | USD 장면 → 지도 (z 0.05~0.70 m, 로봇·차·지그 제외) |
 | `run_cycle.sh` | Isaac PC 한 사이클 통합 실행 |
 | `ws/src/cn7_fleet_msgs` | `AmrTask.action` (처음 한 번 `colcon build`) |
