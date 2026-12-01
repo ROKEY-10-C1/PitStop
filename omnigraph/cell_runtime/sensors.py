@@ -18,6 +18,7 @@ import numpy as np
 _VISION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                        "wheel_mount_sim", "vision")
 CAMERA_PHASES = ("wait_tire", "approach", "descend")
+APPROACH_MM = float(os.environ.get("MOUNT_APPROACH_GAP_MM", "34"))   # 스터드 위상 확인 거리(control_base.APPROACH_GAP과 같은 값)
 HOLD_S = 1.5                                # 카메라 구간이 끝난 뒤에도 창을 더 보이는 시간(물리 s)
 LASER_PHASES = ("align",)                   # 빨간 빔(측정)은 정렬 동안만
 LASER_WINDOW_PHASES = ("align", "insert")   # 확대 창은 끼워 넣기 끝(장착 완료)까지(2026-12-01 사용자 요청)
@@ -92,7 +93,7 @@ class MountSensors:
             px_cam, px_laser, py = _corner(u.label)
             self._window(("cam", side), TITLE.get(u.label, "Wrist RGB " + u.label), cam.path,
                          t <= self.cam_until.get(side, -1.), px_cam, py,
-                         self._camera_text(u, RG))
+                         self._camera_text(u, RG, oG))
             if u.phase in LASER_WINDOW_PHASES:
                 self.laser_until[side] = t + HOLD_S
             self._window(("laser", side), LASER_TITLE.get(u.label, "Laser " + u.label), self.zoom_path(u.label),
@@ -100,14 +101,26 @@ class MountSensors:
                          self._laser_text(side, u, beam))
 
     # ---- 화면 수치
-    def _camera_text(self, u, RG):
+    def _camera_text(self, u, RG, oG=None):
         """손목 카메라 창 글자: 집기 자세까지 남은 각도(그리퍼 ↔ 집기 목표 회전), 다 오면 Complete.
         허브 앞에서는 스터드 위상(D405가 잰 값, side_align.stud_align)."""
         stud = getattr(u, "stud_status", None)
         if stud and (stud.get("active") or u.phase in ("align", "insert") or u.env.t - stud.get("t", -9.) < HOLD_S + .1):
             return stud.get("text", "")
         if u.phase in ("align", "insert"):
-            return "Hub ahead: stud check at 34 mm\n(D405 through the bolt holes)"
+            # 대기 위치(120 mm)부터 34 mm까지 남은 휠–허브 거리(2026-12-01 사용자): 로봇 자세 + 그리퍼 안 휠(레이저) + 허브 설계값으로
+            # 어림(est.), 레이저가 파일럿을 찾은 뒤에는 그 측정으로 고친 값(laser, side_insert.laser_search의 gap_corr)
+            gap = None
+            try:
+                Rh, oh = u.hub_pose()
+                p = np.asarray(oG, float) + np.asarray(RG, float) @ np.asarray(getattr(u, "wheel_pG", np.zeros(3)), float)
+                gap = (float((p - oh) @ Rh[:, 2]) + float(getattr(u, "gap_corr", 0.) or 0.)) * 1000.
+            except Exception:
+                pass
+            if gap is None:
+                return "Hub ahead: stud check at 34 mm\n(D405 through the bolt holes)"
+            src = "laser" if getattr(u, "gap_corr", None) is not None else "est."
+            return "Hub gap %.0f mm (%s)\nstud check at %.0f mm" % (max(gap, 0.), src, APPROACH_MM)
         target = getattr(u, "R_pick", None)
         if u.phase == "wait_tire" or target is None:
             spin = getattr(u, "pick_spin_world", None)

@@ -8,6 +8,7 @@
 
 AMR 도킹 오차(주목표, 기본 0): MOUNT_DOCK_MM(차 x·y·z 각 ±mm), MOUNT_DOCK_YAW_DEG(진입 각 ±°). 시드마다 차 한 대에 한 변환,
 로봇은 기준 위치만 알고 레이저·D405로 실제 허브를 찾는다. 허브마다 따로 틀리게: MOUNT_HUB_NOMINAL_MM, MOUNT_HUB_NOMINAL_DEG.
+허브 스터드 각도(축 둘레) 무작위: MOUNT_HUB_PHASE_DEG(±°, 바퀴마다, D405로 보이는 범위 약 ±10°).
 결과: OUT/events.jsonl, 마지막 줄 RESULT {...}.
 """
 import argparse

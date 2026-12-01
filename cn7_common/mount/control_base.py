@@ -70,6 +70,7 @@ LASER_MAX_PASSES = int(os.environ.get("MOUNT_LASER_MAX_PASSES", "5"))       # �
 # 구멍–스터드 1.8 mm 어긋남 → 걸림 재시도 5회·실패 1(오차 0: 20/20, 재시도 1). docs/troubleshooting/vision_bench.md 22절
 HUB_NOM_MM = float(os.environ.get("MOUNT_HUB_NOMINAL_MM", "0"))          # 위치, 축마다 ±
 HUB_NOM_DEG = float(os.environ.get("MOUNT_HUB_NOMINAL_DEG", "0"))        # 축 기울기 ±
+HUB_PHASE = float(os.environ.get("MOUNT_HUB_PHASE_DEG", "0"))  # 시험: 허브 스터드 각도(축 둘레) ±무작위(°), 바퀴마다. D405 확인 범위 약 ±10°
 DOCK_MM = float(os.environ.get("MOUNT_DOCK_MM", "0"))          # AMR 도킹 오차 시험: x·y·z 각 ±(mm), 차 한 대에 한 변환
 DOCK_YAW = float(os.environ.get("MOUNT_DOCK_YAW_DEG", "0"))    # AMR 진입 각 오차 ±(°), 차 가운데 기준 yaw
 STUD_VISION = os.environ.get("MOUNT_STUD_VISION", "1") == "1"   # 허브 앞 D405 스터드 위상 측정·회전(2026-12-01)
