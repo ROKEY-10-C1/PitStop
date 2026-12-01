@@ -27,7 +27,7 @@ class FactoryMap(QWidget):
                 p.setPen(QPen(color,2,Qt.PenStyle.DashLine if r.get('stale') else Qt.PenStyle.SolidLine));p.setBrush(fill)
                 p.drawRect(QRectF(x+4+j*(w-8)/len(cars),y+4,(w-8)/len(cars),h-8))
             text(x,y+4,w,h-8,title)
-        text(230,0,440,26,'P- 후륜 체결       P0 집기·병렬·재장전       P+ 전륜 장착',size=14)
+        text(230,0,440,26,'P0 집기·후륜   R 후륜 체결   P+ 전륜 장착   F 전륜 체결',size=13)
         box(15,115,145,75,'입고·대기\nB 도킹 대기','WAIT')
         box(235,125,450,65,'B 도킹 차량 · 공정 중 정지','CELL')
         box(745,115,140,75,'완성차 출고\nplaced','DONE')
@@ -38,7 +38,7 @@ class FactoryMap(QWidget):
             p.drawLine(QPointF(end-16,151),QPointF(end-8,157));p.drawLine(QPointF(end-16,163),QPointF(end-8,157))
         text(745,198,140,45,'출고 후 서쪽 통로 → 충전',size=13)
         current=next((r for r in reversed(self.rows) if r.get('region')=='CELL'),self.rows[-1] if self.rows else {})
-        xs={'P-':290,'P0':460,'P+':630}
+        xs={'P0':280,'R':430,'P+':520,'F':650}
         for side,y in (('left',65),('right',245)):
             p.setPen(QPen(QColor('#4a6483'),6));p.drawLine(QPointF(230,y),QPointF(690,y))
             text(165,y-13,66,26,'좌 레일' if side=='left' else '우 레일',size=13)
@@ -50,7 +50,7 @@ class FactoryMap(QWidget):
             if pos in xs:
                 p.setPen(QPen(color,2));p.setBrush(QColor('#20354e'))
                 p.drawRoundedRect(QRectF(xs[pos]-43,y-23,86,19),4,4)
-                text(xs[pos]-43,y-23,86,19,'장착 + 체결',color.name(),12)
+                text(xs[pos]-43,y-23,86,19,'장착 캐리지',color.name(),12)
             if target in xs:
                 p.setBrush(Qt.BrushStyle.NoBrush);p.setPen(QPen(color,2,Qt.PenStyle.DashLine))
                 p.drawRect(QRectF(xs[target]-45,y-26,90,26))

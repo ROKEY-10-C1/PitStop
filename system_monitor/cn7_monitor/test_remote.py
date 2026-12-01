@@ -120,7 +120,7 @@ class RemoteWindow(QWidget):
         self.device_state=QComboBox()
         for code,title in (('WAITING','대기'),('RUNNING','작업 중'),('COMPLETE','완료'),('BLOCKED','조건 대기'),('ERROR','오류')):self.device_state.addItem(title,code)
         self.device_state.setCurrentIndex(1);row.addWidget(self.device_state)
-        self.rail_pos=QComboBox();self.rail_pos.addItems(['P0','P+','P-']);row.addWidget(self.rail_pos)
+        self.rail_pos=QComboBox();self.rail_pos.addItems(['P0','P+']);row.addWidget(self.rail_pos)
         button=QPushButton('장치 반영');button.clicked.connect(self.apply_device);row.addWidget(button);box.addLayout(row)
         box.addWidget(label('레일: 작업 중이면 목적지만, 완료이면 확인 위치를 변경합니다. 다른 쪽 장치는 유지됩니다.','muted'));root.addWidget(card)
         card,box=panel('4. 개별 신호 확인');row=QHBoxLayout();self.signal=QComboBox()
@@ -192,9 +192,9 @@ class RemoteWindow(QWidget):
         self.values['agv.moving']=code in ('WAITING','EXIT','PLACED')
         for key in ('ml','mr','fl','fr'):
             self.values[key+'.task']='대기';self.values[key+'.state']='WAITING'
-        pos=('P+' if code=='FRONT_MOUNT' else 'P-' if code=='REAR_FASTEN' else 'P0')
-        moving=code in ('RAIL_PLUS','RAIL_ZERO','RAIL_MINUS','EXIT')
-        target={'RAIL_PLUS':'P+','RAIL_ZERO':'P0','RAIL_MINUS':'P-','EXIT':'P0'}.get(code,'—')
+        pos=('P+' if code=='FRONT_MOUNT' else 'P0')
+        moving=code in ('RAIL_PLUS','RAIL_ZERO','EXIT')
+        target={'RAIL_PLUS':'P+','RAIL_ZERO':'P0','EXIT':'P0'}.get(code,'—')
         for side in ('left','right'):
             self.values['rail.'+side+'.position']='미확인' if moving else pos
             self.values['rail.'+side+'.target']=target

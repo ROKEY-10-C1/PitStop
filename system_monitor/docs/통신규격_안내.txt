@@ -21,11 +21,11 @@ CN7_AUTO_RELEASE=none은 외부 시퀀서 허가를 기다리게 한다. 기존 
 사용자 정의 메시지 패키지는 필요 없다. 아래 표의 표준 메시지 패키지는 ROS2 설치에 있어야 한다.
 
 2. 최신 공정
-차량 적재·B 1회 도킹 → P0 전륜 집기 → P+ 전륜 장착·해제·후퇴 →
-P0 후륜 장착과 전륜 체결 병렬 → P0 재장전 → P- 후륜 체결 →
-출차와 P0 복귀 병렬 → 출고 받침대 하역(placed) → 빈 AMR 충전 주차(charging).
-한 캐리지에 같은 쪽 장착·체결 로봇이 함께 실린다. 매거진은 P0 옆 레일 바깥에 고정이다.
-left: FL/RL, right: FR/RR. P+ 전륜 장착, P0 집기·후륜 장착·전륜 체결·재장전, P- 후륜 체결.
+차량 적재·B 1회 도킹 → P+ 전륜 집기·장착·해제·후퇴 →
+P0 후륜 장착과 F 전륜 체결 병렬 → R 재장전·후륜 체결 →
+출차와 P+·F 복귀 병렬 → 출고 받침대 하역(placed) → 빈 AMR 충전 주차(charging).
+좌우 레일마다 장착 캐리지(P+/P0)와 체결 캐리지(F/R)가 따로 있다. 매거진은 R 옆 레일 바깥에 고정이다.
+left: FL/RL, right: FR/RR. 장착은 P+ 전륜·P0 후륜, 체결은 F 전륜·R 후륜·재장전.
 물리 설비와 검증 시퀀서는 현재 한 차량·한 사이클 기준이다.
 
 3. 토픽·메시지·데이터
@@ -47,9 +47,9 @@ left: FL/RL, right: FR/RR. P+ 전륜 장착, P0 집기·후륜 장착·전륜 �
   예: FL:tighten:done / FL:reload:done / RL:tighten:fail:align
 
 /rail/{left|right}/cmd
-  시퀀서 → 캐리지. P+:move / P0:move / P-:move
+  시퀀서 → 장착 캐리지. P+:move / P0:move
 /rail/{left|right}/state
-  예: P+:move:done / P0:move:busy / P-:move:fail:fasten_not_clear
+  예: P+:move:done / P0:move:busy / P0:move:fail:fasten_not_clear
   cmd 수신은 목적지 표시, 대응하는 done 수신만 도착 위치 표시다.
 
 /amr/work_station

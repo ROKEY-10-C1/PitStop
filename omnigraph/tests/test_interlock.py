@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cell_runtime import interlock as I  # noqa: E402
 
 # build_cell_graph.rail_config()와 같은 값: 장착 베이스 P+ 2.39 / P0 -0.33, 체결 베이스 F 4.99 / R 2.27
-CFG = {"p0_x": -0.33, "fasten_p0_x": 2.27, "positions": {"P0": 0., "P+": 2.72, "P-": -2.72},
+CFG = {"p0_x": -0.33, "fasten_p0_x": 2.27, "positions": {"P0": 0., "P+": 2.72},
        "fasten_positions": {"F": 2.72, "R": 0.}, "min_gap": 2.5}
 CLEAR, NEAR = (lambda: 2.0), (lambda: 0.5)      # 팔 |y|: 차 통과 영역 밖 / 안
 

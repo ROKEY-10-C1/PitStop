@@ -36,7 +36,7 @@ RESET_S = 1.                                 # /clock이 이만큼 뒤로 가면
 FROM_START_S = 2.                            # 실행 첫 메시지가 sim 이 시각 안이면 처음부터 받은 것
 OTHER_TOPICS = ("/amr/state", "/amr/work_station", "/wheel_cell/amr_release", "/wheel_cell/events")
 _WHEEL_CMD = re.compile(r"^(FL|FR|RL|RR):([a-z_]+)$")
-_RAIL_CMD = re.compile(r"^(P\+|P0|P-):(move)$")
+_RAIL_CMD = re.compile(r"^(P\+|P0):(move)$")
 # AMR 구간: 앞 상태 → 이 상태 = step_results 1줄 (actor "amr", wheel "-")
 AMR_LEGS = {("picked", "docked"): "inbound", ("docked", "undocked"): "cell_work",
             ("undocked", "placed"): "outbound", ("placed", "charging"): "return"}

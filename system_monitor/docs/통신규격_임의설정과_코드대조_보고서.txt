@@ -4,7 +4,7 @@
 
 A. 저장소 코드에서 확인한 사실
 1. cn7_common/contract.py가 바퀴·단계·좌우·레일 위치·로봇 토픽을 정의한다.
-2. 통합 셀은 B 1회 도킹, 장착·체결 로봇 동반 레일 이동이다. P+/P0/P-의 역할은 공정 문서와 같다.
+2. 통합 셀은 B 1회 도킹, 좌우 레일마다 장착 캐리지(P+/P0)와 체결 캐리지(F/R)가 따로 움직인다.
 3. 장착 9단계, 체결 tighten/reload, 레일 move. cmd=<wheel>:<step>, state=<wheel>:<step>:done|fail:<reason>|busy.
 4. AMR 정차와 허가는 JSON. 식별자는 amr/order/cycle/station이다.
 5. placed는 하역이고, 최신 셀 시퀀서는 charging에서 성공 종료한다.
@@ -21,8 +21,8 @@ B. 사용자 확정 사항
 4. 화면의 좁힌 여백·가로 공정·우측 배치도를 유지한다. 신호 수신 탭과 설비 시작/중단/리셋 명령은 넣지 않는다.
 
 C. 이번 모니터에서 새로 정한 표시·구현 선택(원격 장치 계약 변경 아님)
-1. 내부 단계 12개: WAITING, FRONT_PICK, RAIL_PLUS, FRONT_MOUNT, RAIL_ZERO,
-   PARALLEL, RELOAD, RAIL_MINUS, REAR_FASTEN, EXIT, PLACED, COMPLETE.
+1. 내부 단계 11개: WAITING, FRONT_PICK, RAIL_PLUS, FRONT_MOUNT, RAIL_ZERO,
+   PARALLEL, RELOAD, REAR_FASTEN, EXIT, PLACED, COMPLETE.
    이는 화면 내부 코드다. 중앙에 이 phase 코드나 새 토픽을 발행하라고 요구하지 않는다.
 2. 마지막 관측 명령을 대표 단계로 표시한다. 한 화살표가 좌우 전체의 확정 상태를 뜻하지 않는다.
    좌우 로봇과 레일 6개 장치 표시를 함께 본다. 모니터는 시퀀서의 내부 상태 저장소가 아니다.

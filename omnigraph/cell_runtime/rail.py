@@ -1,7 +1,8 @@
-"""레일 캐리지 칸 — "/rail/<side>/cmd" "<P+|P0|P->:move" → "/rail/<side>/state" "<pos>:move:done|fail:<r>|busy".
+"""장착 캐리지 칸 — "/rail/<side>/cmd" "<P+|P0>:move" → "/rail/<side>/state" "<pos>:move:done|fail:<r>|busy".
 
-캐리지 하나에 그 쪽 장착 로봇·체결 로봇·매거진이 함께 실려 있다. 두 로봇이 쉬고 팔이 차 옆을 벗어나 있을 때만 움직인다
-(plant.CellPlant.can_move_rail). side left = 차 왼쪽(FL·RL), right = 오른쪽(FR·RR).
+같은 쪽 레일의 장착 캐리지(P+/P0)와 체결 캐리지(F/R)가 따로 있다. 이 칸은 장착 캐리지만 옮기고,
+두 로봇이 쉬고 팔이 차 옆을 벗어나 있으며 체결 캐리지와 간격이 될 때만 움직인다(plant.CellPlant.can_move_rail).
+매거진은 R 체결 로봇 옆 레일 바깥에 고정. side left = 차 왼쪽(FL·RL), right = 오른쪽(FR·RR).
 """
 import carb
 

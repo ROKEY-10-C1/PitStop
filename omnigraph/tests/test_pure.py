@@ -91,7 +91,7 @@ def test_contract_names():
     assert sorted(slots) == ["fasten_left", "fasten_right", "mount_left", "mount_right", "rail_left", "rail_right"]
     assert slots["mount_left"] == ("mount_robot/left/cmd", "mount_robot/left/state")
     assert slots["rail_right"] == ("rail/right/cmd", "rail/right/state")
-    assert set(C.MOUNT_AT_HUB) <= set(C.MOUNT_STEPS) and C.RAIL_POSITIONS == ("P+", "P0", "P-")
+    assert set(C.MOUNT_AT_HUB) <= set(C.MOUNT_STEPS) and C.RAIL_POSITIONS == ("P+", "P0")
     assert robots.parse_cmd("RL:judge") == ("RL", "judge") and robots.parse_cmd("XX:judge") is None
     assert {w for ws in C.SIDE_WHEELS.values() for w in ws} == set(C.WHEELS)
 

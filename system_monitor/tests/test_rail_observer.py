@@ -27,7 +27,7 @@ class RailTests(unittest.TestCase):
     def test_target_is_not_arrival(self):
         self.station();self.send('rail_left.cmd','P+:move');r=self.o.current()['rails']['left']
         self.assertEqual(r['position'],'미확인');self.assertEqual(r['target'],'P+')
-        self.send('rail_left.state','P-:move:done');self.assertEqual(r['position'],'미확인')
+        self.send('rail_left.state','P0:move:done');self.assertEqual(r['position'],'미확인')
         self.send('rail_left.state','P+:move:done');self.assertEqual(r['position'],'P+')
     def test_conflicting_identity_stops_unidentified_routing(self):
         self.station();self.send('mount_left.cmd','FL:pick');self.station('CN7_002')
@@ -69,7 +69,7 @@ class RailTests(unittest.TestCase):
             for step in ('transfer','align','insert','release','home','judge'):job('mount_'+side,front+':'+step)
             job('rail_'+side,'P0:move');job('fasten_'+side,front+':tighten')
             for step in ('prepare','wait_tire','pick','transfer','align','insert','release','home','judge'):job('mount_'+side,rear+':'+step)
-            job('fasten_'+side,front+':reload');job('rail_'+side,'P-:move');job('fasten_'+side,rear+':tighten')
+            job('fasten_'+side,front+':reload');job('fasten_'+side,rear+':tighten')
         self.release();self.send('amr','placed');self.send('amr','charging')
         self.assertTrue(self.o.current()['verified']);self.assertEqual(self.o.snapshot(90)[0]['region'],'CHARGE')
     def test_fail_order_and_busy_are_not_success(self):

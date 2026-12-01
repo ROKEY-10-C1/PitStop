@@ -8,7 +8,7 @@ def vehicle_color(index):
     return PALETTE[index % len(PALETTE)]
 
 def phase_region(phase):
-    if phase in ('FRONT_PICK','RAIL_PLUS','FRONT_MOUNT','RAIL_ZERO','PARALLEL','RELOAD','RAIL_MINUS','REAR_FASTEN'):
+    if phase in ('FRONT_PICK','RAIL_PLUS','FRONT_MOUNT','RAIL_ZERO','PARALLEL','RELOAD','REAR_FASTEN'):
         return 'CELL'
     if phase == 'PLACED': return 'DONE'
     if phase == 'COMPLETE': return 'CHARGE'
