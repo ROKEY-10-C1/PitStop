@@ -6,9 +6,10 @@ merge_scans: 라이다 두 개(앞왼쪽·뒤오른쪽 모서리)의 LaserScan�
 import math
 
 
-def merge_scans(scans, mounts, n=720, range_max=30.):
+def merge_scans(scans, mounts, n=720, range_max=30., ignore=None):
     """scans: [(angle_min, angle_max, angle_increment, ranges)], mounts: [(x, y, yaw)] base_link 기준.
-    반환: base_link 원점에서 각도 -pi..pi를 n칸으로 나눈 거리 목록(측정 없음은 inf). 같은 칸은 가까운 값."""
+    반환: base_link 원점에서 각도 -pi..pi를 n칸으로 나눈 거리 목록(측정 없음은 inf). 같은 칸은 가까운 값.
+    ignore: base_link 기준 (x0, x1, y0, y1) 안의 점은 뺀다(실은 차·행거: AMR과 같이 움직여 지도와 맞출 수 없다)."""
     out = [math.inf] * n
     step = 2 * math.pi / n
     for (a0, _a1, inc, ranges), (mx, my, myaw) in zip(scans, mounts):
@@ -17,6 +18,8 @@ def merge_scans(scans, mounts, n=720, range_max=30.):
                 continue
             a = myaw + a0 + i * inc
             px, py = mx + r * math.cos(a), my + r * math.sin(a)
+            if ignore and ignore[0] <= px <= ignore[1] and ignore[2] <= py <= ignore[3]:
+                continue
             k = int(round((math.atan2(py, px) + math.pi) / step)) % n
             d = math.hypot(px, py)
             if d < out[k]:

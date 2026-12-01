@@ -12,7 +12,7 @@ scene/cell_runtime.json의 route로 만든다(amr_nav/cell_route.py). Isaac AMR�
   레인을 벗어나 차를 135° 돌려 주차 차량에 겹쳤다 → 쓰지 않음.
 위치: TF map→base_link(Nav2 AMCL: 지도 + /scan_merged(라이다 두 개) + /odom). 정차점(경로 단계 목표마다, 실제 공장의
   바닥 QR 코드·반사판 자리) station_marker_radius 안에서는 dock_marker_topic(기본 Isaac /ground_truth) 값을 마커 판독으로
-  쓰고, 정차할 때마다 그 값으로 AMCL을 다시 맞춘다(/initialpose). pose_topic은 비교 시험용.
+  쓰고, 정차할 때마다 그 값으로 AMCL을 다시 맞춘다(/initialpose).
 B 도킹: 도크 앞 0.15 m까지 레인 추종 → fine_dock(마커 판독 위치로 mm 맞춤, 목표 0.5 mm·0.001°).
   opennav_docking은 시험했지만 40 mm대·1.6°가 남아 정밀도에 기여하지 않아 뺐다(2026-12-01).
 리프트: /amr/lift_cmd(Float64, lift_joint m)로 목표를 주고 Isaac이 내는 /amr/lift(String)가 1 mm 안이면 다음 단계.
@@ -44,7 +44,7 @@ import traceback
 from uuid import uuid4
 
 import rclpy
-from geometry_msgs.msg import Point, Point32, Polygon, PoseStamped, PoseWithCovarianceStamped, Twist
+from geometry_msgs.msg import Point, PoseStamped, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry, Path
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -134,13 +134,13 @@ class Mission(Node):
         self.amr_id = p('amr_id', self.get_namespace().strip('/') or 'amr_01')
         self.state_file = p('state_file', DEFAULT_STATE)
         reset = p('reset_state', False)
-        pose_topic = p('pose_topic', '')
         # 경로·리프트 높이: 셀 그래프 빌더가 쓴 설정(scene/cell_runtime.json)의 route
         self.route = load_route(p('config', DEFAULT_CONFIG))
         self.lifts = self.route['lift']
         self.dock_target = (self.route['stops']['B'], 0., 0.)
         self.start = tuple(self.route['start'])
-        # 도크 마커 대신(2026-12-01): 도크에서 이 거리 안이면 정밀 도킹 위치를 이 토픽(Isaac /ground_truth)으로
+        # 정차점 마커 판독(2026-12-01): 경로 단계 목표 station_marker_radius 안이면 이 토픽(Isaac /ground_truth)을
+        # 바닥 QR·반사판 판독 대신 쓴다
         self.marker = None
         self.marker_radius = p('station_marker_radius', 0.3)   # m, 정차점 마커를 읽는 거리 (추정)
         marker_topic = p('dock_marker_topic', '/ground_truth')
@@ -167,16 +167,10 @@ class Mission(Node):
         self.init_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', 10)
         self.trail = Path()
         self.trail.header.frame_id = 'map'
-        self.fp_pubs = [self.create_publisher(Polygon, f'{c}/footprint', latched)
-                        for c in ('global_costmap', 'local_costmap')]
         self.estop = False
         self.create_subscription(Bool, '/cell/estop', self.on_estop, latched)   # 관제 cc_gateway와 같은 QoS
         self.tf_buf = Buffer()
         TransformListener(self.tf_buf, self)
-        self.truth = None
-        if pose_topic:
-            self.create_subscription(Odometry, pose_topic, lambda m: setattr(self, 'truth', m.pose.pose), 10)
-            self.info(f'주행 기준 위치: {pose_topic} (AMCL 아님)')
         if marker_topic:
             self.create_subscription(Odometry, marker_topic, lambda m: setattr(self, 'marker', m.pose.pose), 10)
         # 정차점 마커 자리: 경로 단계 목표 전부(입고·출고 칸, 통로 끝, 게이트, B, 충전 칸)
@@ -209,7 +203,7 @@ class Mission(Node):
 
     # ---------- 상태 파일 ----------
     def load_state(self, reset):
-        empty = {'plan_version': PLAN_VERSION, 'next_slot': 1, 'stage': 'idle', 'task': '',
+        empty = {'plan_version': PLAN_VERSION, 'stage': 'idle', 'task': '',
                  'in_slot': 0, 'out_slot': 0, 'order_id': '', 'cycle_id': '', 'station': '',
                  'plan': [], 'next': 0, 'lift': self.lifts['entry'], 'car_pose': None, 'fault': None}
         if reset or not os.path.exists(self.state_file):
@@ -257,8 +251,6 @@ class Mission(Node):
     # ---------- 위치 ----------
     def pose(self):
         """주행 기준 위치: 정차점 마커 근처면 마커 판독, 아니면 AMCL(map→base_link)."""
-        if self.truth is not None:
-            return self.truth.position.x, self.truth.position.y, quat_yaw(self.truth.orientation)
         p = self.amcl_pose()
         return self.marker_pose(p) or p
 
@@ -274,13 +266,8 @@ class Mission(Node):
         m = self.marker
         return m.position.x, m.position.y, quat_yaw(m.orientation)
 
-    def dock_pose(self):
-        return self.pose()
-
     def relocalize(self):
         """정차점에 섰을 때 마커 판독 값으로 AMCL을 다시 맞춘다(바닥 QR 코드를 읽은 것과 같음)."""
-        if self.truth is not None:
-            return
         try:
             m = self.marker_pose(self.amcl_pose())
         except Exception:
@@ -370,13 +357,6 @@ class Mission(Node):
     def report(self, s):
         self.info(f'[상태] {s}')
         self.status_pub.publish(String(data=s))
-
-    def set_footprint(self, size):
-        hl, hw = size[0] / 2, size[1] / 2
-        poly = Polygon(points=[Point32(x=x, y=y) for x, y in ((hl, hw), (hl, -hw), (-hl, -hw), (-hl, hw))])
-        for pub in self.fp_pubs:
-            pub.publish(poly)
-        self.info(f'footprint {size[0]:.2f} x {size[1]:.2f} m')
 
     def feedback(self, phase):
         self.phase = phase
@@ -515,7 +495,7 @@ class Mission(Node):
     def dock(self, target, speed):
         """도크 앞에서 멈춘 뒤 fine_dock으로 mm 단위 맞춤. 하드 한계를 넘으면 뒤로 물러나 한 번 더.
         반환 (거리 오차 m, yaw 오차 rad). 두 번 다 넘으면 Abort('dock_failed')."""
-        if self.marker is None and not self.truth:
+        if self.marker is None:
             self.warn('도크 마커 위치가 없음(dock_marker_topic): AMCL 수 cm 오차로 mm 맞춤이 의미 없음')
         pre = pre_dock(self.pose(), target)
         back = pre or (target[0] - math.cos(target[2]) * PRE_DIST, target[1] - math.sin(target[2]) * PRE_DIST,
@@ -532,7 +512,7 @@ class Mission(Node):
             if pre:
                 self.follow('도킹 앞 정지', pre, speed, self.lane_tol)
             self.feedback('dock')
-            fd = FineDock(self.dock_pose, send, self.now, self.wait, self.info, self.dock_goal, self.dock_goal_yaw)
+            fd = FineDock(self.pose, send, self.now, self.wait, self.info, self.dock_goal, self.dock_goal_yaw)
             ok, (ex, ey, eyaw), (x, y, yaw) = fd.run(target)
             d = math.hypot(ex, ey)
             if ok or (d <= self.dock_tol and abs(eyaw) <= self.dock_yaw_tol):
@@ -555,8 +535,6 @@ class Mission(Node):
         kind, arg = action.split(':')
         if kind == 'lift':
             self.move_lift(self.lifts[arg])
-        elif kind == 'footprint':
-            self.set_footprint(CAR_SIZE if arg == 'car' else HANGER_SIZE)
         elif kind == 'report':
             self.report(arg)
         elif kind == 'station':
@@ -591,7 +569,7 @@ class Mission(Node):
         self.publish_station(station)
         while True:
             self.check_abort()
-            x, y, yaw = self.dock_pose()
+            x, y, yaw = self.pose()
             tx, ty, angle = self.dock_target
             if (not self.carrying or math.hypot(x-tx, y-ty) > self.dock_tol
                     or abs(wrap(yaw-angle)) > self.dock_yaw_tol):
@@ -690,7 +668,6 @@ class Mission(Node):
             st.update(stage='running', fault=None)
             self.save_state()
             self.route_pub.publish(route_markers(self.get_clock().now().to_msg(), plan))
-            self.set_footprint(CAR_SIZE if self.carrying else HANGER_SIZE)
 
             dock = None
             for i in range(start, len(plan)):
@@ -757,7 +734,7 @@ class Mission(Node):
             m.pose.pose = self.goal(*self.init_pose).pose
             self.init_pub.publish(m)
             self.info(f'AMCL 초기 위치 {self.init_pose}')
-        self.info('위치 기다림 (TF map→base_link 또는 pose_topic)...')
+        self.info('위치 기다림 (TF map→base_link)...')
         sent = time.monotonic()
         while rclpy.ok():
             try:
@@ -773,7 +750,6 @@ class Mission(Node):
                 sent = time.monotonic()
         self.route_pub.publish(route_markers(self.get_clock().now().to_msg(),
                                              mission_steps(self.route, 'bring') + mission_steps(self.route, 'discharge')))
-        self.set_footprint(CAR_SIZE if self.carrying else HANGER_SIZE)
         ActionServer(self, AmrTask, 'amr_task', execute_callback=self.execute, goal_callback=self.on_goal,
                      cancel_callback=self.on_cancel, callback_group=ReentrantCallbackGroup())
         self.info(f'action 서버 준비: {self.get_namespace().rstrip("/")}/amr_task (stage {self.state["stage"]})')

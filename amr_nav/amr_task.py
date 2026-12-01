@@ -5,7 +5,6 @@ python3 amr_nav/amr_task.py bring --in-slot 1            입고 칸 1 → 도킹
 python3 amr_nav/amr_task.py discharge                  B 셀 허가 → 출고 칸 1 → 충전 칸
 python3 amr_nav/amr_task.py bring                        멈췄던 bring 이어서 (칸 번호 0 = 저장된 값)
 python3 amr_nav/amr_task.py auto --in-slot 1            bring 뒤 discharge (B 도킹 → 셀 허가 → 출고 칸 → 충전 칸)
-python3 amr_nav/amr_task.py batch                       입고 1·2·3번 차례로 (지금 mission은 1번만 받음)
 옵션: --ns /amr_01 (action 이름 앞), --order CN7-001
 Ctrl+C = goal 취소 (AMR은 그 자리에서 멈추고 상태를 저장 → 같은 명령으로 이어서)
 """
@@ -79,21 +78,17 @@ class Client(Node):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('task', choices=['bring', 'discharge', 'auto', 'batch'])
+    ap.add_argument('task', choices=['bring', 'discharge', 'auto'])
     ap.add_argument('--in-slot', type=int, default=0)
     ap.add_argument('--out-slot', type=int, default=0)
     ap.add_argument('--order', default='')
     ap.add_argument('--ns', default='')
     a = ap.parse_args()
-    if a.task == 'batch' and (a.out_slot or a.order or a.in_slot not in (0, 1, 2, 3)):
-        ap.error('batch는 --in-slot 1|2|3으로 시작 칸만 지정할 수 있습니다')
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # Ctrl+C를 직접 받아 goal 취소를 보냄
     c = Client(a.ns)
     try:
         if a.task == 'auto':
             return 0 if c.transfer(a.in_slot, a.out_slot, a.order) else 1
-        elif a.task == 'batch':
-            return 0 if all(c.transfer(slot, 0, '') for slot in range(a.in_slot or 1, 4)) else 1
         else:
             result = c.run(a.task, a.in_slot, a.out_slot, a.order)
             return 0 if result and result.success else 1
