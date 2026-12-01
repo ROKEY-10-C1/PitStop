@@ -230,6 +230,7 @@ class InspectionMonitor:
             self.window = None
         if self.viewport is not None:
             try:
+                self.viewport.visible = False      # destroy가 실패해도 화면에는 남지 않게
                 self.viewport.destroy()
             except Exception:
                 pass
