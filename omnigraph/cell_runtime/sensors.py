@@ -4,7 +4,8 @@
 센서가 켜지는 구간에만 빔·화면을 보인다:
     카메라  타이어를 기다리며 집으러 내려가기까지(phase wait_tire·approach·descend) + 꺼진 뒤 HOLD_S → 'Wrist RGB' 창
             (2026-12-01: approach만 켜니 너무 짧게 켜졌다 꺼졌다)
-    레이저  정렬(phase "align") → 빨간 부채꼴 빔
+    레이저  정렬(phase "align") → 빨간 부채꼴 빔, 'Laser' 확대 창은 끼워 넣기(insert) 끝까지(+ HOLD_S)
+창 위 글자(2026-12-01 사용자 요청): 카메라 = 집기 자세까지 남은 각도 → Complete, 레이저 = 휠–허브 중심 어긋남 mm → Complete
 외형 코드는 단독 벤치와 같다(wheel_mount_sim/vision: laser_profiler.LaserProfiler, gripper_camera.D405Rig). 물리 없음.
 """
 import os
@@ -17,9 +18,15 @@ _VISION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
                        "wheel_mount_sim", "vision")
 CAMERA_PHASES = ("wait_tire", "approach", "descend")
 HOLD_S = 1.5                                # 카메라 구간이 끝난 뒤에도 창을 더 보이는 시간(물리 s)
-LASER_PHASES = ("align",)
-EVERY = 4                                   # 물리 스텝 몇 번에 한 번 옮길지(240 Hz → 60 Hz)
-TITLE = {"Left": "Wrist RGB 왼쪽", "Right": "Wrist RGB 오른쪽"}
+LASER_PHASES = ("align",)                   # 빨간 빔(측정)은 정렬 동안만
+LASER_WINDOW_PHASES = ("align", "insert")   # 확대 창은 끼워 넣기 끝(장착 완료)까지(2026-12-01 사용자 요청)
+EVERY = 4                                   # 창 글자·보이기는 4스텝마다. 외형·카메라는 매 스텝 따라간다(2026-12-01:
+                                            # 4스텝마다 옮기니 화면은 매 스텝 그려져 확대 창이 덜덜 떨려 보였다)
+TITLE = {"Left": "Wrist RGB L", "Right": "Wrist RGB R"}   # Isaac UI 글꼴에 한글이 없다(?? 로 보임)
+LASER_TITLE = {"Left": "Laser L", "Right": "Laser R"}
+WIN_W, WIN_H = 540, 360                     # 2026-12-01 사용자 배치: 앱 창 오른쪽, L 위·R 아래
+PICK_DONE_DEG = .5                          # 화면 표시: 집기 자세까지 남은 각도가 이 아래면 Complete
+PILOT_CLEAR_MM = .08                        # 파일럿–보어 반경 여유(params: Ø66.94 / Ø67.1)
 
 
 class MountSensors:
@@ -34,13 +41,14 @@ class MountSensors:
             cam = D405Rig(stage, f"/World/MountCams/Wrist{u.label}")
             laser = LaserProfiler(stage, u.label, np.random.default_rng(0))
             self.rigs[side] = (cam, laser)
+        self.stage = stage
         self.gui, self.windows, self.n, self.cam_until = gui, {}, 0, {}
+        self.laser_until, self.laser_last, self.zoom_ops = {}, {}, {}
         carb.log_warn("[CellGraph] 장착 센서 외형 %s (카메라 켜질 때만 RGB 창)" % sorted(self.rigs))
 
     def step(self):
         self.n += 1
-        if self.n % EVERY:
-            return
+        ui_now = self.n % EVERY == 0
         for side, u in self.units.items():
             cam, laser = self.rigs[side]
             try:
@@ -48,40 +56,151 @@ class MountSensors:
             except Exception:
                 continue
             cam.follow(RG, oG)
-            laser.follow(RG, oG, beam_on=u.phase in LASER_PHASES)
+            beam = u.phase in LASER_PHASES
+            laser.follow(RG, oG, beam_on=beam)
+            self._follow_zoom(side, u.label, RG, oG)
+            if not ui_now:
+                continue
             t = u.env.t
             if u.phase in CAMERA_PHASES:
                 self.cam_until[side] = t + HOLD_S
-            self._window(side, u.label, cam.path, t <= self.cam_until.get(side, -1.))
+            px, py_cam, py_laser = _corner(u.label)
+            self._window(("cam", side), TITLE.get(u.label, "Wrist RGB " + u.label), cam.path,
+                         t <= self.cam_until.get(side, -1.), px, py_cam,
+                         self._camera_text(u, RG))
+            if u.phase in LASER_WINDOW_PHASES:
+                self.laser_until[side] = t + HOLD_S
+            self._window(("laser", side), LASER_TITLE.get(u.label, "Laser " + u.label), self.zoom_path(u.label),
+                         t <= self.laser_until.get(side, -1.), px, py_laser,
+                         self._laser_text(side, u, beam))
 
-    def _window(self, side, label, path, on):
-        """카메라가 켜진 동안만 창을 보이고 렌더한다. 꺼지면 창을 숨기고 렌더를 멈춘다."""
+    # ---- 화면 수치
+    def _camera_text(self, u, RG):
+        """손목 카메라 창 글자: 집기 자세까지 남은 각도(그리퍼 ↔ 집기 목표 회전), 다 오면 Complete."""
+        target = getattr(u, "R_pick", None)
+        if u.phase == "wait_tire" or target is None:
+            spin = getattr(u, "pick_spin_world", None)
+            return "Measuring tire" if spin is None else "Tire spin %.1f deg (measured)" % (spin % 360.)
+        c = (np.trace(np.asarray(target).T @ np.asarray(RG)) - 1.) / 2.
+        deg = float(np.degrees(np.arccos(np.clip(c, -1., 1.))))
+        if u.phase != "approach" or deg < PICK_DONE_DEG:
+            return "Pick angle %.1f deg  COMPLETE\n(done <= %.1f deg)" % (deg, PICK_DONE_DEG)
+        return "Pick angle %.1f deg\n(done <= %.1f deg)" % (deg, PICK_DONE_DEG)
+
+    def _laser_text(self, side, u, beam):
+        """레이저 확대 창 글자: 휠–허브 중심 어긋남(mm)과 레이저 정렬 완료 기준(side_align.laser_align)."""
+        try:
+            rel, _ = u.seat()
+            mm = float(np.hypot(rel[0], rel[1])) * 1000.
+        except Exception:
+            return ""
+        st = getattr(u, "laser_status", None) or {}
+        crit = "done: >= %d passes and change <= %.2f mm (max %d)" % (st.get("passes", 2), st.get("stable_mm", .02),
+                                                                 st.get("max", 5))
+        if beam:
+            self.laser_last[side] = mm
+            ch = st.get("change_mm")
+            prog = "pass %d" % st.get("it", 0) + ("" if ch is None else ", change %.3f mm" % ch)
+            return "Wheel-hub error %.3f mm\n%s\n%s\n(pilot clearance %.2f mm)" % (mm, prog, crit, PILOT_CLEAR_MM)
+        done = "Wheel-hub error %.3f mm  COMPLETE\n%s" % (self.laser_last.get(side, mm), crit)
+        if u.phase == "insert":
+            return done + "\nInserting, gap %.1f mm" % max(float(rel[2]) * 1000., 0.)
+        return done + "\nMOUNTED"
+
+    # ---- 레이저 확대 카메라: 그리퍼 앞·위에서 허브 앞 틈과 레이저 부채꼴을 내려다본다(단독 시험 'Hub back'과 같은 자리)
+    ZOOM_G = (.50, .25, .35, 0., -.02, .09)        # 눈 x,y,z, 볼 곳 x,y,z (그리퍼 프레임 G, m)
+
+    def zoom_path(self, label):
+        return f"/World/MountCams/LaserZoom{label}"
+
+    def _follow_zoom(self, side, label, RG, oG):
+        from pxr import Gf, UsdGeom
+        op = self.zoom_ops.get(side)
+        if op is None:
+            cam = UsdGeom.Camera.Define(self.stage, self.zoom_path(label))
+            cam.CreateFocalLengthAttr(30.)                     # 확대(단독 Hub back은 24 mm)
+            cam.CreateClippingRangeAttr(Gf.Vec2f(.02, 20.))
+            xf = UsdGeom.Xformable(cam)
+            xf.ClearXformOpOrder()
+            op = self.zoom_ops[side] = xf.AddTransformOp()
+        RG, oG = np.asarray(RG, float), np.asarray(oG, float)
+        eye, tgt = oG + RG @ np.array(self.ZOOM_G[:3]), oG + RG @ np.array(self.ZOOM_G[3:])
+        fwd = (tgt - eye) / np.linalg.norm(tgt - eye)
+        x = np.cross(fwd, [0., 0., 1.])
+        x /= np.linalg.norm(x)
+        y = np.cross(x, fwd)
+        m = Gf.Matrix4d(1.)
+        m.SetRotateOnly(Gf.Matrix3d(*np.column_stack((x, y, -fwd)).T.ravel()))
+        m.SetTranslateOnly(Gf.Vec3d(*eye))
+        op.Set(m)
+
+    def _window(self, key, title, path, on, px, py, text=""):
         if not self.gui:
             return
-        win = self.windows.get(side)
-        if win is None:
-            if not on:
-                return
-            try:
-                from omni.kit.viewport.utility import create_viewport_window
-                win = create_viewport_window(TITLE.get(label, "Wrist RGB " + label), width=320, height=200,
-                                             position_x=40 if label == "Left" else 380, position_y=40,
-                                             camera_path=path)
-            except Exception as error:
-                carb.log_warn("[CellGraph] 손목 RGB 창 실패: %s" % error)
-                self.gui = False
-                return
-            self.windows[side] = win
-        if bool(win.visible) != on:
-            win.visible = on
-            vp = getattr(win, "viewport_api", None)
-            if vp is not None:
-                vp.updates_enabled = on
+        if not window("%s:%s" % key, title, path, on, px, py, text):
+            self.gui = False
 
     def close(self):
-        for win in self.windows.values():
-            try:
-                win.destroy()
-            except Exception:
-                pass
-        self.windows = {}
+        close_windows()
+
+
+def _corner(label):
+    """앱 창 오른쪽에 세로로: 왼쪽 로봇(L) 창 위, 오른쪽 로봇(R) 창 아래. 카메라와 레이저 창은 뜨는 때가 겹치지 않아
+    같은 자리를 쓴다(카메라 = 집기 전, 레이저 = 허브 앞 정렬). 반환 (x, 카메라 y, 레이저 y)."""
+    try:
+        import omni.appwindow
+        w = omni.appwindow.get_default_app_window()
+        W, H = w.get_width(), w.get_height()
+    except Exception:
+        W, H = 1920, 1080
+    px = W - WIN_W - 50
+    y_r = H - WIN_H - 60
+    y = y_r if label == "Right" else y_r - WIN_H - 8
+    return px, y, y
+
+
+# ---- 창(모듈 수준): 실행 중에는 MountSensors가, 녹화 재생(omnigraph/replay.py)에서는 Player가 같은 함수로 띄운다
+UI = {}                                     # key → dict(title, path, px, py, on, text): 녹화기가 매 프레임 읽는다
+_WINDOWS = {}
+
+
+def window(key, title, path, on, px, py, text=""):
+    """센서가 켜진 동안만 창을 보이고 렌더한다(글자 수치 겹쳐 표시). 꺼지면 창을 숨기고 렌더를 멈춘다. 실패하면 False."""
+    UI[key] = dict(title=title, path=path, px=px, py=py, on=bool(on), text=text if on else UI.get(key, {}).get("text", ""))
+    item = _WINDOWS.get(key)
+    if item is None:
+        if not on:
+            return True
+        try:
+            import omni.ui as ui
+            from omni.kit.viewport.utility import create_viewport_window
+            win = create_viewport_window(title, width=WIN_W, height=WIN_H, position_x=px, position_y=py,
+                                         camera_path=path)
+            with win.get_frame("cn7_value"):
+                with ui.VStack():
+                    ui.Spacer()                                     # 글자는 오른쪽 아래(위는 뷰포트 도구 막대)
+                    label = ui.Label("", height=0, alignment=ui.Alignment.RIGHT_BOTTOM,
+                                     style={"font_size": 16, "color": 0xFF40FF40, "margin": 6})
+        except Exception as error:
+            carb.log_warn("[CellGraph] 센서 창 실패: %s" % error)
+            return False
+        item = _WINDOWS[key] = (win, label)
+    win, label = item
+    if on and label.text != text:
+        label.text = text
+    if bool(win.visible) != bool(on):
+        win.visible = bool(on)
+        vp = getattr(win, "viewport_api", None)
+        if vp is not None:
+            vp.updates_enabled = bool(on)
+    return True
+
+
+def close_windows():
+    for win, _ in _WINDOWS.values():
+        try:
+            win.destroy()
+        except Exception:
+            pass
+    _WINDOWS.clear()
+    UI.clear()

@@ -242,7 +242,8 @@ try:
             if rt_ is not None and rt_.plant is not None and rt_.plant.state == "bound":
                 timeline.pause()                       # 설비(물리 차·로봇)가 생겼으니 물리를 멈추고 파일을 재생
                 player = Player(omni.usd.get_context().get_stage(), replay_frames,
-                                float(os.environ.get("CN7_REPLAY_SPEED", "1.0")))
+                                float(os.environ.get("CN7_REPLAY_SPEED", "1.0")),
+                                replay_meta.get("_ui"), replay_meta.get("_ui_meta"))
                 replay_frames = None
             continue
         if player is not None:                         # 재생 중: 물리는 멈춤, 기록을 실제 시간으로
@@ -265,10 +266,10 @@ try:
                 out = os.path.join(out_dir, time.strftime("%Y%m%d-%H%M%S") + ".npz")
                 meta = {k: v for k, v in os.environ.items() if k.startswith(("CN7_", "MOUNT_"))}
                 meta["sim_s"] = round(timeline.get_current_time(), 2)
-                save_replay(rec.frames, out, meta)
+                save_replay(rec.frames, out, meta, rec.ui, rec.ui_meta)
                 print("RECORD saved: %s (%.1f MB)" % (out, os.path.getsize(out) / 1e6), flush=True)
                 player = Player(omni.usd.get_context().get_stage(), rec.frames,
-                                float(os.environ.get("CN7_REPLAY_SPEED", "1.0")))
+                                float(os.environ.get("CN7_REPLAY_SPEED", "1.0")), rec.ui, rec.ui_meta)
                 continue
         if os.environ.get("CN7_PROFILE_STOP_S") and timeline.get_current_time() >= float(os.environ["CN7_PROFILE_STOP_S"]):
             reason = "profile_done"
