@@ -60,7 +60,8 @@ from robot import Arm
 from cell_motion import (FASTEN_PLAN_X, GRIP_AT, GRIP_CENTRE, HEAD_LENGTH, MAGAZINE, MOUNT_PLAN_X, NUT_ADVANCE,
                          fasten_keys, mount_keys, reload_keys, samples, solve_plan)
 from visuals import (ALLOY, BRUSHED, CONCRETE, DECAL_FILES, DECAL_SOURCE, GLASS, LIB, PANEL, RUBBER, ZINC, VisualAssets, add_instance,
-                     copy_mesh, decal_for, decal_prototype, finish, mesh, outlet_defect_kind)
+                     copy_mesh, decal_for, decal_prototype, finish, mesh, outlet_defect_kind,
+                     WHEEL_DEFECTS, wheel_defect)
 
 BLUE = (.10, .34, .55)
 STEEL = (.38, .45, .49)
@@ -753,7 +754,10 @@ def make_wheel(stage, assets, path, wheel, damaged=False):
 
 
 def wheel_visual(stage, assets, path, wheel, damaged):
-    assets.tire_instance(path+"/Tire",wheel,damaged)
+    wheel_kind = damaged if isinstance(damaged, str) and damaged in WHEEL_DEFECTS else None
+    assets.tire_instance(path+"/Tire",wheel,False if wheel_kind else damaged)
+    if wheel_kind:
+        wheel_defect(stage, path+"/OutletDefect", wheel, wheel_kind)
     barrel(stage,path+"/Barrel",wheel)
     center_web(stage,path+"/CenterWeb")
     for i,a in enumerate(BOLT_ANGLES):

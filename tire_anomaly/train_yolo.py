@@ -12,6 +12,8 @@
 - 기본(--view model)은 맵 판별과 같은 화면으로 바꿔 학습한다: 1920x1080의 가운데 정사각형을 512 px로 줄인
   영상(inspection/view.model_input과 같음)과 그에 맞춘 라벨. 맵의 Isaac이 판별 노드에 보내는 영상이 이것이라
   학습·판정에서 결함 크기와 구도가 같다. imgsz는 640.
+- --background DIR: 결함 없는 사진(맵 카메라 정상 사진 등)을 라벨 없이 학습에만 더한다. SDG에 없는 휠·바닥·벨트를
+  결함으로 잡지 않게 한다(2026-12-01 맵 시험에서 5스포크 휠과 벨트 옆 바닥을 hole·wrong_material로 잡음).
 - 결과: <out>/<name>/weights/best.pt, results.csv, 검증 mAP
 """
 from __future__ import annotations
@@ -19,7 +21,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-CLASSES = ("scratch", "hole", "wrong_material", "deformation")
+CLASSES = ("scratch", "hole", "wrong_material", "deformation", "wheel_scratch", "wheel_hole")   # 뒤에만 더한다(SDG 라벨 번호 유지)
 
 
 def square_box(cx, cy, w, h, width, height):
@@ -65,12 +67,15 @@ def model_view_dataset(data: Path, out: Path, size: int = 512):
     return out
 
 
-def write_split(data: Path, out: Path, val_every: int = 10, image_dir: Path | None = None):
-    images = sorted((image_dir or data / "images" / "train").glob("*.png"))
+def write_split(data: Path | None, out: Path, val_every: int = 10, image_dir: Path | None = None, background=(),
+                images=None):
+    """images를 주면 그것을(라벨 있는 추가 데이터만으로 학습), 아니면 SDG 폴더를 9:1로 나눈다."""
+    if images is None:
+        images = sorted((image_dir or data / "images" / "train").glob("*.png"))
     if not images:
         raise FileNotFoundError(f"{data}/images/train 에 PNG가 없다")
     val = [p for i, p in enumerate(images) if i % val_every == 0]
-    train = [p for i, p in enumerate(images) if i % val_every != 0]
+    train = [p for i, p in enumerate(images) if i % val_every != 0] + list(background)
     out.mkdir(parents=True, exist_ok=True)
     (out / "train.txt").write_text("\n".join(str(p) for p in train) + "\n")
     (out / "val.txt").write_text("\n".join(str(p) for p in val) + "\n")
@@ -82,7 +87,8 @@ def write_split(data: Path, out: Path, val_every: int = 10, image_dir: Path | No
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path, required=True, help="generate.py 출력 폴더(images/train, labels/train)")
+    p.add_argument("--data", type=Path, default=None,
+                   help="generate.py 출력 폴더(images/train, labels/train). 없으면 --extra만으로 학습·검증(9:1)")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--model", default="yolo11s.pt")
     p.add_argument("--epochs", type=int, default=60)
@@ -91,12 +97,25 @@ def main(argv=None):
                    help="model: 가운데 정사각형 512(맵 판별 영상과 같음), full: 원본 1920x1080")
     p.add_argument("--batch", type=float, default=0.6, help="정수면 배치 크기, 0~1이면 GPU 메모리 비율(자동)")
     p.add_argument("--name", default="tire_defects")
+    p.add_argument("--extra", type=Path, action="append", default=[],
+                   help="라벨 있는 추가 학습 폴더(images/**.png + labels/**.txt, 예: capture_map.py 출력). 학습에만 더함")
+    p.add_argument("--background", type=Path, action="append", default=[],
+                   help="결함 없는 PNG 폴더(라벨 없이 학습에만 더함). 여러 번 줄 수 있다")
     args = p.parse_args(argv)
 
     image_dir = None
-    if args.view == "model":
-        image_dir = model_view_dataset(args.data, args.out / "data_512") / "images"
-    yaml, n_train, n_val = write_split(args.data, args.out, image_dir=image_dir)
+    extra = [f for d in args.extra for f in sorted((d / "images").rglob("*.png"))]
+    background = [f for d in args.background for f in sorted(d.glob("*.png"))]
+    if args.data is None:
+        if not extra:
+            p.error("--data나 --extra가 필요하다")
+        yaml, n_train, n_val = write_split(None, args.out, background=background, images=extra)
+    else:
+        if args.view == "model":
+            image_dir = model_view_dataset(args.data, args.out / "data_512") / "images"
+        yaml, n_train, n_val = write_split(args.data, args.out, image_dir=image_dir, background=background + extra)
+    if background:
+        print(f"배경(결함 없음) {len(background)}장 포함", flush=True)
     print(f"train {n_train}, val {n_val} -> {yaml}", flush=True)
     from ultralytics import YOLO
     batch = int(args.batch) if args.batch >= 1 else args.batch

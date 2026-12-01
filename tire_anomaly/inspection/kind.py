@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-KINDS = ("scratch", "hole", "wrong_material", "deformation")
+KINDS = ("scratch", "hole", "wrong_material", "deformation", "wheel_scratch", "wheel_hole")
 NAME_RE = re.compile(r"^car(\d+)_([FR][LR])_(\d+)_")
 PAD = 0.04          # 박스 둘레 여유(영상 폭 비율)
 CROP = 160          # 특징을 뽑을 정사각형 크기(px)
@@ -30,7 +30,7 @@ def kind_of_name(name: str):
         return None
     import zlib
     tid = f"car{m.group(1)}/{m.group(2)}#{m.group(3)}"
-    outlet = ("scratch", "hole", "wrong_material")      # wheel_cell/visuals.OUTLET_DEFECTS 순서
+    outlet = ("scratch", "hole", "wrong_material", "wheel_scratch", "wheel_hole")   # wheel_cell/visuals.OUTLET_DEFECTS 순서
     return outlet[zlib.crc32(tid.encode()) % len(outlet)]
 
 

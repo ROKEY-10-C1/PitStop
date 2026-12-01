@@ -118,6 +118,78 @@ python3 -m pytest tire_anomaly/tests/test_anomaly.py -q   # AUROC 계산, crop, 
 - 개정 전 이미지·라벨 형식은 Isaac PC에서 검증했다(2·40·2000프레임, 정규화 `cls cx cy w h`, 빈 라벨 약 15%). 개정판은 10.10.0.1에서 4종 미리보기를 눈으로 확인했다(2026-11-30). 긁힘·구멍·변형은 보인다. 이질 재질은 아직 대비가 약하다.
 - 오른쪽 분기 불량 타이어를 빼낼 곳이 없는 문제는 이 SDG 범위 밖이다.
 
+## 판별 모델: YOLO, 맵 카메라 데이터 (2026-12-01)
+
+배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11n 결함 검출**을 쓴다. 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
+
+### 왜 맵 카메라 데이터가 필요했나
+
+| 학습 데이터 | 맵 사진 시험 결과 | 원인 |
+|---|---|---|
+| SDG 2000장만 | 정상 타이어 12/12를 NG로 판정 | 벨트 옆 바닥을 wrong_material, 휠 볼트 구멍을 hole로 잡음. 학습 장면에 없던 것 |
+| + 맵 정상 사진 396장(배경) | 바닥 오검출은 사라짐. 불량 장과 정상 장의 검출 비율이 비슷함 | 맵 결함(옆면 긁힘)이 SDG 결함과 모양이 달라 못 잡음 |
+| **+ 맵 카메라 촬영 1800장(박스 라벨)** | **불량 41/41, 정상 오검출 0/19, 종류 41/41** | 아래 |
+
+SDG 단계의 모델 비교(검증 200장, mAP50/mAP50-95/ms)는 YOLO11n 1.000/0.821/1.4, YOLO11s 0.992/0.795/3.9, YOLO11m 0.999/0.810/10.6, RT-DETR-l 1.000/0.901/16.1이다. 그중 가장 빠른 YOLO11n을 골랐다.
+
+### 맵 결함 (`wheel_cell/visuals.py`, 빌드 `--random-rejects`)
+
+| 클래스 | 위치 | 모양 |
+|---|---|---|
+| `scratch` | 타이어 옆면 | 거의 검은 홈(0.004) + 살짝 밝게 쓸린 가장자리(0.055), 12 cm 호. 검은 고무의 긁힘은 하얗지 않다 |
+| `hole` | 타이어 옆면 | 검은 원 지름 44 mm |
+| `wrong_material` | 타이어 옆면 | 갈색 띠 60° |
+| `deformation` | (SDG에만) | 옆면 부풀음 |
+| `wheel_scratch` | 휠 림 플랜지 윗면 | 어두운 회색 선 10 cm(연석 긁힘) |
+| `wheel_hole` | 휠 림 플랜지 윗면 | 어두운 찍힘 지름 14 mm |
+
+- 클래스 순서는 `train_yolo.CLASSES`다. 뒤에만 더해서 SDG 라벨 번호는 그대로다.
+- 결함 prim(`.../OutletDefect`)에는 `cell:defectKind`가 달려 있다.
+- 불량 타이어의 종류는 타이어 ID crc32로 정한다(`visuals.outlet_defect_kind`). 같은 빌드에서는 늘 같은 종류다.
+
+![맵 촬영 사진과 라벨](docs/map_capture_labels.jpg)
+![결함 확대: 휠 긁힘, 타이어 긁힘, 구멍, 휠 찍힘](docs/map_capture_defects_zoom.jpg)
+
+### 데이터 만들기와 학습 (`capture_map.py`, `capture_pipeline.sh`)
+
+공정 리플레이를 돌리지 않고, 배출구 카메라 아래에 타이어만 놓고 찍는다.
+
+1. 맵을 모든 첫 타이어가 불량이 되게 빌드한다: `build.sh --random-rejects 1.0 --reject-seed 12`
+2. `capture_map.py`(헤드리스)
+   - 불량 타이어(`OutletReject_*`) 또는 정상 타이어(`SupplyWheel_*`)를 **세션 레이어에서 시각 0에만** 카메라 아래로 옮긴다.
+   - 회전·좌우 위치(±0.05 m)·조명을 무작위로 바꾸고, 진행 방향 ±0.20 m 구간에서 6장을 찍는다.
+   - 512 모델 입력과 YOLO 라벨(Replicator `bounding_box_2d_tight`, 결함 prim semantics)을 같이 저장한다.
+3. 학습용 300개(불량 70%)와 시험용 60개(다른 시드)를 찍는다.
+4. 기준 모델(SDG + 맵 정상 배경으로 학습한 YOLO11n)에서 40 epoch 이어서 학습한다(`train_yolo.py --extra --background`).
+5. `eval_map.py`로 타이어 단위로 평가한다(판별 노드와 같은 규칙, NG 장 2장 이상이면 NG).
+
+```bash
+# Isaac PC (GUI 불필요). 빌드 -> 촬영 -> 학습 -> 시험. 로그 ~/tire_capture_pipeline.log, 결과 ~/yolo_mapcap_eval.md
+bash tire_anomaly/capture_pipeline.sh                 # 빌드부터
+SKIP_BUILD=1 bash tire_anomaly/capture_pipeline.sh    # 빌드된 장면으로
+```
+
+촬영 주의(2026-12-01에 겪음)
+- 타이어 prim이 인스턴스라 결함은 `Usd.TraverseInstanceProxies()`로 찾는다.
+- 촬영 중에 prim을 지웠다 만들거나 보였다 숨기면 렌더러(Fabric 장면 전달)가 죽었다. 모든 타이어를 보이게 두고 카메라 밖에 세워 둔 뒤 옮기기만 한다.
+- Fabric 장면 전달을 끄면 박스 라벨이 엉뚱한 메시(타이어 전체, 스포크)에 붙었다. 끄지 않는다.
+- 전체 촬영 전에 타이어 10여 개로 찍고, 박스를 그려 눈으로 확인한다.
+
+### 결과
+
+| 시험 | 결과 |
+|---|---|
+| 검증(촬영 데이터 10%) | mAP50 1.000, mAP50-95 0.873 |
+| 맵 촬영 시험셋(타이어 60개, 360장), conf 0.25~0.6 | 불량 타이어 41/41, 정상 오검출 0/19, 불량 장 246/246, 정상 장 오검출 0/114, 종류 41/41 |
+| 맵 리플레이 + ROS2 판별 노드(10.10.0.2, 도메인 102) | 차 3대 불량 12개 모두 NG(NG 9~11/11장), 종류 12/12 정답(6종 중 변형 제외 5종 모두 나옴), 교체 12개 모두 OK(NG 0/11장) |
+| 추론 | 장당 약 13 ms(RTX 5080 Laptop) |
+
+모델: `tire_anomaly/models/yolo11n_mapcap/weights/best.pt`(5.5 MB, git 제외). 학습 PC 10.10.0.2의 `~/yolo_runs/yolo11n_mapcap`에 있다.
+
+미검증: 실제 카메라 사진(sim-to-real). 시험셋도 같은 맵, 같은 결함 형상에서 찍은 것이다. 실제 결함은 모양이 더 다양하다.
+
+![리플레이 판별 화면](docs/yolo_replay_sim.jpg)
+
 ## 배출구 판별 맵 연결
 
 맵의 배출구 카메라 `/World/TireOutletCam`이 **타이어가 센서 구간에 있는 동안만** 이미지를 보내고, 관제 PC(10.10.0.4)의 판별 노드가 판정을 돌려준다. 불량이면 그 타이어를 벨트에서 빼고 같은 자리 교체 타이어를 내보낸다(2026-11-30, 연속 촬영 2026-12-01).
@@ -130,7 +202,7 @@ python3 -m pytest tire_anomaly/tests/test_anomaly.py -q   # AUROC 계산, crop, 
    │
    ▼  구간을 나가면 inspect_end
 
-Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (judge_node, PatchCore)
+Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (judge_node, YOLO11n)
   /tire_inspection/image   Image 512x512, frame_id=car1/FL#0@3  ──────▶  장마다 판정
   /tire_inspection/event   {"event":"inspect_end","tire_id","frames"} ─▶  모은 장으로 최종 판정
                                                                           NG 장 ≥ 2 → NG
@@ -155,16 +227,39 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 | `wheel_cell/build.py --outlet-rejects` | 리플레이에 불량·교체를 미리 굽기 |
 | `collectors/inspection.py` | 판정 기록: `tire_inspections`(장 수·NG 장 수) + MinIO 이미지(판정이 고른 장) |
 
-### 판별 노드 (관제 PC)
+### 판별 노드 (ROS2 Jazzy가 있는 PC — 관제 PC 또는 아이작 PC)
 
 ```bash
-bash tire_anomaly/inspection/setup_judge.sh          # 한 번: ~/.cn7/judge_venv (torch cu128 + anomalib 2.7.1)
-ros_set                                               # 도메인 177, fastrtps
-bash tire_anomaly/inspection/run_judge.sh             # PatchCore: tire_anomaly/models/patchcore/model.pt
+bash tire_anomaly/inspection/setup_judge.sh          # 한 번: ~/.cn7/judge_venv (torch cu128 + ultralytics + anomalib 2.7.1)
+bash tire_anomaly/inspection/run_judge.sh             # YOLO (models/yolo11n_mapcap), 판정에 kind·box를 싣는다
+CN7_JUDGE_BACKEND=anomalib bash tire_anomaly/inspection/run_judge.sh   # PatchCore
 STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
 ```
 
-모델은 Isaac PC `~/anomaly_data/bench512/patchcore/export/weights/torch/model.pt`(135 MB, sha256 `1e5339…417f`)를 복사해 둔다(`tire_anomaly/models/`는 git에 넣지 않는다).
+별도 터미널에서 시스템 ROS를 쓰고, omnigraph 그래프와 도메인·RMW를 맞춘다. `setup_judge.sh`는 venv를 `--system-site-packages`로 만들고, `run_judge.sh`는 기존 venv에서도 `rclpy`를 찾도록 ROS 경로를 넣는다.
+
+가상환경은 **저장소 밖에 두고 PC마다 새로 만든다**. venv 안에는 절대경로와 플랫폼별 바이너리가 들어 있어 통째로 복사하면 다른 PC에서 깨진다. 기본 경로도 `~/.cn7/judge_venv`이고, 저장소 안에 만들더라도 `.gitignore`가 막는다. 모델 파일도 마찬가지로 각 PC에서 복사하거나 경로를 지정한다.
+
+| 환경변수 | 기본값 | 의미 |
+| --- | --- | --- |
+| `CN7_JUDGE_VENV` | `~/.cn7/judge_venv` | 판별 venv 경로. `setup_judge.sh`가 이 폴더를 만들고 `inspection/requirements.txt`의 패키지를 설치한다 |
+| `CN7_JUDGE_MODEL` | yolo: `tire_anomaly/models/yolo11n_mapcap/weights/best.pt`, anomalib: `tire_anomaly/models/patchcore/model.pt` | 모델 경로 |
+| `CN7_JUDGE_MODEL_SRC` | 없음 | 주면 `setup_judge.sh`가 이 파일을 모델 경로로 복사 |
+| `CN7_JUDGE_BACKEND` | `yolo` | `yolo`, `anomalib` 또는 `stub` (`STUB=1`이면 stub 우선). yolo는 `--conf`(기본 0.25) |
+| `CN7_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | source할 ROS 설정 파일 |
+| `CN7_ROS_DOMAIN` / `CN7_JUDGE_DOMAIN` | 셸 값(없으면 177) | 그래프와 같은 도메인. 그래프가 `CN7_ROS_DOMAIN`으로 빌드됐다면 그 값을 쓴다 |
+| `RMW_IMPLEMENTATION` | `rmw_fastrtps_cpp` | 그래프와 같은 RMW |
+
+아이작 PC에서 바로 쓰려면 예를 들어 이렇게 한다.
+
+```bash
+CN7_JUDGE_MODEL_SRC=~/anomaly_data/bench512/patchcore/export/weights/torch/model.pt \
+  bash tire_anomaly/inspection/setup_judge.sh
+export CN7_ROS_DOMAIN=177
+bash tire_anomaly/inspection/run_judge.sh
+```
+
+모델은 git에 없다(135 MB, sha256 `1e5339…417f`). 위 소스 경로가 없으면 학습 PC에서 만든 `model.pt`를 `CN7_JUDGE_MODEL`이 가리키는 곳에 복사해야 한다.
 
 ### Isaac 쪽 (리플레이 맵)
 
@@ -178,8 +273,8 @@ replay_station.start()      # 재생하면 센서 구간의 타이어만 보낸�
 
 라이브 셀은 기본으로 켜진다(`CN7_OUTLET_INSPECT=0`이면 끔).
 
-문제 부분 표시: 판별 노드(anomalib)는 불량 판정에 점수가 가장 높은 장의 이상 맵에서 가장 센 덩어리를 감싼 박스 `box` [x0, y0, x1, y1] (0~1, 512 모델 입력 기준)를 싣는다. Isaac의 `Tire Inspection` 패널은 왼쪽에 지금 보내는 사진, 오른쪽에 마지막 불량 사진과 빨간 박스를 보여 준다. stub 판별은 박스가 없어 사진 테두리 전체를 빨갛게 칠한다.
+문제 부분 표시: YOLO는 가장 신뢰도 높은 박스와 그 종류(`kind`)를 싣는다. anomalib는 불량 판정에 점수가 가장 높은 장의 이상 맵에서 가장 센 덩어리를 감싼 박스 `box` [x0, y0, x1, y1] (0~1, 512 모델 입력 기준)를 싣는다. Isaac의 `Tire Inspection` 패널은 왼쪽에 지금 보내는 사진, 오른쪽에 마지막 불량 사진과 빨간 박스를 보여 준다. stub 판별은 박스가 없어 사진 테두리 전체를 빨갛게 칠한다.
 
 라이브 셀 배출구의 첫 타이어(`#0`)는 `CN7_OUTLET_DEFECT_RATE` 확률(기본 0.25, 0이면 모두 정상)로 학습 장면과 같은 결함(흠집·구멍·이질 재질·변형, `scene.add_defect`)을 달고 나온다. 교체 타이어는 정상이다. `CN7_OUTLET_DEFECT_SEED`를 주면 차마다 같은 결함이 반복된다. 정답은 프록시 prim의 `cn7:defect` 속성과 `[CellGraph] 배출구 판별 시작: 차 N, 결함 타이어 {...}` 로그에 남고, 판정이 정답과 다르면(불량 통과 포함) `배출구 판별 pass: ... (정답 hole)`처럼 찍힌다.
 
-미검증: Isaac에서의 실제 촬영과 ROS2 송수신(두 PC 사이), 새 배치로 맵 다시 빌드, 판별 노드 venv. 순수 로직(규약, 상태기계, 장 모으기, 스케줄, 기록)만 시험했다.
+검증(2026-12-01): 한 PC(10.10.0.2)에서 Isaac 리플레이 촬영 → ROS2 → YOLO 판별 노드 → 숨김·교체까지 동작한다. 미검증: 두 PC 사이 ROS2, 관제 PC venv, 라이브 셀.

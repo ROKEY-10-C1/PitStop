@@ -47,7 +47,8 @@ def explain(v: dict, ko=True) -> str:
     return f"OK  {who}  {seen}" if v.get("ok") else f"DEFECT  {who}  {seen} -> removed, replacement sent"
 
 
-KIND_KO = {"scratch": "긁힘", "hole": "구멍", "wrong_material": "이질 재질", "deformation": "변형"}
+KIND_KO = {"scratch": "긁힘", "hole": "구멍", "wrong_material": "이질 재질", "deformation": "변형",
+           "wheel_scratch": "휠 긁힘", "wheel_hole": "휠 찍힘"}
 
 CAMERA_WINDOW = "Tire Outlet Camera"
 PANEL_WINDOW = "Tire Inspection"

@@ -145,3 +145,12 @@ def test_tire_view_crops_around_tire():
     _, top_dn, _ = view.tire_box(1920, 1080, 18.0, 0.15, 0.0)
     assert top_dn > top                                        # 월드 +x = 화면 아래
     assert view.tire_view(rgb, 18.0, 0.2, 0.05).shape == (512, 512, 3)
+
+
+def test_view_box_matches_model_input_crop():
+    from tire_anomaly.inspection.view import view_box
+    # 18 mm 1920x1080: 화각 맞춤 1503x845 -> 가운데 845 정사각형 (left 537, top 117)
+    assert view_box((537, 117, 537 + 845, 117 + 845), 1920, 1080, 18.0) == [0.0, 0.0, 1.0, 1.0]
+    b = view_box((537 + 845 / 4, 117, 537 + 845 / 2, 117 + 845 / 4), 1920, 1080, 18.0)
+    assert [round(v, 3) for v in b] == [0.25, 0.0, 0.5, 0.25]
+    assert view_box((0, 0, 100, 100), 1920, 1080, 18.0) is None        # 잘려 나간 박스

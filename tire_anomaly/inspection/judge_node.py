@@ -1,4 +1,4 @@
-"""배출구 타이어 판별 ROS2 노드. 관제 PC(10.10.0.4)에서 돌리고, Isaac PC가 보낸 이미지에 답한다.
+"""배출구 타이어 판별 ROS2 노드. ROS2 Jazzy가 있는 PC(관제 또는 Isaac)에서 돌리고 이미지에 답한다.
 
 받는 것
     /tire_inspection/image  sensor_msgs/Image, frame_id="car1/FL#0@3" (타이어 + 장 번호), 512x512 모델 입력
@@ -12,6 +12,8 @@ NG인 장이 --min-ng(기본 2) 이상이면 NG다. 보낸 장이 그보다 적�
 백엔드
     stub      모델 없이 시험. --reject-ids로 지정한 타이어(예: car1/FL#0)는 모든 장이 NG, --reject-prob는 장마다 확률
     anomalib  anomalib가 내보낸 Torch 모델(model.pt). 점수가 --threshold 이상이거나 모델 라벨이 이상이면 그 장은 NG
+    yolo      ultralytics 검출 모델(best.pt, train_yolo.py). 신뢰도 --conf 이상 결함 박스가 있으면 그 장은 NG,
+              점수는 가장 높은 박스의 신뢰도, 종류(kind)와 박스는 그 박스에서 바로 낸다
 
 실행: tire_anomaly/README.md "판별 노드 (관제 PC)"
 """
@@ -115,6 +117,40 @@ class AnomalibJudge:
         return not bool(int(_first(getattr(pred, "pred_label", 0)))), score
 
 
+class YoloJudge:
+    """결함 검출 YOLO/RT-DETR. 박스가 있으면 NG, 종류는 모델 클래스(train_yolo.CLASSES)."""
+
+    def __init__(self, model_path, conf=0.25, src_focal=MAP_FOCAL, device=None):
+        from ultralytics import YOLO
+
+        self.model = YOLO(str(model_path))
+        self.conf = conf
+        self.src_focal = src_focal
+        self.device = device
+        parents = Path(model_path).resolve().parents      # <runs>/<name>/weights/best.pt
+        self.name = f"yolo:{parents[1].name if len(parents) > 1 else Path(model_path).stem}"
+        self.last_box = None
+        self.last_kind = None       # (종류, 신뢰도)
+
+    def detect(self, rgb):
+        """512 모델 입력 -> [(신뢰도, 종류, [x0,y0,x1,y1] 0~1)] 신뢰도 내림차순."""
+        img = np.ascontiguousarray(model_input(rgb, self.src_focal)[..., ::-1])    # ultralytics numpy 입력은 BGR
+        r = self.model.predict(img, conf=self.conf, imgsz=640, verbose=False, device=self.device)[0]
+        out = []
+        for xyxy, c, k in zip(r.boxes.xyxyn.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist()):
+            out.append((float(c), r.names[int(k)], [float(v) for v in xyxy]))
+        return sorted(out, key=lambda d: -d[0])
+
+    def __call__(self, tid, rgb):
+        dets = self.detect(rgb)
+        if not dets:
+            self.last_box = self.last_kind = None
+            return True, 0.0
+        conf, kind, box = dets[0]
+        self.last_box, self.last_kind = box, (kind, round(conf, 3))
+        return False, conf
+
+
 @dataclass
 class FrameVote:
     """한 타이어의 장별 판정을 모아 최종 판정을 낸다."""
@@ -170,8 +206,9 @@ def image_to_rgb(msg) -> np.ndarray:
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--backend", choices=("stub", "anomalib"), default="stub")
-    p.add_argument("--model", type=Path, help="anomalib Torch 모델(model.pt)")
+    p.add_argument("--backend", choices=("stub", "anomalib", "yolo"), default="stub")
+    p.add_argument("--model", type=Path, help="anomalib Torch 모델(model.pt) 또는 YOLO best.pt")
+    p.add_argument("--conf", type=float, default=0.25, help="yolo: 이 신뢰도 이상 박스만 결함")
     p.add_argument("--threshold", type=float, default=None, help="이 점수 이상이면 그 장은 불량(없으면 모델 라벨)")
     p.add_argument("--src-focal", type=float, default=MAP_FOCAL,
                    help="원본 영상을 보낸 카메라 초점거리(mm). 512x512 모델 입력이 오면 쓰지 않는다")
@@ -187,6 +224,10 @@ def main(argv=None):
         if not args.model:
             p.error("--backend anomalib에는 --model이 필요하다")
         judge = AnomalibJudge(args.model, args.threshold, args.src_focal)
+    elif args.backend == "yolo":
+        if not args.model:
+            p.error("--backend yolo에는 --model(best.pt)이 필요하다")
+        judge = YoloJudge(args.model, args.conf, args.src_focal)
     else:
         judge = StubJudge([v.strip() for v in args.reject_ids.split(",") if v.strip()], args.reject_prob)
     vote = FrameVote(args.min_ng, args.idle_s)
@@ -196,6 +237,7 @@ def main(argv=None):
         from .kind import KindClassifier
         kinds = KindClassifier(args.kind_bank)
     best_img = {}       # tid -> (점수, 512 영상, 박스): 가장 이상한 장으로 종류를 정한다
+    best_kind = {}      # tid -> (점수, (종류, 신뢰도)): YOLO처럼 판별기가 종류를 직접 내는 경우
 
     import rclpy
     from rclpy.qos import QoSProfile, ReliabilityPolicy
@@ -213,9 +255,10 @@ def main(argv=None):
             result = vote.finish(tid)
             box = vote.boxes.pop(tid, None)
             best = best_img.pop(tid, None)
+            direct = best_kind.pop(tid, None)
         if result is None:
             return
-        kind = None
+        kind = direct[1] if direct and not result[0] else None
         if kinds is not None and not result[0] and best is not None and best[2]:
             try:
                 kind = kinds.predict(best[1], best[2])
@@ -231,6 +274,10 @@ def main(argv=None):
         rgb = image_to_rgb(msg)
         ok, score = judge(tid, rgb)
         box = getattr(judge, "last_box", None)
+        own_kind = getattr(judge, "last_kind", None)
+        if own_kind and not ok and score > best_kind.get(tid, (-1,))[0]:
+            with lock:
+                best_kind[tid] = (score, own_kind)
         if kinds is not None and not ok and box and score > best_img.get(tid, (-1,))[0]:
             best_img[tid] = (score, model_input(rgb, args.src_focal), box)
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9

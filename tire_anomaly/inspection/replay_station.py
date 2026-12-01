@@ -58,7 +58,7 @@ def _enable_ros_bridge():
             manager.set_extension_enabled_immediate(ext, True)
 
 
-def start(timeout_s=3.0, timeout_policy="pass", ros=True, monitor=True, save_dir=None, save_tag="p0"):
+def start(timeout_s=3.0, timeout_policy="pass", ros=True, monitor=True, save_dir=None, save_tag="p0", save_boxes=False):
     import omni.kit.app
     import omni.timeline
     import omni.usd
@@ -84,6 +84,10 @@ def start(timeout_s=3.0, timeout_policy="pass", ros=True, monitor=True, save_dir
         station.save_dir = save_dir
         station.save_tag = save_tag
         station.label_of = lambda tid: "defect" if "/OutletReject_" in tires.get(tid, "") else "good"
+        if save_boxes:
+            # YOLO 학습용: 결함 prim에 종류 라벨을 달고 박스 라벨(txt)도 같이 저장한다
+            print(f"[tire_inspection] 결함 라벨 {label_defects(stage)}")
+            station.enable_boxes()
     state = dict(station=station, last=None, monitor=None)
     if monitor:
         # 카메라 창 + 판별 패널(monitor.py). GUI가 없으면 건너뛴다.
@@ -130,7 +134,54 @@ def stop():
     _STATE.clear()
 
 
-def randomize(seed=None, light_jitter=0.3, stage=None):
+DEFECT_COLORS = {"scratch": (.62, .62, .64), "hole": (.008, .008, .008), "wrong_material": (.46, .33, .19)}  # 옛 빌드
+
+
+def defect_kind(prim):
+    """맵 결함 prim(.../OutletDefect)의 종류. 빌드가 단 cell:defectKind, 없으면(옛 빌드) 색으로 안다."""
+    from pxr import UsdGeom
+
+    attr = prim.GetAttribute("cell:defectKind")
+    if attr and attr.Get():
+        return str(attr.Get())
+
+    meshes = [prim] if prim.IsA(UsdGeom.Mesh) else [p for p in prim.GetChildren() if p.IsA(UsdGeom.Mesh)]
+    for m in meshes:
+        c = UsdGeom.Gprim(m).GetDisplayColorAttr().Get()
+        if c:
+            return min(DEFECT_COLORS, key=lambda k: sum((a - b) ** 2 for a, b in zip(DEFECT_COLORS[k], c[0])))
+    return None
+
+
+def label_defects(stage=None):
+    """맵 결함 prim(.../OutletDefect)에 semantics class=종류를 단다(박스 라벨용). {종류: 개수}"""
+    import omni.usd
+
+    stage = stage or omni.usd.get_context().get_stage()
+    counts = {}
+    for prim in stage.Traverse():
+        if prim.GetName() != "OutletDefect":
+            continue
+        kind = defect_kind(prim)
+        if kind is None:
+            continue
+        _add_class(prim, kind)
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+def _add_class(prim, kind):
+    try:
+        from isaacsim.core.utils.semantics import add_labels
+        add_labels(prim, labels=[kind], instance_name="class")
+    except Exception:
+        from pxr import Semantics
+        sem = Semantics.SemanticsAPI.Apply(prim, "Semantics")
+        sem.CreateSemanticTypeAttr().Set("class")
+        sem.CreateSemanticDataAttr().Set(kind)
+
+
+def randomize(seed=None, light_jitter=0.3, stage=None, spin_tires=True):
     """데이터 모으기 한 바퀴마다: 배출구 타이어의 회전(spin)과 장면 조명 세기·해 방향을 무작위로 바꾼다.
 
     리플레이 맵은 조명·배치가 고정이라 같은 영상만 나온다. 키프레임이 없는 기본값만 바꾸므로 공정 동작은 그대로다.
@@ -143,7 +194,7 @@ def randomize(seed=None, light_jitter=0.3, stage=None):
     rng = random.Random(seed)
     stage = stage or omni.usd.get_context().get_stage()
     spun = 0
-    for tid, path in replay_tires(stage).items():
+    for tid, path in (replay_tires(stage).items() if spin_tires else ()):
         prim = stage.GetPrimAtPath(path)
         for op in UsdGeom.Xformable(prim).GetOrderedXformOps():
             if op.GetOpName() == "xformOp:rotateZ" and op.GetAttr().GetNumTimeSamples() == 0:

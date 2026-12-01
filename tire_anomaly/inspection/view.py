@@ -76,3 +76,23 @@ def model_input(rgb: np.ndarray, src_focal=MAP_FOCAL, size=VIEW_SIZE) -> np.ndar
     y0, x0 = (h - side) // 2, (w - side) // 2
     square = np.ascontiguousarray(rgb[y0:y0 + side, x0:x0 + side, :3])
     return np.asarray(Image.fromarray(square).resize((size, size), Image.Resampling.BILINEAR))
+
+
+def view_box(box_px, width: int, height: int, src_focal=MAP_FOCAL, min_keep=0.5):
+    """원본 화면의 박스 (x0, y0, x1, y1) px -> model_input(CROP="center") 영상 기준 0~1 박스.
+
+    model_input과 같은 순서(화각 맞춤 -> 가운데 정사각형)로 옮긴다. 절반 넘게 잘리면 None.
+    """
+    keep = src_focal / TRAIN_FOCAL if TRAIN_FOCAL > src_focal else 1.0
+    ch, cw = (int(round(height * keep)), int(round(width * keep))) if keep < 1 else (height, width)
+    fy, fx = (height - ch) // 2, (width - cw) // 2
+    side = min(ch, cw)
+    top, left = fy + (ch - side) // 2, fx + (cw - side) // 2
+    x0, y0, x1, y1 = (float(v) for v in box_px)
+    area = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    cx0, cy0 = max(x0 - left, 0.0), max(y0 - top, 0.0)
+    cx1, cy1 = min(x1 - left, side), min(y1 - top, side)
+    kept = max(0.0, cx1 - cx0) * max(0.0, cy1 - cy0)
+    if area <= 0 or kept / area < min_keep:
+        return None
+    return [cx0 / side, cy0 / side, cx1 / side, cy1 / side]

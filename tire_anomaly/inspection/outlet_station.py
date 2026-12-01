@@ -60,6 +60,7 @@ class OutletStation:
         self.label_of = lambda tid: "good"
         self.save_tag = "p0"
         self.saved = 0
+        self._box_annotator = None          # enable_boxes(): 결함 박스 라벨(YOLO)도 같이 저장
         self._focal = self._camera_focal()
         self._time_code = time_code
         self._cam_xy = self._camera_xy()     # view.CROP == "tire": 타이어 위치를 이 카메라 기준으로 투영
@@ -103,6 +104,38 @@ class OutletStation:
         self._annotator = rep.AnnotatorRegistry.get_annotator("rgb")
         self._annotator.attach([self._product])
 
+    def enable_boxes(self):
+        """학습 데이터에 결함 박스 라벨을 붙인다. 결함 prim에 semantics class(종류)가 있어야 한다(replay_station.label_defects).
+
+        저장 구조가 YOLO 형식으로 바뀐다: save_dir/images/<label>/<이름>.png, save_dir/labels/<label>/<이름>.txt
+        """
+        import omni.replicator.core as rep
+
+        if self._annotator is None:
+            self._attach_camera()
+        self._box_annotator = rep.AnnotatorRegistry.get_annotator(
+            "bounding_box_2d_tight", init_params={"semanticTypes": ["class"]})
+        self._box_annotator.attach([self._product])
+
+    def _boxes(self, width, height):
+        """이번 장의 결함 박스 [(종류, [x0,y0,x1,y1] 모델 입력 0~1)]. 보이는 픽셀 기준(가려진 부분 제외)."""
+        if self._box_annotator is None:
+            return []
+        from .view import view_box
+        data = self._box_annotator.get_data() or {}
+        rows = data.get("data") if isinstance(data, dict) else None
+        labels = (data.get("info") or {}).get("idToLabels", {}) if isinstance(data, dict) else {}
+        out = []
+        for r in ([] if rows is None else rows):
+            names = labels.get(str(int(r["semanticId"]))) or labels.get(int(r["semanticId"])) or {}
+            kind = names.get("class") if isinstance(names, dict) else None
+            if not kind:
+                continue
+            box = view_box((r["x_min"], r["y_min"], r["x_max"] + 1, r["y_max"] + 1), width, height, self._focal)
+            if box:
+                out.append((str(kind).split(",")[0], box))
+        return out
+
     def _rgb(self):
         import numpy as np
 
@@ -138,6 +171,7 @@ class OutletStation:
         """name = frame_id(tid, 장 번호). 모델 입력(512x512)으로 만들어 보낸다."""
         if rgb is None:
             return False
+        full_h, full_w = rgb.shape[:2]
         rgb = self._view(rgb, tid)
         self.last_view = (name, rgb)
         self.view_cache[name] = rgb
@@ -151,9 +185,20 @@ class OutletStation:
 
             from PIL import Image
             tid = name.split("@", 1)[0]
-            out = Path(self.save_dir) / self.label_of(tid)
-            out.mkdir(parents=True, exist_ok=True)
             safe = name.replace("/", "_").replace("#", "_").replace("@", "_")
+            label = self.label_of(tid)
+            if self._box_annotator is not None:
+                from tire_anomaly.train_yolo import CLASSES
+                rows = [f"{CLASSES.index(k)} {(b[0] + b[2]) / 2:.6f} {(b[1] + b[3]) / 2:.6f} "
+                        f"{b[2] - b[0]:.6f} {b[3] - b[1]:.6f}"
+                        for k, b in self._boxes(full_w, full_h) if k in CLASSES]
+                lab = Path(self.save_dir) / "labels" / label
+                lab.mkdir(parents=True, exist_ok=True)
+                (lab / f"{safe}_{self.save_tag}.txt").write_text("\n".join(rows) + ("\n" if rows else ""))
+                out = Path(self.save_dir) / "images" / label
+            else:
+                out = Path(self.save_dir) / label
+            out.mkdir(parents=True, exist_ok=True)
             Image.fromarray(rgb).save(out / f"{safe}_{self.save_tag}.png")
             self.saved += 1
         if self._ros is None:
@@ -261,11 +306,13 @@ class OutletStation:
         # 렌더 제품·annotator를 풀지 않으면 다시 켤 때마다 1920x1080 렌더 대상이 쌓여 GPU 메모리가 바닥났다
         # (2026-12-01 10.10.0.2: 남은 VRAM 29 MiB, 카메라 창 FPS 0).
         product = getattr(self, "_product", None)
-        if self._annotator is not None and product is not None:
-            try:
-                self._annotator.detach([getattr(product, "path", product)])
-            except Exception:
-                pass
+        for annot in (self._annotator, self._box_annotator):
+            if annot is not None and product is not None:
+                try:
+                    annot.detach([getattr(product, "path", product)])
+                except Exception:
+                    pass
+        self._box_annotator = None
         if product is not None:
             try:
                 product.destroy()
