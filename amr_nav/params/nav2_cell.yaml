@@ -2,11 +2,13 @@
 # amcl 값은 amr_part/params/nav2_empty.yaml(2026-11-26 fake_amr 시험)에서 가져옴.
 amcl:
   ros__parameters:
-    alpha1: 0.2
-    alpha2: 0.2
-    alpha3: 0.2
-    alpha4: 0.2
-    alpha5: 0.2
+    # 운동 잡음: 시뮬레이터 오도메트리는 잡음이 없다(오차 모델링 안 함). 0.2면 차 밑에서 라이다가 가려질 때 yaw가
+    # 2° 흘러 mission이 차를 돌렸다(2026-12-01 cycle2) → 오도메트리를 더 믿게 0.02
+    alpha1: 0.02
+    alpha2: 0.02
+    alpha3: 0.02
+    alpha4: 0.02
+    alpha5: 0.02
     base_frame_id: "base_link"
     beam_skip_distance: 0.5
     beam_skip_error_threshold: 0.9
