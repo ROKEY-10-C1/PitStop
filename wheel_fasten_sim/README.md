@@ -6,10 +6,9 @@
 
 ```bash
 isaac_python -B wheel_fasten_sim/main.py
-isaac_python -B wheel_fasten_sim/main.py --vision
 ```
 
-기본 실행은 카메라 없는 RS080N과 144 mm 5축 헤드로 전후륜 4개를 체결한다. `--vision`은 같은 헤드에 손목 D455를 장착한 좌전륜 시험을 실행한다. 두 실행에 `--headless`를 붙일 수 있다. RGB-D 렌더에는 CUDA 지원 GPU가 필요하다.
+단독 시험은 RS080N과 144 mm 5축 헤드에 장착한 손목 D455로 좌전륜을 체결한다. GUI 없이 실행하려면 `--headless`를 붙인다. RGB-D 렌더에는 CUDA 지원 GPU가 필요하다.
 
 비전 실행의 RGB·Depth와 검출점을 보려면 별도 Bash 터미널에서 실행한다. 두 터미널은 같은 ROS 도메인과 RMW 구현을 사용한다.
 
@@ -22,18 +21,13 @@ ros_set
 
 ## 공정과 모듈
 
-좌우 체결 로봇은 차량 쪽을 향한 수평 진입축과 World +Z를 향한 소켓 1(`Axis_1`)을 공통 HOME 기준으로 사용한다. FK로 구한 기존 플랜지 위치를 기준으로 IK를 풀고, 물리 시작 전에 USD 관절 상태와 Drive 목표를 같은 각도로 기록한다. 단독·최적화·통합 체결은 첫 접근 전에 기존 PARK를 경유한다. 손목 카메라 프리뷰는 HOME에서 0° 위상을 유지하며 관측점으로 이동한 뒤 검출한 스터드에 맞춰 접근한다. Isaac Sim GUI에서 통합 USD를 직접 열 경우 `./omnigraph/run.sh --build`로 장면을 갱신한다.
+좌우 체결 로봇은 차량 쪽을 향한 수평 진입축과 World +Z를 향한 소켓 1(`Axis_1`)을 공통 HOME 기준으로 사용한다. FK로 구한 기존 플랜지 위치를 기준으로 IK를 풀고, 물리 시작 전에 USD 관절 상태와 Drive 목표를 같은 각도로 기록한다. 최적화·통합 체결은 첫 접근 전에 기존 PARK를 경유한다. 손목 카메라 프리뷰는 HOME에서 0° 위상을 유지하며 관측점으로 이동한 뒤 검출한 스터드에 맞춰 접근한다. Isaac Sim GUI에서 통합 USD를 직접 열 경우 `./omnigraph/run.sh --build`로 장면을 갱신한다.
 
 단독·최적화 시험의 전륜 가조립은 임시 Fixed Joint로 유지하며 안착 시 기존 휠 고정 관절로 교체한다.
 
-`main.py`는 두 실행의 진입점, `fastening.py`는 공통 상태 머신과 모션, `vision.py`는 촬영과 프레임 합의·전송, `monitor.py`는 화면 표시를 담당한다. 관측 거리는 `config.py`에서 0.26 m로 설정한다. `assets/`에는 로봇·헤드·D455 모델이 있고 `modeling/`과 `optimization/`에는 모델 생성과 성능 시험이 있다. 소형 헤드 USD는 기존 `wheel_fasten.usda`를 기반 레이어로 사용한다.
+`main.py`는 D455 단독 체결의 진입점, `fastening.py`는 공통 상태 머신과 모션, `vision.py`는 촬영과 프레임 합의·전송, `monitor.py`는 화면 표시를 담당한다. 관측 거리는 `config.py`에서 0.26 m로 설정한다. `assets/`에는 로봇·헤드·D455 모델이 있고 `modeling/`과 `optimization/`에는 모델 생성과 성능 시험이 있다. 소형 헤드 USD는 기존 `wheel_fasten.usda`를 기반 레이어로 사용한다.
 
-1. B에서 FL·FR 컨트롤러를 동시에 갱신한다. 후륜은 기존 림·링 타이어 구조를 런타임에 후륜 허브에 생성해 가결합을 모사한다.
-2. 관측한 스터드 축과 배열에 정렬하고, 실제 스핀들 회전수에 맞춰 피치 1.5 mm/rev로 전진한다. 안착 검증 후 소켓 관절을 해제하고 너트를 허브 Fixed Joint에 결합한다. 체결 이후 휠을 현재 자세에서 허브에 고정하는 관절로 조임 효과를 모사한다. 두 로봇의 안전 후퇴와 후륜 가결합 상태를 확인한다.
-3. C까지 AMR에 힘을 가하는 동안 좌우가 매거진에서 재장전한다. 후륜 가결합 유지 조건을 통과하면 현재 자세에 이송 유지 관절을 건다. 실제 포트와 소켓을 정렬한 뒤 공용 너트 에셋으로 새 배치를 생성한다. 이동 중 PhysX 강체 좌표로 차량·리프트·네 휠·타이어·전륜 너트의 상대 위치를 확인한다.
-4. C 정차와 재장전 완료가 확인되면 이송 유지 관절을 해제한다. 안정화 후 매거진 상부에서 실제 RL·RR 허브의 접근 자세로 이동해 같은 컨트롤러로 체결한다. 최종 PARK 복귀와 너트 유지 확인까지 끝나면 전체 `DONE`을 반환한다.
-
-`main.py`가 World와 하나의 물리 루프를 관리한다. `FastenTask.observe()`는 USD에서 자세를 읽고, `FastenController.update(dt)`는 IK와 드라이브를 갱신한다. `FastenCell`은 독립 시험의 공정 인터록을 관리한다. 통합 코드에서는 `wheel_cell/`을 Python 검색 경로에 두고, 로봇별 컨트롤러의 `request_fasten(corner)`, `request_reload()`, `result()`를 사용한다. 초기 체결을 외부에서 시작하려면 `autostart=False`로 생성한다. 물리 단위는 m·s이고 내부 각도는 rad, USD 드라이브는 deg·deg/s, USD 쿼터니언은 wxyz 순서다.
+단독 시험에서는 `vision_session.py`가 World와 물리 루프를 관리한다. 통합 셀은 로봇별 컨트롤러의 `request_fasten(corner)`, `request_reload()`, `result()`를 사용한다. 초기 체결을 외부에서 시작하려면 `autostart=False`로 생성한다. 물리 단위는 m·s이고 내부 각도는 rad, USD 드라이브는 deg·deg/s, USD 쿼터니언은 wxyz 순서다.
 
 ## 검증과 한계
 

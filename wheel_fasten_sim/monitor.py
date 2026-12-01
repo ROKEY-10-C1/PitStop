@@ -25,7 +25,7 @@ def read_frame(data):
 
 
 def display(frame, status):
-    text = f"{status.get('corner', '')} {status.get('state', 'Waiting for --vision')}".strip()
+    text = f"{status.get('corner', '')} {status.get('state', 'Waiting for vision fastening')}".strip()
     if frame is None:
         view = np.zeros((180, 640, 3), dtype=np.uint8)
     else:
