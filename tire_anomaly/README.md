@@ -120,7 +120,7 @@ python3 -m pytest tire_anomaly/tests/test_anomaly.py -q   # AUROC 계산, crop, 
 
 ## 판별 모델: YOLO, 맵 카메라 데이터 (2026-12-01)
 
-배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11n 결함 검출(`yolo11n_mapcap2`)**을 쓴다(2026-12-01 `yolo11s_mapcap3`에서 되돌림: 라이브 셀 프록시의 은색 차량 휠(`assets/vehicle/CN7_Wheel_205-55R16.usd`)을 정상인데도 11장 모두 NG(0.76~0.80)로 봐 교체 타이어만 계속 나갔다. 학습 촬영은 맵의 `tire_example` 타이어로 했다). 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
+배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11n 결함 검출(`yolo11n_mapcap2`)**을 쓴다(2026-12-01 `yolo11s_mapcap3`에서 되돌림: 라이브 셀(omnigraph)의 정상 타이어를 11장 모두 NG(0.76~0.80)로 봐 교체 타이어만 계속 나갔다. 라이브 프록시의 차량 휠 자산은 맵 `Wheel_16`을 복사한 것이라 메시·재질·자세가 같다. 원인은 조명·위치 등 촬영 조건 차이로 보고 조사 중). 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
 
 ### 모델 선정 과정 (요약)
 
