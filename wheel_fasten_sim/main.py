@@ -97,7 +97,7 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
     from isaacsim.core.api import World
     from isaacsim.core.utils.viewports import set_camera_view
     from pxr import PhysxSchema
-    from fastening import FastenCell, FastenController, FastenTask
+    from fastening import FastenCell, FastenController, FastenTask, author_phase_zero_home
 
     if not context.open_stage(str(HERE / stage_name)):
         raise RuntimeError(f"Could not load {stage_name}")
@@ -105,6 +105,8 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
         app.update()
     stage = context.get_stage()
     stage.SetEditTarget(stage.GetSessionLayer())
+    for side, label in ((1, "Left"), (-1, "Right")):
+        author_phase_zero_home(stage, f"/World/{label}FastenRobot", side)
     timeline = omni.timeline.get_timeline_interface()
     if wait_for_play:
         print("READY_FOR_PLAY", flush=True)
@@ -141,6 +143,11 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
 
     if not headless:
         set_camera_view(eye=[10., 7.5, 5.7], target=[4.1, 0., 1.0])
+    controller = (FastenController(FastenTask(stage, through)) if through in ("FL", "FR")
+                  else FastenCell(stage, through))
+    robots = controller.controllers if isinstance(controller, FastenCell) else (controller,)
+    for robot in robots:
+        robot.task.retain_prefit()
     world.reset()
     if fabric:
         print(
@@ -148,8 +155,6 @@ def _run_session(app, headless, through, context, wait_for_play, fabric, stage_n
             {key: settings.get(key) for key in WRITEBACK_KEYS},
             flush=True
         )
-    controller = (FastenController(FastenTask(stage, through)) if through in ("FL", "FR")
-                  else FastenCell(stage, through))
     stop_requested = False
 
     def on_stop(_event):

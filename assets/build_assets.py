@@ -1,6 +1,6 @@
 """Export the cell's AMR, car body, wheel and camera as standalone USD assets.
 
-The RS080N robot asset is map_fasten/assets/RS080N.usdc (Kawasaki khi_robot meshes).
+The RS080N robot asset is wheel_fasten_sim/assets/RS080N.usdc (Kawasaki khi_robot meshes).
 
 Source: the composed scene map/scene/wheel_cell.usda (order CN7_001, before the process starts).
 Every output file is self-contained (meshes and materials copied in), metres / kilograms, +Z up.

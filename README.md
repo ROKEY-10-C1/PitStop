@@ -7,12 +7,12 @@ Isaac Sim에서 CN7 차체 이송, 휠 장착, 너트 체결을 개발하고 검
 | 경로 | 역할 |
 |---|---|
 | [`wheel_mount_sim/`](wheel_mount_sim/README.md) | 좌전륜 장착 단독 시험. Kawasaki RS080N과 SCHUNK 트레드 클램프 |
-| [`wheel_fasten_sim/`](wheel_fasten_sim/wheel_fasten.usda) | 너트 체결 시뮬레이션의 새 위치. B 정차점의 정지 USD를 Isaac Sim에서 열어 확인할 수 있다. |
-| [`map_fasten/`](map_fasten/README.md) | 기존 너트 체결 동작 시험과 Kawasaki RS080N·5축 체결기 에셋 |
+| [`wheel_fasten_sim/`](wheel_fasten_sim/README.md) | 너트 체결 시뮬레이션, 체결 제어와 RS080N 에셋 |
+| [`map_fasten/`](map_fasten/README.md) | 보존용 초기 너트 체결 실험 |
 | [`wheel_cell/`](wheel_cell/README.md) | 전체 조립 셀 생성·실행·물리 검증과 공용 제어 코드 |
 | [`wheel_cell/HANDOVER.md`](wheel_cell/HANDOVER.md) | 장착 완료 휠의 허브 기준 상태, 스터드 데이터와 체결기 설계 사양 |
 | [`scene/`](scene/README.md) | 전체 조립 셀의 USD 시작 장면과 공장·재질·주문별 레이어 |
-| [`assets/`](assets/README.md) | 차체, 휠, AMR, 카메라 공용 USD 모델 (RS080N은 `map_fasten/assets/`) |
+| [`assets/`](assets/README.md) | 차체, 휠, AMR, 카메라 공용 USD 모델 (RS080N은 `wheel_fasten_sim/assets/`) |
 | [`docs/`](docs/PROGRESS.md) | 공정 검증 기록과 참고 이미지 |
 | [`docs/RUNTIME_STRATEGY.md`](docs/RUNTIME_STRATEGY.md) | 시스템 아키텍처, 실행 모드, ROS2·데이터 수집 구조 |
 
@@ -26,8 +26,8 @@ Isaac Sim에서 CN7 차체 이송, 휠 장착, 너트 체결을 개발하고 검
 
 # 좌전륜 장착 단독 시험 (실행 방법은 wheel_mount_sim/README.md)
 
-# 좌전륜 너트 체결 단독 시험
-~/isaacsim/python.sh -B map_fasten/fasten_pose_check.py
+# 좌전륜 너트 체결 시험
+isaac_python -B wheel_fasten_sim/main.py --through FL
 ```
 
 ## 커밋 메시지

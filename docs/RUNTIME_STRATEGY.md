@@ -130,7 +130,7 @@
 
 단계 이름:
 - 장착: `approach`, `grip`, `lift`, `pull_in`, `upright`, `align`, `insert`, `release`, `retract`, `return` (GOALS.md 셀 단계표)
-- 체결: [체결 README](../map_fasten/README.md)의 STEP
+- 체결: 독립 B→C 시험의 [체결 제어 흐름](../wheel_fasten_sim/README.md#공정과-모듈) 참고
 - AMR: `pick_buffer`, `travel`, `dock_B`, `undock`, `place_buffer`
 
 ```sql

@@ -491,6 +491,9 @@ def author_fasten(stage):
         stage.DefinePrim(path).GetReferences().AddReference(rel, path)
         if not stage.GetPrimAtPath(path + ("/link_6" if "Robot" in path else "")):
             raise RuntimeError("체결 장면 참조 실패: " + path)
+    from cn7_common.fasten import author_phase_zero_home
+    for side, label in ((1, "Left"), (-1, "Right")):
+        author_phase_zero_home(stage, f"/World/{label}FastenRobot", side)
     for path in FACTORY_FASTEN:
         prim = stage.GetPrimAtPath(path)
         if prim:

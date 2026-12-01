@@ -8,7 +8,7 @@ import numpy as np
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics
 from scipy.spatial.transform import Rotation
 
-from fastening import FastenCell, FastenController, FastenTask, Settings, set_initial_pose
+from fastening import FastenCell, FastenController, FastenTask, Settings, author_phase_zero_home
 
 FASTEN_DIR = Path(__file__).resolve().parents[1]
 SOURCE = FASTEN_DIR / "wheel_fasten_compact.usda"
@@ -62,35 +62,6 @@ def build_template():
     return stage.GetRootLayer(), baseline
 
 
-def authored_home(stage, root, config):
-    q_deg = config["home_deg"]
-    if q_deg is None:
-        return
-    from fastening import ASSETS
-    from robot import Arm
-    arm = Arm(ASSETS / "rs080n.urdf")
-    q = np.deg2rad(q_deg)
-    if np.any(q < arm.lower) or np.any(q > arm.upper):
-        raise ValueError("HOME exceeds joint limits")
-    robot = root + ROBOT
-    cache = UsdGeom.XformCache()
-    pose = lambda name: cache.GetLocalToWorldTransform(stage.GetPrimAtPath(robot + name))
-    inverse = pose("/link_6").GetInverse()
-    # The loaded rotors and nuts are sibling rigid bodies, so move them with the flange.
-    relative = {name: pose(name)*inverse for name in
-                (f"/Head/Axis_{i}/{part}" for i in range(5) for part in ("Rotor", "Nut"))}
-    for i, (p, r, _) in enumerate(arm.fk(np.zeros(3), q), 1):
-        set_initial_pose(stage.GetPrimAtPath(f"{robot}/link_{i}"), p, r)
-        stage.GetPrimAtPath(f"{robot}/Joints/joint_{i}").GetAttribute(
-            "drive:angular:physics:targetPosition").Set(float(q_deg[i-1]))
-    cache.Clear()
-    flange = pose("/link_6")
-    for name, transform in relative.items():
-        prim = stage.GetPrimAtPath(robot + name)
-        local = transform * flange * cache.GetLocalToWorldTransform(prim.GetParent()).GetInverse()
-        set_initial_pose(prim, np.asarray(local.ExtractTranslation()), FastenTask._rotation_matrix(local))
-
-
 def installation_error(config):
     if abs(config["mag_delta_xyz_m"][2]) > 1e-6:
         return "Fixed-height magazine stand must rest on the floor; vertical offset is infeasible"
@@ -124,7 +95,7 @@ def place_candidate(stage, root, config, baseline):
     joint.GetBody0Rel().SetTargets([])
     joint.GetExcludeFromArticulationAttr().Set(False)
     joint.GetLocalPos0Attr().Set(Gf.Vec3f(*layout_position(stage, root + ROBOT + "/base_link")))
-    authored_home(stage, root, config)
+    author_phase_zero_home(stage, root + ROBOT, 1, config["home_deg"])
 
 
 def localize(stage, root, old):
@@ -238,9 +209,11 @@ def run_batch(app, template, configs, baseline, gui=False, on_result=None, timeo
         if gui:
             UsdLux.DomeLight.Define(stage, "/World/PreviewLight").CreateIntensityAttr(700.)
             set_camera_view(eye=[8., 8., 5.], target=[3., 1., 1.])
+        tasks = [FastenTask(stage, root=root) for root in roots]
+        for task in tasks:
+            task.retain_prefit()
         world.reset()
-        for root, config in zip(roots, configs):
-            task = FastenTask(stage, root=root)
+        for root, config, task in zip(roots, configs, tasks):
             controller = TrialController(task, config)
             simulator_view = tensors.create_simulation_view("numpy")
             view = simulator_view.create_articulation_view(task.robot)
