@@ -108,6 +108,15 @@ def observation_pose(task, camera):
     return lens_world - rotation @ np.array(lens.ExtractTranslation()), rotation
 
 
+def observation_pose_hub(task):
+    """진단용 공칭 허브 중심(B 도킹, LAYOUT)과 바깥 방향."""
+    from cn7_common.cell.fitment import WHEELBASE, half_track
+    from cn7_common.cell.layout import LAYOUT
+    axle_x = WHEELBASE / 2 if task.corner.startswith("F") else -WHEELBASE / 2
+    return (np.array([LAYOUT.dock_x + axle_x, task.side * half_track(axle_x), LAYOUT.work_hub_z]),
+            np.array([0., float(task.side), 0.]))
+
+
 class VisionFasten:
     """한 체결 로봇의 관측 단계. plant._fasten_tick이 컨트롤러 대신 매 스텝 step(dt)를 부른다."""
 
@@ -219,6 +228,7 @@ class VisionFasten:
                 return
             self.enter("CAPTURE")
             self.frames, self.centers, self.last_read, self.last_seen = 0, [], -1., None
+            self.log = []
             self._attach()                                  # 안에서 release가 소유를 비우므로 붙인 뒤에 잡는다
             _CAMERA["owner"] = self
             return
@@ -239,8 +249,10 @@ class VisionFasten:
             f.metrics["vision"] = {"attempts": self.attempt, "frames": self.frames, "selected_turn_deg": turn,
                                    "hub_xyz_m": target[0].xyz.tolist(), "correction": self.correction}
             self.state = "IDLE"
-            carb.log_warn("[CellGraph] 체결 %s 비전 합의(시도 %d, 프레임 %d) → APPROACH"
-                          % (f.task.corner, self.attempt, self.frames))
+            hub, _ = observation_pose_hub(f.task)
+            carb.log_warn("[CellGraph] 체결 %s 비전 합의(시도 %d, 프레임 %d) → APPROACH, 허브 공칭 대비 %s mm"
+                          % (f.task.corner, self.attempt, self.frames,
+                             np.round((target[0].xyz - hub) * 1000, 1).tolist()))
         elif self.frames >= MAX_OBSERVATION_FRAMES:
             self._recenter()
 
@@ -283,6 +295,8 @@ class VisionFasten:
         from wheel_fasten_sim.vision import observation_consensus, reliable_hub_center
         from wheel_fasten_sim.vision_geometry import to_world
         result = estimate(config.ObservationMode.FASTEN, rgb, depth, k, int(self.time * 1e9))
+        self.log.append("%s/%s/%s" % (result.quality, result.detected_feature_count,
+                                      (result.failure_reason or "")[:40]))   # 진단: 품질/검출 수/사유
         center = reliable_hub_center(result)
         if center is not None:
             self.centers.append(center)
@@ -302,6 +316,8 @@ class VisionFasten:
         from wheel_fasten_sim.config import MAX_OBSERVATION_RETRIES, OBSERVATION_MAX_SHIFT_M, OBSERVATION_MIN_SHIFT_M
         from wheel_fasten_sim.vision import observation_center
         self.release()
+        carb.log_warn("[CellGraph] 체결 %s 비전 시도 %d 합의 실패: 프레임 %s, 중심 %d개"
+                      % (self.f.task.corner, self.attempt, self.log, len(self.centers)))
         if self.attempt > MAX_OBSERVATION_RETRIES:
             raise RuntimeError("RGB-D agreement failed after %d attempts" % self.attempt)
         centering = observation_center(self.centers, self.k, self.optical_rotation)
