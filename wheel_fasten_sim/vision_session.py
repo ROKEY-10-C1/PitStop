@@ -152,7 +152,7 @@ def unexpected_contacts(task, contacts, state):
         yield {"pair": paths, "separation_mm": float(1000 * separation)}
 
 
-def run_session(app, context, headless, wait_for_play, corner, monitor):
+def run_session(app, context, headless, wait_for_play, corner, monitor, start_monitor=None):
     from isaacsim.core.api import World
     from isaacsim.core.utils.viewports import set_camera_view
     from omni.physx import get_physx_simulation_interface
@@ -229,17 +229,20 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
                 state = controller.update(1 / hz)
                 if state != last:
                     print(f"{state} {step / hz:.3f}s", flush=True)
-                    monitor.state(corner, state, controller.message)
                     if state == "RUN_DOWN":
                         metrics["entry_error"] = score(task, "entry")
                     if state == "RETRACT":
                         metrics["seat_error"] = score(task, "seat")
+                    monitor.state(corner, state, controller.message, seat_error=metrics.get("seat_error"))
                     last = state
                 if state in ("DONE", "FAILED"):
                     status, reason = state, controller.message
                     break
             elif step == settle_steps:
                 metrics["observation_j4_j6_travel_deg"] = queue_direct_observation(controller, position, rotation)
+                monitor.state(corner, "OBSERVATION_MOVE", attempt=1)
+                if start_monitor is not None and not headless:
+                    start_monitor()
             elif step / hz > observation_deadline:
                 raise RuntimeError("OBSERVATION motion timed out")
             elif step > settle_steps and controller.move(1 / hz):
@@ -249,7 +252,8 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
                 attempt = len(observations) + 1
                 if observation_started is None:
                     observation_started = perf_counter()
-                monitor.state(corner, "OBSERVATION", attempt=attempt, correction=correction, observation=None)
+                monitor.state(corner, "OBSERVATION", attempt=attempt, correction=correction,
+                              observation=None, last_detection=None)
                 print(f"OBSERVATION {step / hz:.3f}s", flush=True)
                 target, observation = capture_target(
                     controller, camera, VISION_RESOLUTION, round(step * 1e9 / hz), monitor.frame, attempt)
@@ -257,7 +261,12 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
                 metrics["vision_observation"] = dict(observation, attempts=attempt)
                 if world.is_stopped() or not app.is_running():
                     break
-                monitor.state(corner, "OBSERVATION", observation=observation)
+                frames = observation.get("frames")
+                last_detection = frames[-1] if frames else {}
+                monitor.state(corner, "VALIDATE", observation={
+                    key: value for key, value in observation.items() if key != "frames"
+                }, last_detection={key: last_detection[key] for key in ("quality", "detected", "reason")
+                                   if key in last_detection})
                 if target is not None:
                     observation_finished = perf_counter()
                     metrics["hub_xyz_m"] = target[0].xyz.tolist()
