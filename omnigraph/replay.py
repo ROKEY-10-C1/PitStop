@@ -14,6 +14,7 @@ import time
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
 REC_HZ = 30.
+SENSOR_ROOT = "/World/MountCams"
 ROOTS = ("/World/Live", "/World/LeftFastenRobot", "/World/RightFastenRobot", "/World/RailLeft", "/World/RailRight",
          "/World/ReloadedNuts")
 KINEMATIC = ("/World/RosAmr", "/World/RosAmr/Hanger", "/World/RosAmr2", "/World/RosAmr2/Hanger",
@@ -39,6 +40,9 @@ class Recorder:
         self.next_t = 0.
         self.scan_t = -1.
         self.watch_vis = []
+        self.sensor_prims = []               # 장착 센서 외형·카메라(/World/MountCams, USD 자세)
+        self.ui = []                         # 프레임마다 센서 창 상태 {key: [보임, 글자]}
+        self.ui_meta = {}                    # key → 창 제목·카메라·위치
 
     def _scan(self):
         cache = UsdGeom.XformCache()
@@ -62,6 +66,16 @@ class Recorder:
             fitted = self.stage.GetPrimAtPath(f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}/Fitted")
             vis += [str(c.GetPath()) for c in (fitted.GetChildren() if fitted else [])]
         self.watch_vis = [p for p in vis if self.stage.GetPrimAtPath(p)]
+        # 장착 센서(2026-12-01): 외형·카메라 자세와 레이저 빔 보이기도 기록해 재생에서 창과 함께 보인다
+        cams = self.stage.GetPrimAtPath(SENSOR_ROOT)
+        self.sensor_prims = []
+        for p in (Usd.PrimRange(cams) if cams else []):
+            if p == cams:
+                continue
+            if p.GetAttribute("xformOp:transform").IsValid():
+                self.sensor_prims.append(str(p.GetPath()))
+            if p.GetName() in ("Fan", "Line"):
+                self.watch_vis.append(str(p.GetPath()))
 
     def step(self, t):
         if t + 1e-9 < self.next_t:
@@ -78,10 +92,19 @@ class Recorder:
                 m = Gf.Matrix4d(1.).SetScale(s) * _quat_matrix(r["position"], r["rotation"])
                 world[path] = m
         cache = UsdGeom.XformCache()
-        for path in KINEMATIC:
+        for path in (*KINEMATIC, *self.sensor_prims):
             prim = self.stage.GetPrimAtPath(path)
             if prim:
                 world[path] = Gf.Matrix4d(cache.GetLocalToWorldTransform(prim))
+        ui = {}
+        try:
+            from cell_runtime import sensors
+            for key, w in sensors.UI.items():
+                self.ui_meta[key] = dict(title=w["title"], path=w["path"], px=w["px"], py=w["py"])
+                ui[key] = [w["on"], w["text"]]
+        except Exception:
+            pass
+        self.ui.append(ui)
         vis = {}
         # 몸체(너트 포함)도 보이기를 기록한다: 체결 로봇 헤드·재장전 너트는 언도크 때 숨겨져, 기록하지 않으면 재생 내내
         # 마지막 상태(숨김)로 남았다(2026-11-30 사용자: 끝의 너트 체결 장면 재생 오류)
@@ -93,8 +116,9 @@ class Recorder:
 
 
 class Player:
-    def __init__(self, stage, frames, speed=1.):
+    def __init__(self, stage, frames, speed=1., ui=None, ui_meta=None):
         self.stage, self.frames, self.speed = stage, frames, speed
+        self.ui, self.ui_meta = ui or [], ui_meta or {}
         self.layer = stage.GetSessionLayer()
         self.authored = {}                                   # path → 원래 session에 있던 (order, visibility)
         self.wall0 = time.perf_counter()
@@ -136,8 +160,27 @@ class Player:
         print("REPLAY %d frames, %.1f s of sim, %d prims, speed x%.1f" % (len(frames), self.t1 - self.t0,
               len(self.paths), speed), flush=True)
 
+    def _windows(self):
+        """녹화한 센서 창(손목 RGB·레이저 확대)을 그 프레임 상태로: 보이기·글자."""
+        if self.index >= len(self.ui):
+            return
+        try:
+            from cell_runtime import sensors
+        except Exception:
+            return
+        state = self.ui[self.index]
+        for key, m in self.ui_meta.items():
+            on, text = state.get(key, [False, ""])
+            sensors.window(key, m["title"], m["path"], on, m["px"], m["py"], text)
+
     def clear(self):
         """재생이 쓴 값을 지우고 원래 session 값으로 되돌린다(다음 Play가 원래 자세에서 시작하도록)."""
+        try:
+            from cell_runtime import sensors
+            for key, m in self.ui_meta.items():
+                sensors.window(key, m["title"], m["path"], False, m["px"], m["py"])
+        except Exception:
+            pass
         with Sdf.ChangeBlock():
             for path, old in self.authored.items():
                 spec = self.layer.GetPrimAtPath(path)
@@ -185,10 +228,11 @@ class Player:
                 if attr is None:
                     attr = Sdf.AttributeSpec(spec, "visibility", Sdf.ValueTypeNames.Token)
                 attr.default = token
+        self._windows()
 
 
 # ---- 파일 저장·불러오기 (docs/replay/*.npz) ----
-def save(frames, path, meta=None):
+def save(frames, path, meta=None, ui=None, ui_meta=None):
     """기록을 압축 npz로: 시각(N), 경로(P), World 행렬(N, P, 4, 4, 없으면 NaN), 보이기(N, V: 1 보임, 0 숨김, 255 없음)."""
     import json
     import numpy as np
@@ -204,7 +248,8 @@ def save(frames, path, meta=None):
         for p, token in v.items():
             vis[k, vi[p]] = 0 if token == "invisible" else 1
     np.savez_compressed(path, t=np.array([f[0] for f in frames]), paths=np.array(paths), mats=mats,
-                        vpaths=np.array(vpaths), vis=vis, meta=np.array(json.dumps(meta or {}, ensure_ascii=False)))
+                        vpaths=np.array(vpaths), vis=vis, meta=np.array(json.dumps(meta or {}, ensure_ascii=False)),
+                        ui=np.array(json.dumps({"frames": ui or [], "meta": ui_meta or {}}, ensure_ascii=False)))
 
 
 def load(path):
@@ -219,4 +264,8 @@ def load(path):
                  for i, p in enumerate(paths) if not np.isnan(mats[k, i, 0, 0])}
         v = {p: ("invisible" if vis[k, i] == 0 else "inherited") for i, p in enumerate(vpaths) if vis[k, i] != 255}
         frames.append((float(t), world, v))
-    return frames, json.loads(str(d["meta"]))
+    meta = json.loads(str(d["meta"]))
+    if "ui" in d.files:                                     # 센서 창(2026-12-01부터 기록)
+        u = json.loads(str(d["ui"]))
+        meta["_ui"], meta["_ui_meta"] = u.get("frames", []), u.get("meta", {})
+    return frames, meta

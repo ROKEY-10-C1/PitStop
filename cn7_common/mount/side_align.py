@@ -133,8 +133,12 @@ class AlignSteps:
         prev = None
         # 기본 2회. 레이저가 잰 그리퍼 안 휠 위치가 직전과 LASER_STABLE_MM 넘게 다르면(휠이 아직 미끄러지는 중)
         # LASER_MAX_PASSES까지 더 한다. 판단은 센서 값만 쓴다(2026-11-29 레일 셀: 이동 뒤 집게 안에서 2 mm 밀린 휠).
+        self.laser_status = dict(passes=passes, max=max(passes, LASER_MAX_PASSES), stable_mm=LASER_STABLE_MM,
+                                 it=0, change_mm=None)      # 화면 표시용(omnigraph/cell_runtime/sensors.py), 제어에 안 씀
         for it in range(max(passes, LASER_MAX_PASSES)):
             R_GW, p_GW = self.laser_measure()
+            change = None if prev is None else float(np.linalg.norm(p_GW-prev))*1000
+            self.laser_status.update(it=it+1, change_mm=change)
             if it >= passes and prev is not None and np.linalg.norm(p_GW-prev) <= LASER_STABLE_MM/1000.:
                 break
             prev = np.array(p_GW, float).copy()
