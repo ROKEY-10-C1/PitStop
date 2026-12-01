@@ -144,8 +144,8 @@ class PickSteps:
             raise StopSide(f"no grip force ({jf:.0f} N)", "pick")
         self.lock_bottom()
         jq = self.av.get_dof_positions()[0]
-        # 넓은 슈(기본, MOUNT_WIDE_SHOE)는 원호 끝이 먼저 닿아 잡은 자리 조가 3–5 mm 벌어져 있다: 미끄럼 판정은 잡은 자리 대비 변화로
-        self.jaw_q_grip = float(jq[self.JR]) if S.WIDE_SHOE else 0.
+        # 넓은 슈는 원호 끝이 먼저 닿아 잡은 자리 조가 3–5 mm 벌어져 있다: 미끄럼 판정은 잡은 자리 대비 변화로
+        self.jaw_q_grip = float(jq[self.JR])
         self.event("gripped", close_s=round(t_contact, 3), jaw_mm=[round(float(jq[self.JR])*1000, 2),
                                       round(float(jq[self.dofs.index("JawLSlide")])*1000, 2)],
                    bottom_mm=None if self.JB is None else round(float(jq[self.JB])*1000, 2))

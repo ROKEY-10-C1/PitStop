@@ -330,7 +330,7 @@ class AlignSteps:
         if meas is None and STUD_SEARCH_DEG:
             # 찾으며 돌리기(2026-12-01 시험 셀, MOUNT_STUD_SEARCH_DEG): 34 mm에서 보이는 범위가 약 ±10°라 0 → +S → −S → +2S → −2S
             # 자리에서 다시 찍고 보이면 멈춘다(S 16°면 ±42°를 덮음, 스터드 5개라 ±36°면 충분). 넓은 슈·아래 끝 손가락
-            # (MOUNT_WIDE_SHOE=1)이어야 큰 회전에도 조 손가락이 휠하우스 라이너에 안 걸린다
+            # (유일한 슈 모양)이라 큰 회전에도 조 손가락이 휠하우스 라이너에 안 걸린다
             ax_s = self.grip_frame()[0][:, 2] if axis_w is None else axis_w
             for target in (STUD_SEARCH_DEG, -STUD_SEARCH_DEG, 2*STUD_SEARCH_DEG, -2*STUD_SEARCH_DEG):
                 self.stud_status.update(t=self.env.t, text="Stud phase (D405): not visible\nsearching, rotate to %+.0f deg" % target)

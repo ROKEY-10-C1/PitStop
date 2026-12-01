@@ -852,7 +852,7 @@ def arc_block(stage, path, r0, r1, a0, a1, z0, z1, to_flange, rgb, n=12):
 
 def mount_gripper(stage, path):
     """Parked visual of the PHL-W 63-080-S, with the two shoes at the tread diameter.
-    The shoes follow the physics gripper (cn7_common/mount/scene.py): wide shoe by default (MOUNT_WIDE_SHOE)."""
+    The shoes follow the physics gripper (cn7_common/mount/scene.py): wide shoe."""
     repo = str(Path(__file__).resolve().parents[1])
     if repo not in sys.path:
         sys.path.insert(0, repo)
@@ -870,10 +870,6 @@ def mount_gripper(stage, path):
     for side, name in ((-1, "Left"), (1, "Right")):
         jaw = path+"/"+name
         box(stage, jaw+"/Slide", (side*.267,0,.1612), (.10,.12,.025), BRUSHED)
-        if not S.WIDE_SHOE:
-            box(stage, jaw+"/Finger", (side*.324,0,.276), (.025,.10,.22), ALLOY)
-            box(stage, jaw+"/Shoe", (side*.31,0,.32), (.012,.090,.155), RUBBER)
-            continue
         # same angles as scene.robot(): shoe from WIDE_LOW deg below to WIDE_UP deg above horizontal,
         # finger an 8 deg arc right under the shoe's lower end, lip over the original narrow range
         lo, up = radians(90.-S.WIDE_LOW), radians(90.+S.WIDE_UP)
