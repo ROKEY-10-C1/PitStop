@@ -6,12 +6,14 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 from urllib.parse import urlparse, unquote, parse_qs
 import uuid
 import webbrowser
 from .catalogue import catalogue
 from .domain import experiment, export_config, launch_guide, validate_pose, same_conditions
 from .importers import import_record, strict_json
+from .mcap_import import import_mcap, MAX_MCAP_BYTES
 
 STATIC=Path(__file__).resolve().parent/'static'
 MAX_BODY=12*1024*1024
@@ -75,6 +77,22 @@ def handler(store,live=None):
         def do_POST(self):
             if not self.local():return self.send(403,{'error':'로컬 동일 출처 요청만 허용합니다.'})
             try:
+                if urlparse(self.path).path=='/api/import-mcap':
+                    if self.headers.get('Content-Type','').split(';')[0]!='application/octet-stream':
+                        return self.send(415,{'error':'MCAP 바이너리 파일이 필요합니다.'})
+                    length=int(self.headers.get('Content-Length','0'))
+                    if not 0<length<=MAX_MCAP_BYTES:
+                        return self.send(413,{'error':'MCAP 파일은 128 MB 이하여야 합니다.'})
+                    payload={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+                    with tempfile.SpooledTemporaryFile(max_size=4*1024*1024,mode='w+b') as source:
+                        remaining=length
+                        while remaining:
+                            block=self.rfile.read(min(1024*1024,remaining))
+                            if not block:raise ValueError('파일 전송이 중단되었습니다.')
+                            source.write(block);remaining-=len(block)
+                        source.seek(0)
+                        record=import_mcap(source,payload,live.config if live else None)
+                    return self.send(201,store.put('imported',record))
                 if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(415,{'error':'JSON 요청이 필요합니다.'})
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<length<=MAX_BODY:return self.send(413,{'error':'파일은 12 MB 이하여야 합니다.'})

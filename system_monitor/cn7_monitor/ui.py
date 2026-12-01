@@ -23,7 +23,10 @@ from .process_view import ProcessTimeline, STEPS, WORK_STATES, resolve_step
 from .fleet import Fleet
 from .fleet_widgets import FleetTimeline, FactoryMap
 from .rail_observer import RailObserver, LABELS
-from .actuator_view import ActuatorPage
+from .cell_progress import CellProgress,TITLES
+from .cell_widgets import CellMap,MapFrame,RobotFlows,STATUS_COLORS,STATUS_NAMES
+from .actuator_view import ActuatorPage,config_root
+from .rail_positions import default_map_config,validate_map_config
 from .db_view import DbPage
 
 COLORS = {"UNBOUND":"#64748b","UNKNOWN":"#94a3b8","STALE":"#f59e0b","ERROR":"#fb7185",
@@ -81,6 +84,20 @@ def panel(title=None):
     layout = QVBoxLayout(frame);layout.setContentsMargins(18,16,18,16);layout.setSpacing(10)
     if title:layout.addWidget(label(title,"section"))
     return frame, layout
+
+class CompactLabel(QLabel):
+    """Keep long live values inside their own row; full value remains in tooltip."""
+    def __init__(self,text='',lines=1):
+        super().__init__();self.full_text='';self.lines=lines
+        self.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(21*lines);self.setText(text)
+    def setText(self,text):
+        self.full_text=str(text);self.setToolTip(self.full_text);self.fit_text()
+    def fit_text(self):
+        parts=self.full_text.splitlines()[:self.lines]
+        super().setText('\n'.join(self.fontMetrics().elidedText(x,Qt.TextElideMode.ElideRight,max(20,self.width()-4)) for x in parts))
+    def resizeEvent(self,event):
+        self.fit_text();super().resizeEvent(event)
 
 def table(headers):
     w=QTableWidget(0,len(headers));w.setHorizontalHeaderLabels(headers)
@@ -230,8 +247,8 @@ class MainWindow(QMainWindow):
         self.connection="DISCONNECTED";self.connection_text="ROS2 연결 전"
         self.local_metrics={};self.last_event_count=0;self.last_signal_filter=""
         self.bindings=load_config(self.config_path)
-        self.store=Store(self.bindings);self.shared_store=Store(self.bindings);self.fleet=Fleet(self.bindings);self.rail_observer=RailObserver(self.bindings);self.logging_path=None
-        self.setWindowTitle("CN7 중앙 시스템 모니터");self.setMinimumSize(1120,740)
+        self.store=Store(self.bindings);self.shared_store=Store(self.bindings);self.fleet=Fleet(self.bindings);self.rail_observer=RailObserver(self.bindings);self.cell_progress=CellProgress(self.bindings);self.logging_path=None
+        self.setWindowTitle("CN7 중앙 시스템 모니터");self.setMinimumSize(1120,820)
         screen=QApplication.primaryScreen()
         available=screen.availableGeometry() if screen else QRectF(0,0,1536,960)
         self.resize(max(1120,min(1480,int(available.width())-32)),max(740,min(900,int(available.height())-56)))
@@ -252,6 +269,7 @@ class MainWindow(QMainWindow):
         self.tabs=QTabWidget();layout.addWidget(self.tabs,1)
         self.build_overview();self.build_explorer();self.build_system();self.db_page=DbPage(db_url);self.tabs.addTab(self.db_page,"DB 조회");self.build_settings()
         self.actuator_page=ActuatorPage(self);self.tabs.insertTab(1,self.actuator_page,'액추에이터 분석')
+        self.cell_progress=self.make_cell_progress(self.bindings)
         self.actuator_page.reconnectRequested.connect(self.reconnect_actuator)
         self.footer=label("","muted");layout.addWidget(self.footer)
         self.system_worker=SystemWorker();self.system_worker.metrics.connect(self.on_metrics);self.system_worker.start()
@@ -259,53 +277,41 @@ class MainWindow(QMainWindow):
         if auto_connect:QTimer.singleShot(100,self.connect_ros)
 
     def build_overview(self):
-        page=QWidget();outer=QVBoxLayout(page);outer.setContentsMargins(0,6,0,0);outer.setSpacing(7)
-        top=QHBoxLayout();top.setSpacing(8)
-        card,box=panel();box.setContentsMargins(12,9,12,9);box.setSpacing(4);box.addWidget(label("레일 셀 · 공정 실시간 모니터","section"))
-        pick=QHBoxLayout();pick.addWidget(label("상세보기 차량","muted"));self.vehicle_picker=QComboBox()
-        self.vehicle_picker.setMinimumWidth(210);self.vehicle_picker.currentIndexChanged.connect(self.pick_vehicle);pick.addWidget(self.vehicle_picker,1)
-        box.addLayout(pick)
-        self.current_stage=label("현재 단계 미수신");self.current_stage.setStyleSheet("font-size:23px;font-weight:700;");box.addWidget(self.current_stage)
-        self.current_state=label("연결 대기");box.addWidget(self.current_state)
-        self.current_detail=label("B 도킹 식별 신호와 명령·응답을 기다립니다.");self.current_detail.setStyleSheet('font-size:12px;color:#bdcde2;');box.addWidget(self.current_detail)
-        self.current_recipe=label("","muted");self.current_recipe.hide();box.addWidget(self.current_recipe)
-        devices=QGridLayout();devices.setSpacing(3);self.device_labels={}
-        for i,(key,title) in enumerate((('ml','좌 장착'),('mr','우 장착'),('fl','좌 체결'),('fr','우 체결'),('rail.left','좌 레일'),('rail.right','우 레일'))):
-            widget=label(title+' · 미수신');widget.setMinimumHeight(24)
-            devices.addWidget(widget,i//2,i%2);self.device_labels[key]=widget
-        box.addLayout(devices)
-        self.current_observed=label("","muted");box.addWidget(self.current_observed)
-        top.addWidget(card,4)
-        map_card,map_box=panel("레일 셀 배치도 · 위치는 개념 표시");map_box.setContentsMargins(10,8,10,8);map_box.setSpacing(3);self.factory_map=FactoryMap(compact=True);map_box.addWidget(self.factory_map,1)
-        top.addWidget(map_card,6);outer.addLayout(top,3)
-        card,box=panel();box.setContentsMargins(12,9,12,9);box.setSpacing(5);box.addWidget(label("차량별 현재 작업 단계 · 색은 차량마다 고정","section"))
-        self.timeline=FleetTimeline();scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(self.timeline)
-        self.timeline_scroll=scroll;scroll.setFixedHeight(120);box.addWidget(scroll)
-        self.timeline.setToolTip("빨강 → 파랑 → 노랑 → 초록 → 주황 → 하늘색 순환 배정 · 차량별 색 고정 · 색이 반복되면 ID로 구분");outer.addWidget(card)
-        self.fleet_table=table(["차량 / 화살표 색","관측 작업 단계","작업 상태","지도 구역","마지막 이벤트"])
-        for col,width in [(0,250),(1,260),(2,180),(3,180)]:self.fleet_table.setColumnWidth(col,width)
-        self.fleet_table.verticalHeader().setDefaultSectionSize(24);self.fleet_table.horizontalHeader().setFixedHeight(28);self.fleet_table.setMinimumHeight(174);self.fleet_table.cellClicked.connect(self.pick_table_vehicle)
-        outer.addWidget(self.fleet_table,2)
-        # /amr/feedback: 몇 번 AMR이 경로의 어느 과정에 있는지(그래프 런타임이 10 Hz로 발행)
-        self.amr_table=table(["AMR","차량","지금 과정","단계","위치","속도 m/s","리프트 m","안전","마지막"])
-        for col,width in [(0,90),(1,110),(2,200),(3,70),(4,190),(5,80),(6,80),(7,80)]:self.amr_table.setColumnWidth(col,width)
-        self.amr_table.verticalHeader().setDefaultSectionSize(24);self.amr_table.horizontalHeader().setFixedHeight(28)
-        self.amr_table.setMinimumHeight(90);self.amr_table.setToolTip("/amr/feedback 수신 · 3초 넘게 안 오면 마지막 관측으로 표시")
-        outer.addWidget(self.amr_table,1)
-        self.fleet_note=label("지도는 수신 단계의 해당 구역을 표시합니다. 차량의 실제 연속 위치를 추정하지 않습니다.","muted")
-        self.fleet_note.hide()
-        self.overview_page=page;self.tabs.addTab(page,"공정 개요")
-
-    def pick_vehicle(self):
-        key=self.vehicle_picker.currentData()
-        if key in self.fleet.vehicles:self.store=self.fleet.vehicles[key].store
-
-    def pick_table_vehicle(self,row,column):
-        if row<len(self.fleet_rows):
-            index=self.vehicle_picker.findData(self.fleet_rows[row]['id'])
-            if index>=0:self.vehicle_picker.setCurrentIndex(index)
+        page=QWidget();outer=QVBoxLayout(page);outer.setContentsMargins(0,5,0,0);outer.setSpacing(7)
+        self.cell_identity=CompactLabel('단일 차량 · 도킹 전 전륜 파지 신호 대기');self.cell_identity.setStyleSheet('font-size:12px;color:#afc3df;');outer.addWidget(self.cell_identity)
+        top=QHBoxLayout();top.setSpacing(8);self.side_widgets={}
+        for side,side_title in (('left','좌측'),('right','우측')):
+            card,box=panel(side_title+' 로봇 실시간 상태');box.setContentsMargins(12,10,12,10);box.setSpacing(7)
+            for kind,title in (('mount','장착 로봇팔'),('fasten','체결 로봇팔')):
+                actor=kind+'_'+side;section=QFrame();section.setStyleSheet('QFrame{background:#101c2d;border:0;border-radius:7px;}')
+                v=QGridLayout(section);v.setContentsMargins(10,8,10,8);v.setHorizontalSpacing(14);v.setVerticalSpacing(5)
+                v.setColumnStretch(0,5);v.setColumnStretch(1,5)
+                def field(text,style,right=False):
+                    widget=label(text);widget.setMinimumWidth(0);widget.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
+                    widget.setStyleSheet(style);widget.setAlignment(Qt.AlignmentFlag.AlignVCenter|(Qt.AlignmentFlag.AlignRight if right else Qt.AlignmentFlag.AlignLeft));return widget
+                name=field(title,'font-size:14px;font-weight:700;')
+                ident=field(actor,'font-size:10px;color:#7d94b2;',True)
+                phase=field('작업 신호 대기','font-size:16px;font-weight:700;')
+                detail=field('명령·응답 수신 대기','font-size:11px;color:#adbed5;',True)
+                status=field('미수신','font-size:12px;')
+                age=field('마지막 수신 없음','font-size:10px;color:#8299b9;',True)
+                for row,left_field,right_field in ((0,name,ident),(1,phase,detail),(2,status,age)):
+                    v.addWidget(left_field,row,0);v.addWidget(right_field,row,1)
+                self.side_widgets[actor]=dict(phase=phase,status=status,detail=detail,age=age,name=name,ident=ident)
+                box.addWidget(section,1)
+            if side=='left':top.addWidget(card,1)
+            else:right_card=card
+        map_card=MapFrame();map_box=QVBoxLayout(map_card);map_box.setContentsMargins(8,8,8,8);map_box.setSpacing(4)
+        map_title=label('장착 구역 · 레일 셀 지도','section');map_title.setAlignment(Qt.AlignmentFlag.AlignCenter);map_box.addWidget(map_title)
+        self.factory_map=CellMap();map_box.addWidget(self.factory_map,1)
+        top.addWidget(map_card);top.addWidget(right_card,1);outer.addLayout(top,1)
+        card,box=panel();box.setContentsMargins(8,5,8,5);box.setSpacing(1)
+        self.robot_flows=RobotFlows();box.addWidget(self.robot_flows);outer.addWidget(card)
+        self.cell_note=CompactLabel('한쪽 시작 → 작업 중 / 양쪽 완료 → 완료 · 도킹과 출고는 공통 신호');self.cell_note.setStyleSheet('font-size:11px;color:#8da6c6;');outer.addWidget(self.cell_note)
+        self.overview_page=page;self.tabs.addTab(page,'공정 개요')
 
     def apply_observation(self,topic,typ,data,stamp):
+        if not self.test_mode:self.cell_progress.apply(topic,typ,data,stamp)
         if not self.test_mode and self.rail_observer.handles(topic,typ):
             self.rail_observer.apply(topic,typ,data,stamp)
         matching=[b for b in self.fleet.bindings if not b.id.startswith('wire.') and b.configured and (b.topic,b.message_type)==(topic,typ)]
@@ -313,75 +319,47 @@ class MainWindow(QMainWindow):
         self.shared_store.apply(topic,typ,data,stamp)
         if matching and all(b.group in ('시스템','컨베이어') for b in matching):return
         record=self.fleet.apply(topic,typ,data,stamp)
-        if record and (not self.vehicle_picker.currentData() or self.vehicle_picker.currentData()==record.id):self.store=record.store
+        if record:self.store=record.store
         elif not record and self.fleet.reason:
             if not self.store.events or self.store.events[0]['message']!=self.fleet.reason:
                 self.store.event('WARN','차량 식별',self.fleet.reason)
 
     def reset_fleet(self,bindings):
-        self.fleet=Fleet(bindings);self.vehicle_picker.blockSignals(True);self.vehicle_picker.clear();self.vehicle_picker.blockSignals(False)
-        self.rail_observer=RailObserver(bindings)
+        self.fleet=Fleet(bindings);self.rail_observer=RailObserver(bindings)
+        self.cell_progress=self.make_cell_progress(defaults() if self.test_mode else bindings)
         self.store=Store(bindings);self.shared_store=Store(bindings)
 
+    def make_cell_progress(self,bindings):
+        self.map_config_path=config_root()/'rail_map.json';error=None;cfg=default_map_config()
+        try:
+            self.map_config_path.parent.mkdir(parents=True,exist_ok=True)
+            if not self.map_config_path.exists():self.map_config_path.write_text(json.dumps(cfg,ensure_ascii=False,indent=2),encoding='utf-8')
+            cfg=validate_map_config(json.loads(self.map_config_path.read_text(encoding='utf-8-sig')))
+        except (OSError,ValueError,TypeError,KeyError) as exc:
+            error='지도 위치 설정 오류 · 위치 표시 중지: '+str(exc)
+        hub=getattr(getattr(self,'actuator_page',None),'hub',None)
+        feedback_cfg=hub.config if hub and not self.test_mode else None
+        return CellProgress(bindings,map_config=cfg,feedback_config=feedback_cfg,position_error=error)
+
     def refresh_overview(self,now):
-        self.fleet.expire(now);rows=self.fleet.snapshot(now)
-        if not self.test_mode and self.rail_observer.records:rows=self.rail_observer.snapshot(now)
-        self.fleet_rows=rows
-        selected=self.vehicle_picker.currentData()
-        if [self.vehicle_picker.itemData(i) for i in range(self.vehicle_picker.count())]!=[r['id'] for r in rows]:
-            self.vehicle_picker.blockSignals(True);self.vehicle_picker.clear()
-            for r in rows:
-                self.vehicle_picker.addItem(r['id'],r['id']);self.vehicle_picker.setItemData(self.vehicle_picker.count()-1,QColor(r['color']),Qt.ItemDataRole.ForegroundRole)
-            index=self.vehicle_picker.findData(selected)
-            self.vehicle_picker.setCurrentIndex(index if index>=0 else 0);self.vehicle_picker.blockSignals(False)
-        self.pick_vehicle()
-        self.timeline.set_vehicles(rows);self.factory_map.set_vehicles(rows)
-        self.timeline_scroll.setFixedHeight(min(240,self.timeline.minimumHeight()+2))
-        amrs=self.rail_observer.amr_rows(now) if not self.test_mode else []
-        self.amr_table.setRowCount(max(len(amrs),1))
-        if not amrs:
-            set_row(self.amr_table,0,['—','—','/amr/feedback 미수신','','','','','',''])
-        safety_color={'clear':'#4ade80','slow':'#facc15','stop':'#fb7185'}
-        for i,a in enumerate(amrs):
-            step=a['step']+(' (끝)' if a['done'] else '')
-            set_row(self.amr_table,i,[a['amr'],a['order'],step,a['progress'],a['where'],f"{a['speed']:.2f}",f"{a['lift']:.3f}",
-                                      a['safety'],f"{a['age']:.1f}초 전"+(' · 마지막 관측' if a['stale'] else '')],
-                    {2:'#94a3b8' if a['stale'] else '#e2e8f0',7:safety_color.get(a['safety'],'#94a3b8')})
-        self.fleet_table.setRowCount(len(rows))
-        names={'WAIT':'대기·B 도킹','CELL':'B 작업 구역','DONE':'출고 구역','CHARGE':'충전 구역'}
-        for i,r in enumerate(rows):
-            step=resolve_step(r['phase']) if r['phase'] is not None else None
-            name=STEPS[step][1].replace('\n',' ‖ ') if step is not None else '단계 확인 불가'
-            state=WORK_STATES.get(r['state'],(r['state'],'#94a3b8'))[0]
-            region=names.get(r['region'],'미확인')
-            if r.get('stale'):state+=' · 마지막 관측'
-            if r.get('ambiguous'):state='식별 충돌 · 배분 중지'
-            set_row(self.fleet_table,i,['●  '+r['id'],name,state,region,f"{r['age']:.1f}초 전"],{0:r['color']})
-        key=self.vehicle_picker.currentData();r=next((r for r in rows if r['id']==key),None)
-        if r:
-            index=resolve_step(r['phase']) if r['phase'] is not None else None
-            self.current_stage.setText((f'{index+1:02d}  '+STEPS[index][1].replace('\n',' + ')) if index is not None else '현재 단계 확인 불가')
-            state,state_color=WORK_STATES.get(r['state'],(r['state'],'#94a3b8'))
-            if r.get('stale'):state+=' · 마지막 관측'
-            if r.get('ambiguous'):state='식별 충돌 · 응답 배분 중지'
-            self.current_state.setText('● '+key+'  ·  '+state);self.current_state.setStyleSheet(f"font-size:17px;font-weight:700;color:{r['color']};")
-            self.current_detail.setText(r['detail'][:350]);self.current_detail.setStyleSheet('font-size:12px;color:'+('#fb7185' if r['state']=='ERROR' else '#bdcde2')+';')
-            self.current_recipe.setText('작업 범위 · '+STEPS[index][2] if index is not None else '세부 단계가 확인될 때까지 화살표를 숨깁니다.')
-            self.current_observed.setText(f"마지막 이벤트 {r['age']:.1f}초 전 · "+('가상 테스트' if self.test_mode else '명령·응답 관측 / 실제 셀 1대 기준'))
-        else:
-            self.current_stage.setText('현재 단계 미수신');self.current_state.setText('차량 신호 대기')
-            self.current_state.setStyleSheet('font-size:19px;color:#94a3b8;')
-            self.current_detail.setText('B 도킹 신호 대기 · AMR '+self.rail_observer.global_amr if not self.test_mode else '리모컨에서 차량을 추가해 주세요.')
-            self.current_recipe.setText('');self.current_observed.setText('차량 색은 처음 관측한 순서로 배정하고 유지합니다.')
-        for device,widget in self.device_labels.items():
-            title={'ml':'좌 장착','mr':'우 장착','fl':'좌 체결','fr':'우 체결','rail.left':'좌 레일','rail.right':'우 레일'}[device]
-            data=(r or {}).get('rails',{}).get(device.split('.')[-1],{}) if device.startswith('rail.') else (r or {}).get('devices',{}).get(device,{})
-            task=(str(data.get('position','미확인'))+' → '+str(data.get('target','—'))) if device.startswith('rail.') else str(data.get('task','미수신'))
-            state=data.get('state','미수신');text,color=WORK_STATES.get(state,(state,'#8b9db8'))
-            widget.setText(title+' · '+task+' / '+text);widget.setToolTip(widget.text());widget.setStyleSheet('font-size:11px;color:'+color+';')
-        info=self.rail_observer.reason if not self.test_mode else '로컬 테스트 · 여러 차량 표시는 화면 시험용'
-        self.fleet_note.setText(info)
-        self.factory_map.setToolTip(self.fleet_note.text());self.footer.setToolTip(self.fleet_note.text())
+        data=self.cell_progress.snapshot(now)
+        identity=data['identity'];who=('차량 '+identity[1]+' · '+identity[0]+' · 사이클 '+identity[2]) if identity else '차량 미식별 · 도킹 전 관측'
+        common='출고 시작 확인' if data['departed'] else '출발 준비 완료' if data['undocked'] else '도킹 완료' if data['docked'] else '도킹 대기'
+        self.cell_identity.setText(('로컬 테스트 · ' if self.test_mode else '')+who+'  |  '+common+('  |  마지막 관측 · /clock 미수신 또는 중단' if data['stale'] else ''))
+        for actor,fields in self.side_widgets.items():
+            d=data['devices'][actor];stage=d['stage'];side=actor.split('_')[1]
+            fields['phase'].setText(TITLES.get(stage,'작업 신호 대기'))
+            code=data['stages'][stage]['sides'][side] if stage else 'WAITING'
+            text=STATUS_NAMES[code]
+            if d['status']=='COMPLETE' and code=='RUNNING':text='진행 중 · 다음 세부 동작 대기'
+            if data['conflict']:text='차량 식별 충돌 · 관측 중지';code='ERROR'
+            fields['status'].setStyleSheet('font-size:12px;font-weight:700;color:'+STATUS_COLORS[code]+';');fields['status'].setText(text)
+            wheel={'FL':'좌측 전륜','RL':'좌측 후륜','FR':'우측 전륜','RR':'우측 후륜'}.get(d['wheel'],'대상 미확인')
+            fields['detail'].setText(wheel+' · '+d['detail'])
+            age='미수신' if d['last'] is None else f"{now-d['last']:.1f}초 전"
+            fields['age'].setText('마지막 신호 '+age+(' · 마지막 관측' if data['stale'] else ''))
+        self.factory_map.set_observation(data);self.robot_flows.set_observation(data)
+        self.cell_note.setText(('식별 충돌 · ' if data['conflict'] else '')+data['note'])
 
     def build_explorer(self):
         page=QWidget();v=QVBoxLayout(page);v.setContentsMargins(0,16,0,0)
@@ -419,6 +397,12 @@ class MainWindow(QMainWindow):
         save_as=QPushButton("다른 이름으로 저장");save_as.clicked.connect(self.save_as)
         apply=QPushButton("저장하고 ROS2 재연결");apply.setObjectName("primary");apply.clicked.connect(self.apply_config)
         row.addWidget(open_button);row.addWidget(save_as);row.addStretch();row.addWidget(apply);v.addLayout(row)
+        map_settings=QPushButton('지도 위치 설정 파일 열기')
+        def open_map_settings():
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.map_config_path)))
+        map_settings.clicked.connect(open_map_settings);v.addWidget(map_settings)
         self.config_label=label(str(self.config_path),"muted");v.addWidget(self.config_label)
         v.addWidget(label("행을 더블클릭하면 토픽·타입·필드·수신 조건·QoS를 편집합니다. 저장 후 재연결하면 이전 관측 상태를 초기화합니다.","muted"))
         self.settings_table=table(["그룹","신호 ID","표시 이름","토픽","타입","필드","QoS"])
@@ -443,7 +427,7 @@ class MainWindow(QMainWindow):
         try:self.actuator_page.begin_connection()
         except Exception as exc:
             self.on_health('ERROR','분석 수집 준비 오류: '+str(exc));return
-        self.worker=RosWorker(self.bindings+self.actuator_page.bindings());self.worker.health.connect(self.on_health)
+        self.worker=RosWorker(self.bindings+self.cell_progress.position_tracker.bindings+self.actuator_page.bindings());self.worker.health.connect(self.on_health)
         self.worker.graph.connect(self.on_graph);self.worker.interface.connect(self.on_interface)
         self.worker.finished.connect(self.worker_finished);self.worker.start()
         self.connect_button.setEnabled(False);self.disconnect_button.setEnabled(True)
@@ -457,7 +441,7 @@ class MainWindow(QMainWindow):
         if self.test_mode:return
         self.connect_button.setEnabled(True);self.disconnect_button.setEnabled(False)
         if self.connection not in ("ERROR","DISCONNECTED"):self.on_health("DISCONNECTED","ROS2 실행 종료")
-        self.reset_fleet(self.bindings)
+        last_cell=self.cell_progress;self.reset_fleet(self.bindings);self.cell_progress=last_cell;self.cell_progress.mark_connection(False)
         self.store.invalidate("연결 종료 · 현재 상태 불명")
         for key in CONTEXT_IDS:
             self.store.states[key].received=None
@@ -465,6 +449,7 @@ class MainWindow(QMainWindow):
     def on_health(self,state,text):
         if self.test_mode:return
         self.connection=state;self.connection_text=text
+        self.cell_progress.mark_connection(state=='CONNECTED')
         self.actuator_page.health(state,text)
         self.store.event("ERROR" if state=="ERROR" else "INFO","연결",text)
         self.connection_label.setToolTip(text)
@@ -629,7 +614,7 @@ class MainWindow(QMainWindow):
             self.connection_label.setStyleSheet('color:#fbbf24;font-weight:700;')
             self.system_labels['queue'].setText(f'가상 신호 {self.test_received}건 · ROS2 수신 0건')
             self.footer.setText(f'LOCAL TEST ONLY · 로컬 가상 신호 {self.test_received}건 · 실제 ROS2 구독·발행 없음 · 실제 설정 파일은 변경하지 않습니다.')
-        self.footer.setText(self.footer.text()+f' · 차량 {len(self.fleet_rows)}대 · 미배분 {self.fleet.unrouted+self.rail_observer.ignored}건')
+        self.footer.setText(self.footer.text()+f' · 단일 차량 · 해석 거절 {self.cell_progress.rejected}건')
 
     def toggle_test(self):
         if self.test_mode:self.end_test()
@@ -657,9 +642,12 @@ class MainWindow(QMainWindow):
 
     def receive_test(self,packet):
         if not self.test_mode:return
-        from .test_remote import TEST_TOPIC, TEST_TYPE
         self.test_received+=1
-        self.apply_observation(TEST_TOPIC,TEST_TYPE,packet,time.monotonic())
+        if packet.get('reset'):
+            self.cell_progress=self.make_cell_progress(defaults())
+        for message in packet.get('messages',[]):
+            self.cell_progress.apply(message['topic'],message['type'],message['payload'],time.monotonic())
+        self.refresh_overview(time.monotonic())
 
     def end_test(self):
         if not self.test_mode:return
