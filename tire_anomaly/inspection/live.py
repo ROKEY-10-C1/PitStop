@@ -3,7 +3,7 @@
 라이브 셀은 타이어를 처음부터 B1 벨트(물리)에 두되, 판별을 시작하면 숨긴다. 1F 배출구는 물리로 돌지 않으므로, 도킹해서
 물리 셀이 켜질 때 네 자리 타이어를 배출구 카메라 구간에 차례로 흘리는 **보이기만 하는 프록시**로 촬영·판정한다.
 
-- 통과: 프록시는 사라지고 B1 위 실제 타이어(+휠)가 나타나(B1로 간 것으로 봄) 그 자리 타이어를 집을 수 있다.
+- 통과: 프록시가 브리지·램프를 지나 B1 자리까지 가면 사라지고 실제 타이어(+휠)가 나타나 그 자리 타이어를 집을 수 있다.
 - 불량: B1 위 실제 타이어(+휠)를 숨기고 물리를 끈다. 같은 자리 교체 타이어 프록시가 다음 빈 자리(gap)로 다시 나간다.
   교체가 통과하면 실제 타이어를 다시 보이고 물리를 켠다(= 교체 타이어가 도착).
 - cleared(side): 그 쪽 타이어가 모두 통과했는가. CellPlant.pick_ready가 이것으로 장착 로봇의 집기를 막는다.
@@ -48,6 +48,7 @@ class LiveOutletInspection:
         self.state = {}                           # station name -> "pending" | "pass" | "reject"
         self.attempt = {name: 0 for name in ORDER}
         self.next_slot = start
+        self.paths = {name: self._route(name) for name in ORDER if name in stations}   # 배출구 → B1 자리
         if station is None:
             try:
                 station = OutletStation(stage, self._active, on_replace=None)
@@ -80,7 +81,7 @@ class LiveOutletInspection:
             from tire_anomaly import scene
             params = scene.sample_defect(self.rng, defect, frame=len(self.truth))
             scene.add_defect(self.stage, path, params, normal_visual=path + "/Wheel")
-        self.proxies[tid] = dict(path=path, launch=self.next_slot, name=name)
+        self.proxies[tid] = dict(path=path, launch=self.next_slot, name=name, passed=None)
         self.state[name] = "pending"
         self.next_slot += self.gap
 
@@ -99,20 +100,57 @@ class LiveOutletInspection:
         return belt_height(x) + CN7_R16.width / 2
 
     def _active(self):
-        return {tid: p["path"] for tid, p in self.proxies.items()}
+        # 판정이 끝난(통과해 B1로 가는) 프록시는 판별 대상에서 뺀다
+        return {tid: p["path"] for tid, p in self.proxies.items() if p["passed"] is None}
+
+    def _route(self, name):
+        """1F 배출구 → 브리지 가운데 → 이 쪽 줄 → 램프 → B1 위 실제 타이어 자리(process.route와 같은 길).
+        반환: [(누적 거리, (x, y, z))]."""
+        from math import dist
+
+        from pxr import UsdGeom
+
+        from cn7_common.cell import process
+        from cn7_common.cell.layout import LAYOUT
+
+        xf = UsdGeom.XformCache().GetLocalToWorldTransform(self.stage.GetPrimAtPath(self.stations[name].tire))
+        xd, yd, zd = (float(v) for v in xf.ExtractTranslation())
+        pts = [(x, y, self._z(x)) for x, y in ((self.x0, 0.), (LAYOUT.supply_x, 0.), (LAYOUT.supply_x, yd),
+                                               (LAYOUT.ramp_top_x, yd), (LAYOUT.ramp_bottom_x, yd))]
+        pts.append((xd, yd, zd))
+        out, d = [(0., pts[0])], 0.
+        for a, b in zip(pts, pts[1:]):
+            d += dist(a, b)
+            out.append((d, b))
+        return out
+
+    def _at(self, name, d):
+        path = self.paths[name]
+        for (d0, a), (d1, b) in zip(path, path[1:]):
+            if d <= d1:
+                u = (d - d0) / max(d1 - d0, 1e-9)
+                return tuple(a[k] + (b[k] - a[k]) * u for k in range(3))
+        return path[-1][1]
 
     def _move(self, now):
+        """판정 전: 배출구에서 x_end까지 와서 판정을 기다린다. 통과 뒤: 같은 속도로 B1 자리까지 간다.
+        반환: B1에 도착한 tire_id 목록."""
         from pxr import Gf, UsdGeom
 
+        arrived = []
+        wait = self.x0 - self.x_end                 # 첫 구간(y 0, x 감소) 위 대기 지점까지 거리
         for tid, p in self.proxies.items():
             t = now - p["launch"]
             prim = self.stage.GetPrimAtPath(p["path"])
             if t < 0:
                 UsdGeom.Imageable(prim).MakeInvisible()
                 continue
-            x = max(self.x_end, self.x0 - self.speed * t)
+            d = min(wait, self.speed * t) if p["passed"] is None else wait + self.speed * (now - p["passed"])
+            if d >= self.paths[p["name"]][-1][0]:
+                arrived.append(tid)
             UsdGeom.Imageable(prim).MakeVisible()
-            UsdGeom.Xformable(prim).GetOrderedXformOps()[0].Set(Gf.Vec3d(x, 0.0, self._z(x)))
+            UsdGeom.Xformable(prim).GetOrderedXformOps()[0].Set(Gf.Vec3d(*self._at(p["name"], d)))
+        return arrived
 
     def _retire(self, tid):
         from pxr import UsdGeom
@@ -139,16 +177,19 @@ class LiveOutletInspection:
 
     # ---------------------------------------------------------------- 매 스텝
     def step(self, now):
-        self._move(now)
+        for tid in self._move(now):
+            name = self.proxies[tid]["name"]
+            self._retire(tid)
+            self._set_real(name, True)              # 통과한 타이어(또는 교체 타이어)가 B1 자리에 도착
+            self.state[name] = "pass"
         actions = self.outlet.step(now)
         for kind, tid in actions:
             if tid not in self.proxies and kind not in ("replace",):
                 continue
             name = self.proxies[tid]["name"] if tid in self.proxies else None
             if kind == "pass":
-                self._retire(tid)
-                self._set_real(name, True)          # 통과한 타이어(또는 교체 타이어)가 B1에 도착
-                self.state[name] = "pass"
+                if self.proxies[tid]["passed"] is None:
+                    self.proxies[tid]["passed"] = now   # 판정 통과: 대기 자리에서 B1로 출발
             elif kind == "reject":
                 self._retire(tid)
                 self._set_real(name, False)

@@ -73,7 +73,7 @@ class CellPlant:
         self.frail = {}                   # "L"/"R" → 체결 캐리지 {"pos" F|R, "x", "gen", "target", "view"}
         self.frozen = False               # 공정 끝난 차 짐을 비활성화했는가(freeze_payload)
         self.freeze_pending = False
-        self.inspection = None            # 배출구 판별(LiveOutletInspection), activate에서 만든다
+        self.inspection = None            # 배출구 판별(LiveOutletInspection), bind 직후(첫 차)나 activate에서 만든다
         self.inspect_car = 0
 
     # ---- 만들기 (물리 스텝 밖) ----
@@ -346,7 +346,8 @@ class CellPlant:
         self.active = True
         self.phase = STATION
         carb.log_warn("[CellGraph] B 도킹: 물리 설비로 교대")
-        self._start_inspection()
+        if self.inspection is None:                         # 첫 차는 Play 직후(bind) 이미 시작했다
+            self._start_inspection()
 
     # ---- 배출구 판별 (tire_anomaly/inspection/live.py) ----
     def _now(self):
@@ -671,6 +672,9 @@ class CellPlant:
                     # 쓰면 step(설비 레이어)의 명령이 가려져 스핀들이 돌지 않았다(2026-11-30 RUN_DOWN timeout).
                     with Usd.EditContext(self.stage, self.layer):
                         self.bind()
+                        if self.inspection is None and self.phase != "done":
+                            # Play하면 바로 타이어가 1F 배출구에서 나와 판별을 거쳐 B1 자리로 간다(2026-12-01 사용자)
+                            self._start_inspection()
                 except Exception as error:
                     import traceback
                     traceback.print_exc()
