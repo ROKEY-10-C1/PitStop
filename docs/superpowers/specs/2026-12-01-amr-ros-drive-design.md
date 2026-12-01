@@ -92,3 +92,23 @@
 - 남은 확인
   - 실행 위치: Isaac PC(10.10.0.2)에서 Isaac과 함께 돈다(사용자 결정, 2026-12-01). 시스템 ROS와 Isaac 내장 ROS는 다른 터미널.
   - Isaac PC Nav2: 설치 확인(2026-12-01, `/opt/ros/jazzy/share`에 nav2 패키지 34개, nav2_bringup·amcl·map_server 포함). 24코어·62 GB.
+
+## 바뀐 점과 실행 결과 (2026-12-01, Isaac PC 10.10.0.1, 도메인 178)
+
+- 실행 위치를 10.10.0.2에서 10.10.0.1로 옮겼다(사용자 요청, 10.10.0.2는 GPU 14/16 GB 사용 중). 작업 공간 `~/cn7_amr`.
+- AMCL 하나로는 정차가 안 됐다: 차를 들면 차체·받침대가 앞왼쪽 라이다를 가려 23 cm·1.2° 흘렀고, 틀린 yaw로 옆걸음하다
+  버퍼 칸 펜스(차 끝에서 0.26 m)를 보고 안전 정지했다(cycle2·3). 사용자 결정으로 실제 공장 방식으로 바꿨다.
+  - 라이다 두 개를 base_link 360°로 합쳐 AMCL에 넣는다(`amr_nav/scan_merge.py`). 운동 잡음 alpha 0.02(오도메트리 잡음 없음).
+  - 정차점 마커: 경로 단계 목표마다(바닥 QR·반사판 자리) 0.3 m 안에서는 마커 판독 값(Isaac `/ground_truth`)으로 몰고,
+    설 때마다 `/initialpose`로 AMCL을 다시 맞춘다.
+  - B 도킹: staging(도크 앞 0.7 m)까지 레인 추종 → Nav2 `opennav_docking`(감지 값 `/detected_dock_pose`) → 마커로 확인,
+    한계(5 mm·0.2°)를 넘으면 `fine_dock`.
+- cycle4 결과(검증 범위는 사용자 결정대로 B 도킹까지): picked → 입고 통로 → 게이트 → staging → opennav_docking(success,
+  그러나 실제 42.2 mm·0.52°) → fine_dock **0.77 mm, −0.008°** → `docked`. 구간 도착 오차 10~19 mm, 레인 이탈 최대 55 mm.
+- 남은 것: opennav_docking만으로 42 mm가 남는 원인(감지 필터·odom 프레임 판정으로 보임, 미확인). 출고(discharge)는
+  이번에 확인하지 않음 — 셀 FL 체결이 `fail:vision`으로 멈춤(AMR 밖, 체결 비전 쪽).
+- 정밀 도킹 목표를 0.5 mm·0.05°로 줄였다(사용자). `FineDock` 멈춤 기준을 목표의 40 %(0.2 mm)로, opennav_docking 뒤에도
+  0.5 mm 밖이면 항상 fine_dock. cycle5: opennav_docking 뒤 42.9 mm·0.80° → fine_dock 한 번에 **0.17 mm, −0.004°** → `docked`.
+- 각도 목표 0.001°(사용자 "각도만 정확히 0°"). cycle6·7은 입고 통로 끝 제자리 회전에서 안전 정지가 풀리지 않아 시간 초과:
+  mission이 회전하며 1 cm/s 위치 보정을 섞어 Isaac 판정이 주행으로 봤다 → 제자리 회전 단계는 회전만, 위치는 다 돈 뒤에.
+  cycle8: 각 구간 도착 13~19 mm, opennav_docking 뒤 44.0 mm·1.62° → fine_dock **0.02 mm, −0.000°**(0.0005° 미만) → `docked`.

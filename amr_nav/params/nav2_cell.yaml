@@ -1,0 +1,92 @@
+# 레일 셀 위치 추정(2026-12-01): Nav2 map_server + AMCL만. 경로 계획·제어기는 쓰지 않는다(mission.py 레인 추종).
+# amcl 값은 amr_part/params/nav2_empty.yaml(2026-11-26 fake_amr 시험)에서 가져옴.
+amcl:
+  ros__parameters:
+    # 운동 잡음: 시뮬레이터 오도메트리는 잡음이 없다(오차 모델링 안 함). 0.2면 차 밑에서 라이다가 가려질 때 yaw가
+    # 2° 흘러 mission이 차를 돌렸다(2026-12-01 cycle2) → 오도메트리를 더 믿게 0.02
+    alpha1: 0.02
+    alpha2: 0.02
+    alpha3: 0.02
+    alpha4: 0.02
+    alpha5: 0.02
+    base_frame_id: "base_link"
+    beam_skip_distance: 0.5
+    beam_skip_error_threshold: 0.9
+    beam_skip_threshold: 0.3
+    do_beamskip: false
+    global_frame_id: "map"
+    lambda_short: 0.1
+    laser_likelihood_max_dist: 2.0
+    laser_max_range: 30.0   # SICK S300 distance measuring range 30 m
+    laser_min_range: -1.0
+    laser_model_type: "likelihood_field"
+    max_beams: 60
+    max_particles: 2000
+    min_particles: 500
+    odom_frame_id: "odom"
+    pf_err: 0.05
+    pf_z: 0.99
+    recovery_alpha_fast: 0.0
+    recovery_alpha_slow: 0.0
+    resample_interval: 1
+    robot_model_type: "nav2_amcl::OmniMotionModel"   # KMP 1500 omniMove
+    save_pose_rate: 0.5
+    sigma_hit: 0.2
+    tf_broadcast: true
+    transform_tolerance: 1.0
+    update_min_a: 0.2
+    update_min_d: 0.25
+    z_hit: 0.5
+    z_max: 0.05
+    z_rand: 0.5
+    z_short: 0.05
+    scan_topic: scan_merged       # 라이다 두 개를 base_link 360°로 합친 것(scan_merge.py)
+    set_initial_pose: false       # mission.py가 시작할 때 /initialpose(route start)를 낸다
+    use_sim_time: true
+
+map_server:
+  ros__parameters:                # yaml_filename은 넣지 않는다: 빈 값이 launch의 map 인자를 덮어써 지도를 못 읽었다
+    use_sim_time: true
+
+# B 도킹(2026-12-01): Nav2 opennav_docking. 도크 앞(staging) 0.7 m까지는 mission.py가 레인 추종으로 가고
+# (navigate_to_staging_pose false), 거기서 도크 감지 값 detected_dock_pose(도크 마커·반사판 역할, mission이
+# Isaac /ground_truth로 만든 로봇 기준 상대 자세)를 보며 docking_server가 cmd_vel로 들어간다.
+docking_server:
+  ros__parameters:
+    use_sim_time: true
+    controller_frequency: 50.0
+    initial_perception_timeout: 5.0
+    wait_charge_timeout: 5.0
+    dock_approach_timeout: 60.0
+    undock_linear_tolerance: 0.05
+    undock_angular_tolerance: 0.1
+    max_retries: 2
+    base_frame: "base_link"
+    fixed_frame: "odom"
+    dock_backwards: false
+    dock_prestaging_tolerance: 0.5
+    dock_plugins: ['cell_dock']
+    cell_dock:
+      plugin: 'opennav_docking::SimpleNonChargingDock'
+      docking_threshold: 0.003          # m, opennav 단계. 마지막 0.5 mm는 mission의 fine_dock이 맞춘다
+      staging_x_offset: -0.7
+      use_external_detection_pose: true
+      use_stall_detection: false
+      external_detection_timeout: 1.0
+      external_detection_translation_x: 0.0
+      external_detection_translation_y: 0.0
+      external_detection_rotation_roll: 0.0
+      external_detection_rotation_pitch: 0.0
+      external_detection_rotation_yaw: 0.0
+      filter_coef: 0.5
+    docks: ['B']
+    B:
+      type: 'cell_dock'
+      frame: map
+      pose: [0.0, 0.0, 0.0]             # launch가 scene/cell_runtime.json의 route stops.B로 덮어쓴다
+    controller:
+      k_phi: 3.0
+      k_delta: 2.0
+      v_linear_min: 0.01
+      v_linear_max: 0.15
+      use_collision_detection: false

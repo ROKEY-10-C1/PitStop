@@ -251,9 +251,9 @@ class Amr:
             raw, near = safety.judge(pts, self.footprint(), body_v, accel, field)
             raw = safety.fail_safe(raw, self.lidars.healthy)   # 센서 이상이면 보호 정지
             if self.safety.observe(raw, near):
-                carb.log_warn("[CellGraph] 안전 %s @ %s (구역 %s, 가장 가까운 점 %s m, 정지 누적 %.1f s)"
+                carb.log_warn("[CellGraph] 안전 %s @ %s (구역 %s, 가장 가까운 점 %s m, 정지 누적 %.1f s, 판정 속도 %.3f, %.3f)"
                               % (self.safety.state, step["name"], field,
-                                 "-" if near is None else "%.2f" % near, self.safety.stopped_s))
+                                 "-" if near is None else "%.2f" % near, self.safety.stopped_s, body_v[0], body_v[1]))
         scale = self.safety.ramp(dt, nominal, accel, hold=self.hold)
         self.publish_safety(field)
         return scale
