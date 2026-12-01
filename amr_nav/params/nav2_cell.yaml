@@ -68,7 +68,7 @@ docking_server:
     dock_plugins: ['cell_dock']
     cell_dock:
       plugin: 'opennav_docking::SimpleNonChargingDock'
-      docking_threshold: 0.003          # m, 정밀 도킹 목표 2 mm·하드 한계 5 mm(KMP 1500) 사이
+      docking_threshold: 0.003          # m, opennav 단계. 마지막 0.5 mm는 mission의 fine_dock이 맞춘다
       staging_x_offset: -0.7
       use_external_detection_pose: true
       use_stall_detection: false

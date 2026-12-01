@@ -23,7 +23,7 @@ FINE_YAW_RATE = 0.03     # rad/s
 MIN_YAW_RATE = 0.002     # rad/s
 KP, KI = 0.8, 0.4        # 1/s, 1/s²
 KP_YAW, KI_YAW = 1.0, 0.5
-INNER_TOL = 0.0008       # m, 이 안에 HOLD 초 머물면 정지 (확인 기준보다 안쪽)
+INNER_TOL = 0.0008       # m, 이 안에 HOLD 초 머물면 정지 (확인 기준보다 안쪽). tol이 작으면 tol의 40 %
 INNER_YAW = math.radians(0.04)
 HOLD = 0.3
 SETTLE, AVERAGE = 0.5, 0.5
@@ -55,6 +55,9 @@ class FineDock:
     def __init__(self, pose, send, now, sleep, log, tol=0.002, yaw_tol=math.radians(0.1), tries=5):
         self.pose, self.send, self.now, self.sleep, self.log = pose, send, now, sleep, log
         self.tol, self.yaw_tol, self.tries = tol, yaw_tol, tries
+        # 멈춤 기준은 확인 기준보다 안쪽: 0.5 mm 목표(2026-12-01)면 0.2 mm·yaw 기준의 40 %
+        self.inner = min(INNER_TOL, 0.4 * tol)
+        self.inner_yaw = min(INNER_YAW, 0.4 * yaw_tol)
 
     def error(self, target, p=None):
         """로봇 기준 (앞, 옆, yaw) 오차."""
@@ -72,7 +75,7 @@ class FineDock:
             t = self.now()
             dt, last = max(t - last, 1e-3), t
             ex, ey, ew = self.error(target)
-            inside = math.hypot(ex, ey) < INNER_TOL and abs(ew) < INNER_YAW
+            inside = math.hypot(ex, ey) < self.inner and abs(ew) < self.inner_yaw
             if inside:
                 held = held or t
                 if t - held >= HOLD:
@@ -81,14 +84,14 @@ class FineDock:
                 continue
             held = None
             iw = max(-0.02, min(0.02, iw + ew * dt))
-            wz = _limit(KP_YAW * ew + KI_YAW * iw, FINE_YAW_RATE, MIN_YAW_RATE, INNER_YAW / 2)
+            wz = _limit(KP_YAW * ew + KI_YAW * iw, FINE_YAW_RATE, MIN_YAW_RATE, self.inner_yaw / 2)
             if abs(ew) > math.radians(0.3):                  # 많이 틀어졌으면 회전만 (돌면서 옆으로 새지 않게)
                 self.send(0.0, 0.0, wz)
                 continue
             ix = max(-0.01, min(0.01, ix + ex * dt))
             iy = max(-0.01, min(0.01, iy + ey * dt))
-            vx = _limit(KP * ex + KI * ix, FINE_SPEED, MIN_SPEED, INNER_TOL / 2)
-            vy = _limit(KP * ey + KI * iy, FINE_SPEED, MIN_SPEED, INNER_TOL / 2)
+            vx = _limit(KP * ex + KI * ix, FINE_SPEED, MIN_SPEED, self.inner / 2)
+            vy = _limit(KP * ey + KI * iy, FINE_SPEED, MIN_SPEED, self.inner / 2)
             self.send(vx, vy, wz)
         self.send(0.0, 0.0, 0.0)
 
