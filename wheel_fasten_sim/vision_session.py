@@ -11,7 +11,7 @@ import numpy as np
 
 from wheel_fasten_sim.config import (
     CAMERA_HEIGHT_M, DEFAULT_OBSERVATION_DISTANCE, GUI_RENDER_INTERVAL, HUB_TO_STUD_CENTER,
-    OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION, Settings,
+    MAX_OBSERVATION_RETRIES, OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION, Settings,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -230,11 +230,24 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
                 check_observation_phase()
                 monitor.state(corner, "OBSERVATION")
                 print(f"OBSERVATION {step / hz:.3f}s", flush=True)
-                # Capture and estimate at a single physics tick. Only rendering updates here.
-                target, metrics["vision_observation"] = capture_target(
-                    controller, camera, VISION_RESOLUTION, round(step * 1e9 / hz), monitor.frame)
+                # Each attempt renders fresh frames while physics stays at the observation tick.
+                max_attempts = 1 + MAX_OBSERVATION_RETRIES
+                timestamp = round(step * 1e9 / hz)
+                for attempt in range(1, max_attempts + 1):
+                    target, observation = capture_target(
+                        controller, camera, VISION_RESOLUTION, timestamp, monitor.frame)
+                    metrics["vision_observation"] = dict(observation, attempts=attempt)
+                    if target is not None or world.is_stopped() or not app.is_running():
+                        break
+                    if attempt < max_attempts:
+                        message = f"RGB-D agreement failed. Retrying ({attempt}/{MAX_OBSERVATION_RETRIES})"
+                        monitor.state(corner, "OBSERVATION", message)
+                        print(message, flush=True)
+                if world.is_stopped() or not app.is_running():
+                    break
                 if target is None:
-                    raise RuntimeError("RGB-D observation did not reach three-frame agreement")
+                    raise RuntimeError(
+                        f"RGB-D observation did not reach three-frame agreement after {max_attempts} attempts")
                 metrics["hub_xyz_m"] = target[0].xyz.tolist()
                 metrics["selected_turn_deg"] = start_fastening(controller, target)
                 monitor.state(corner, "APPROACH")
