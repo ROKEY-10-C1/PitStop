@@ -161,7 +161,10 @@ class LiveOutletInspection:
 
     # ---------------------------------------------------------------- 실제 타이어
     def _set_real(self, name, enabled):
-        from pxr import UsdGeom, UsdPhysics
+        """B1 위 실제 타이어(+휠)를 보이거나 숨긴다. 물리는 그대로 둔다: Play 중 RigidBodyEnabled를 껐다 켜면
+        PhysX가 'Illegal BroadPhaseUpdateData'를 쏟아내고 시뮬레이션을 멈췄다(2026-12-01). 숨긴 동안에도 타이어는
+        벨트 위에 가만히 있고, 장착 로봇은 cleared()가 참이 될 때까지 집지 않는다."""
+        from pxr import UsdGeom
 
         s = self.stations[name]
         for path in (s.tire, s.wheel):
@@ -172,8 +175,6 @@ class LiveOutletInspection:
                 UsdGeom.Imageable(prim).MakeVisible()
             else:
                 UsdGeom.Imageable(prim).MakeInvisible()
-            if prim.HasAPI(UsdPhysics.RigidBodyAPI):
-                UsdPhysics.RigidBodyAPI(prim).CreateRigidBodyEnabledAttr(bool(enabled))
 
     # ---------------------------------------------------------------- 매 스텝
     def step(self, now):
