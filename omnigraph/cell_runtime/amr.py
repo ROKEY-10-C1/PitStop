@@ -56,6 +56,7 @@ class Amr:
         self.safety = safety.SafetyMonitor()
         self.lidars = None
         self.body_rect = self.car_rects = None
+        self._twin = None                      # B 물리 쌍둥이 외형(twin_rects, 처음 판정 때 한 번 잰다)
         cfg = route.get("safety")
         if cfg:
             from .lidar import Lidars
@@ -84,6 +85,8 @@ class Amr:
         self.xf.set(path, "xformOp:rotateZ", math.degrees(yaw))
 
     def reset(self):
+        self._twin = None                      # 새 Play: 물리 설비를 다시 만든다
+        self._stands = None
         self.pose = list(self.route["start"])
         self.lift = 0.
         self.vel = (0., 0., 0.)
@@ -180,6 +183,43 @@ class Amr:
             rect = safety.rect_union(rect, safety.transform_rect(self.car_rects[path], dx, dy, dyaw))
         return rect
 
+    def twin_rects(self):
+        """B에 서 있는 숨은 물리 AMR·차·리프트의 World 축 정렬 외형(라이다 판정에서 뺀다). 물리 설비가 없으면 없음."""
+        env = getattr(self.plant, "env", None)
+        if env is None:                                 # 설비를 아직 만들기 전(Play 직후 몇 스텝)
+            return []
+        if self._twin is None:
+            cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render,
+                                                                UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide])
+            self._twin = []
+            for name in ("DockedAMR", "CN7", "DockLift"):
+                prim = self.stage.GetPrimAtPath(env.ROOT + "/" + name)
+                if not prim:
+                    continue
+                r = cache.ComputeWorldBound(prim).ComputeAlignedRange()
+                if not r.IsEmpty():
+                    lo, hi = r.GetMin(), r.GetMax()
+                    self._twin.append((lo[0], hi[0], lo[1], hi[1]))
+            carb.log_warn("[CellGraph] 라이다 판정에서 뺄 B 물리 쌍둥이 %s" % [[round(v, 2) for v in r] for r in self._twin])
+        return self._twin
+
+    def structure_rects(self):
+        """받침대 기둥(…VehicleBuffer…/Stand_*, 실행 중 충돌체가 붙음)의 World 외형. 차를 실은 채 그 위로 지나가도록 설계된
+        고정 구조물이라 라이다 판정에서 뺀다(2026-12-01: 출고 칸 진입에서 앞 0.25 m 기둥을 보고 멈춤). 기둥 자리에는 사람이
+        설 수 없다. Play 뒤 한 번 잰다(받침대는 움직이지 않는다)."""
+        if self._stands is None:
+            cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render,
+                                                                UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide])
+            self._stands = []
+            for prim in self.stage.Traverse():
+                if prim.GetName().startswith("Stand_") and "VehicleBuffer" in str(prim.GetPath()):
+                    r = cache.ComputeWorldBound(prim).ComputeAlignedRange()
+                    if not r.IsEmpty():
+                        lo, hi = r.GetMin(), r.GetMax()
+                        self._stands.append((lo[0], hi[0], lo[1], hi[1]))
+            carb.log_warn("[CellGraph] 라이다 판정에서 뺄 받침대 기둥 %d개" % len(self._stands))
+        return self._stands
+
     def guard(self, dt, step, want):
         """안전 라이다·외부 정지로 이번 스텝 속도 배율을 정한다. want: 가려는 속도 (vx, vy) World."""
         field = step.get("field", "full")
@@ -197,7 +237,10 @@ class Amr:
             x, y, yaw = self.pose
             c, s = math.cos(-yaw), math.sin(-yaw)
             body_v = (c * want[0] - s * want[1], s * want[0] + c * want[1])
-            raw, near = safety.judge(self.lidars.read(), self.footprint(), body_v, accel, field)
+            target = step["target"]
+            body_v = safety.brake_speed(body_v, math.hypot(target[0] - x, target[1] - y), accel)
+            pts = safety.drop_inside_world(self.lidars.read(), self.pose, self.twin_rects() + self.structure_rects())
+            raw, near = safety.judge(pts, self.footprint(), body_v, accel, field)
             raw = safety.fail_safe(raw, self.lidars.healthy)   # 센서 이상이면 보호 정지
             if self.safety.observe(raw, near):
                 carb.log_warn("[CellGraph] 안전 %s @ %s (구역 %s, 가장 가까운 점 %s m, 정지 누적 %.1f s)"

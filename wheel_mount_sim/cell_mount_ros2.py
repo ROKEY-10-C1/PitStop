@@ -1,4 +1,4 @@
-"""Phase 2: the mount cell driven over ROS 2 (phase 1 = mount_bench.py).
+"""Phase 2: the mount cell driven over ROS 2 (phase 1 standalone runner removed 2026-12-01).
 
 This process is the robot-controller and plant side: Isaac Sim + PhysX at 240 Hz, the two mount robots' joint
 servo, F/T force loop and gripper (mount_control.MountSide steps), and a fake AMR. It does not decide the order

@@ -14,3 +14,28 @@
 .embedded main{margin-left:185px}.embedded .workspace{padding:22px}.embedded .topbar{padding:12px 22px}.embedded .two-col{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 @media(max-width:1100px){.embedded .two-col{grid-template-columns:1fr}}
 @media(max-width:580px){.live-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.embedded .app-shell{display:block}.embedded .sidebar{width:auto}.embedded main{margin-left:0}}
+
+/* Primary observation stays prominent; secondary tools stay at bottom. */
+.sidebar,.embedded .sidebar{display:flex;flex-direction:column;gap:0;min-height:0;overflow-y:auto}
+#main-nav{flex:0 0 auto}
+#main-nav .nav-button,.embedded #main-nav .nav-button{min-height:78px;font-size:17px;font-weight:700;padding:16px 12px;line-height:1.6;border:1px solid #5f8c85;background:#264a48}
+#main-nav .nav-button svg{width:25px;height:25px;flex-shrink:0}
+.sidebar .brand,.embedded .sidebar .brand{margin-bottom:20px}
+.sidebar .nav-label{margin:10px 8px}
+.sidebar .robot-label,.embedded .sidebar .robot-label{margin-top:20px}
+.sidebar #robot-nav{flex:0 0 auto}
+.sidebar .robot-button{padding:10px;margin-bottom:6px}
+.sidebar .robot-button strong{font-size:12px}
+#secondary-nav{margin-top:auto;padding-top:24px;display:grid;grid-template-columns:1fr 1fr;gap:5px;flex:0 0 auto}
+#secondary-nav .nav-button,.embedded #secondary-nav .nav-button{font-size:10px;padding:9px 6px;line-height:1.5;gap:5px;margin:0;min-height:42px;background:#ffffff08;border:1px solid #ffffff14}
+#secondary-nav .nav-button svg{width:13px;height:13px;flex-shrink:0}
+#secondary-nav .nav-button.active{background:#34534f}
+.sidebar-bottom,.embedded .sidebar-bottom{padding:12px 4px 0;font-size:9px;flex:0 0 auto}
+.sidebar-bottom p{font-size:9px;margin:5px 0}.sidebar-bottom .small-rule,.sidebar-bottom .version{display:none}
+.mcap-details{margin:14px 0;font-size:12px}
+#main-nav .nav-button,.embedded #main-nav .nav-button{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;font-size:16px;word-break:keep-all}
+#main-nav .nav-button svg{width:22px;height:22px}
+#main-nav .nav-button.active:after{position:absolute;right:5px;top:50%}
+#secondary-nav .nav-button{justify-content:center;word-break:keep-all}
+#secondary-nav .nav-button svg{display:none}
+@media(max-width:580px){.sidebar,.embedded .sidebar{display:flex;position:relative;width:auto}.sidebar-bottom{display:none}#secondary-nav{padding-top:10px;grid-template-columns:repeat(3,1fr)}#main-nav .nav-button{width:100%}}

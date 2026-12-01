@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "source_commit": "70d5ed3",
+  "stale_after_s": 3.0,
+  "clock_tolerance_s": 2.0,
+  "dock_world_x_m": 2.27,
+  "dock_image_x_px": 1001.0,
+  "dock_image_y_px": 540.0,
+  "pixels_per_meter": 46.7,
+  "side_image_y_px": {
+    "left": 442.0,
+    "right": 638.0
+  },
+  "actors": {
+    "mount_left": {
+      "base_x_m": -0.33,
+      "offset_field": "rail_x"
+    },
+    "mount_right": {
+      "base_x_m": -0.33,
+      "offset_field": "rail_x"
+    },
+    "fasten_left": {
+      "base_x_m": 2.27,
+      "offset_field": "rail.x"
+    },
+    "fasten_right": {
+      "base_x_m": 2.27,
+      "offset_field": "rail.x"
+    }
+  }
+}

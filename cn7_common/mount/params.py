@@ -76,6 +76,10 @@ DROOP_PRELOAD = p("rebound_stop_preload", 300., "N", "estimate",
                   "corner hangs on the rebound stop; only an upward push above this moves the hub")
 PILOT = p("hub_pilot_diameter", .06694, "m", "model", "cell value, 0.08 mm radial clearance in the bore")
 PILOT_LEN = p("hub_pilot_length", .012, "m", "model", "cell value")
+PILOT_SIDES = p("hub_pilot_sides", 144, "-", "model", "polygon of the pilot collider (corners on the 66.94 mm circle)")
+PILOT_WEDGES = p("hub_pilot_wedges", 8, "-", "model",
+                 "pilot split into 8 convex sectors (centre + 19 arc points). One 144-gon hull was cooked irregularly by "
+                 "PhysX: tip face radius 31.88-32.50 mm (design 32.47, laser hub probe 2026-12-01)")
 STUD_D = p("stud_diameter", .012, "m", "oem", "M12 x 1.5")
 STUD_PROJ = p("stud_projection", .030, "m", "model", "cell value")
 STUD_TIP = p("stud_dog_point", (.0012, .0013), "m", "model",

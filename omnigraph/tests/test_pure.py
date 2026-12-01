@@ -188,7 +188,7 @@ def test_plan_fields():
     fields = {s["name"]: s["field"] for s in plan}
     assert set(fields.values()) <= set(S.FIELDS)
     assert fields["B 작업 대기"] == "idle" and [n for n, f in fields.items() if f == "idle"] == ["B 작업 대기"]
-    assert fields["게이트"] == fields["전방 출차"] == fields["출고 통로"] == "full"
+    assert fields["게이트"] == fields["출고 통로"] == "full" and fields["전방 출차"] == "cell"
     assert fields["입고 칸 진입"] == fields["B 정차"] == "near"
 
 
@@ -197,3 +197,28 @@ def test_fail_safe_stops_on_sensor_fault():
     assert S.fail_safe("slow", True) == "slow"
     for raw in ("clear", "slow", "stop"):
         assert S.fail_safe(raw, False) == "stop"           # 못 본 것을 '사람 없음'으로 보지 않는다
+
+
+def test_drop_inside_world_ignores_docked_twin():
+    # AMR at x=-3.4 facing +x; twin box at World x 1.2..4.9: a point 4.7 m ahead (World 1.3) is dropped, 2 m ahead kept
+    pts = [(4.7, 0.0), (2.0, 0.0)]
+    kept = S.drop_inside_world(pts, (-3.4, 0.0, 0.0), [(1.2, 4.9, -.5, .5)])
+    assert kept == [(2.0, 0.0)]
+    assert S.drop_inside_world(pts, (0., 0., 0.), []) == pts
+
+
+def test_cell_field_narrow_side_margin():
+    rect = (-2.355, 2.355, -.984, .984)
+    robot = [(4.3, 1.13)]                              # 레일 로봇 팔: 차 옆 0.146 m, 앞 1.9 m
+    assert S.judge(robot, rect, (1., 0.), .25, "full")[0] == "stop"
+    assert S.judge(robot, rect, (1., 0.), .25, "cell")[0] == "clear"
+    assert S.judge([(4.3, 0.)], rect, (1., 0.), .25, "cell")[0] == "stop"
+
+
+def test_brake_speed_caps_zone_near_target():
+    rect = (-2.355, 2.355, -.984, .984)
+    wall = [(4.7, 0.)]                                 # 차 앞 2.35 m(끝벽), 목표까지 1.5 m 남음
+    assert S.judge(wall, rect, (1., 0.), .25, "full")[0] == "stop"
+    v = S.brake_speed((1., 0.), 1.5, .25)
+    assert v[0] < 1. and S.judge(wall, rect, v, .25, "full")[0] != "stop"
+    assert S.brake_speed((1., 0.), 10., .25) == (1., 0.)

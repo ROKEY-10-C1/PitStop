@@ -43,3 +43,9 @@ wheel_mount_sim/bench/output/
 # 배출구 판별: 학습된 모델과 생성 데이터는 저장소에 넣지 않는다
 tire_anomaly/models/
 tire_anomaly/output/
+# 반복 벤치 결과 (크기 큼)
+wheel_mount_sim/bench/output/
+wheel_fasten_sim/benchmark_results/
+
+# 실행 로그
+*.log

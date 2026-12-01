@@ -24,7 +24,7 @@ class ActuatorPage(QWidget):
         self.config_path.parent.mkdir(parents=True,exist_ok=True)
         if not self.config_path.exists():self.config_path.write_text(json.dumps(default_config(),ensure_ascii=False,indent=2),encoding='utf-8')
         layout=QVBoxLayout(self);layout.setContentsMargins(0,4,0,0);tools=QHBoxLayout()
-        self.note=QLabel('실제 ROS2 수신만 분석 · 설정 초안은 로봇에 전송하지 않습니다.');self.note.setWordWrap(True)
+        self.note=QLabel('ROS2 실시간 관측 · MCAP 파일 분석 · 설정 초안은 로봇에 전송하지 않습니다.');self.note.setWordWrap(True)
         tools.addWidget(self.note,1)
         edit=QPushButton('수집 설정 열기');edit.clicked.connect(lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.config_path))))
         edit.setToolTip(str(self.config_path));tools.addWidget(edit)

@@ -83,6 +83,21 @@ class CellEnv:
         self.cams = {} if self.attached else {"overview": self._camera("/World/MountCams/Overview", (-4.6, 0., 4.4), (0.1, 0., .7), 18.),
                      "left": self._camera("/World/MountCams/Left", (-2.9, 5.6, 3.1), (-.15, 2.3, .8), 20.),
                      "hub_left": self._camera("/World/MountCams/HubLeft", (hub_x+.9, 2.05, 1.25), (hub_x, .79, .94), 24.)}
+        if not self.attached:
+            # 전륜 허브 앞 틈(센서–휠 패드, 레이저 부채꼴)을 바로 위에서 내려다보는 고정 카메라(2026-12-01 사용자 요청, 확인·
+            # 기록용; 비스듬히 보니 그리퍼 몸체에 가려졌다). 선 A 부채꼴(수평면)이 정면으로 보인다. 정확히 수직이면 화면 위쪽
+            # 방향이 정해지지 않아 앞쪽으로 조금 비킨다.
+            # 값: 바깥 m, 높이 m, 초점 mm, 앞쪽 m, 볼 곳 바깥 m. 동영상: BENCH_VIDEO=1 MOUNT_CAMS=hub_back_left
+            # (GUI 단독 시험에서는 WristView.follow_back이 왼쪽 그리퍼를 따라 옮긴다. 아래 값은 시작 자세)
+            bd, bz_, bf, bx, bt = .17, .90, 24., .08, .17
+            for st in cell.stations:
+                if st.hub[0] <= 0:
+                    continue
+                hy = st.side*abs(st.hub[1])
+                lab = "hub_back_left" if st.side > 0 else "hub_back_right"
+                self.cams[lab] = self._camera(f"/World/MountCams/{lab}",
+                                              (hub_x+bx, hy+st.side*bd, process.HUB_Z+bz_),
+                                              (hub_x, hy+st.side*bt, process.HUB_Z), bf)
         if replay and not self.attached:   # replay-only views (no extra prims in computing runs)
             px, ly, bz = L.PICK_X, L.LINE_Y, L.BELT_Z
             self.cams.update({

@@ -31,7 +31,7 @@ def make_plan2(r):
         step("이송 높이", slot, "carry", lift_tol=lift_gap(r, "carry", "stand", .02)),
         step("입고 통로 복귀", aisle, "carry"),
         step("입고 통로 회전", aisle_fwd, "carry"),
-        step("셀 입구 대기", gate, "carry", wait="leader_undocked"),   # 1번 차가 나가기 시작할 때까지
+        step("셀 입구 대기", gate, "carry", wait="leader_left"),   # 1번 차가 셀을 나갈 때(전방 출차 지점 도착)까지
         step("B 정차", (r["stops"]["B"], 0., 0.), "work"),
     ]
 
@@ -77,6 +77,13 @@ class Amr2:
         z = max(self.lift - LIFT_OFFSET, -.09)
         self.car = [x + cs * dx - sn * dy, y + sn * dx + cs * dy, z, yaw + dyaw]
 
+    def leader_left(self):
+        """1번 AMR이 '전방 출차'(셀 밖 출구 지점)를 마쳤으면 True."""
+        names = [st["name"] for st in self.leader.plan]
+        if "전방 출차" not in names:
+            return True
+        return self.leader.index > names.index("전방 출차")
+
     def step(self, dt):
         if not 0. < dt <= .1 or self.index >= len(self.plan):
             return
@@ -85,7 +92,8 @@ class Amr2:
         speed, tol = self.route["speed"], self.route["tol"]
         # 대기 단계도 셀 입구까지는 간다. 거기서 1번 차가 나가기 시작할 때(언도크)까지 끝나지 않을 뿐
         # (2026-11-30: 예전엔 대기 단계에서 움직이지 않아 입고 통로 모퉁이에서 기다렸다)
-        hold = st.get("wait") == "leader_undocked" and "undocked" not in self.leader.reported
+        # 2026-12-01: 언도크 순간 들어오면 1번이 출차 중 멈추면(라이다) 두 차가 B에서 겹쳤다 → 1번이 셀을 나간 뒤 출발
+        hold = st.get("wait") == "leader_left" and not self.leader_left()
         if True:
             x, y, yaw = self.pose
             dx, dy = target[0] - x, target[1] - y

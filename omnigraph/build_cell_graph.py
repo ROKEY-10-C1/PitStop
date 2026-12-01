@@ -9,7 +9,7 @@ Isaac PC의 저장소 복제본에서 한 번 실행한다 (local PC에서는 am
     cell_scene.usda     여는 파일: subLayers = [cell_overlay.usda, wheel_cell.usda]
     장착 셀·차·AMR 물리 설비(physics.Cell)는 장면에 저장하지 않는다. Play 뒤 런타임이 만든다(cell_runtime/plant.py).
     cell_runtime.json   Runtime 설정: 경로(ROUTE)·로봇 칸·발행 노드 목록
-    안전 라이다: /World/RosAmr/LidarFL·LidarRR(PhysX Lidar), 사람 모델 /World/People/Person_0~2(GUI에서 끌어 옮김)
+    안전 라이다: /World/RosAmr/LidarFL·LidarRR(PhysX Lidar)
 
 그래프 /World/CellGraph (Play하면 물리 스텝마다 돈다):
     Tick(OnPhysicsStep, 없으면 OnPlaybackTick) → Clock, 구독 노드들, Runtime
@@ -92,7 +92,6 @@ FEEDBACK_HZ = float(os.environ.get("CN7_FEEDBACK_HZ", "10"))
 
 def feedback_topic(state_topic):
     return state_topic.rsplit("/", 1)[0] + "/feedback"         # mount_robot/left/state → …/feedback
-PLANT_SEED = int(os.environ.get("CN7_SEED", "1"))
 # 체결 장면: 소형 5축 헤드(TCP 144 mm, jsy0605 2026-11-29 기본값). wheel_fasten.usda 위의 덧씌우기 레이어다.
 FASTEN_SCENE = os.path.join(REPO, "wheel_fasten_sim", "wheel_fasten_compact.usda")
 FASTEN_PARTS = [f"/World/{side}{kind}" for side in ("Left", "Right") for kind in ("FastenRobot", "NutMagazine")]
@@ -106,12 +105,10 @@ AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
 # 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (wheel_cell/assets/kmp1500.urdf laser_front_left·
-# laser_rear_right 장착 자세, amr_part/tools/gz_robot.py 사양 270°·0.5°·0.1~30 m). 시험용 사람 모델 3명
+# laser_rear_right 장착 자세, amr_part/tools/gz_robot.py 사양 270°·0.5°·0.1~30 m)
 LIDARS = [("LidarFL", "scan_front_left", (.92, .32, .20), 45.), ("LidarRR", "scan_rear_right", (-.92, -.32, .20), -135.)]
 LIDAR_FOV, LIDAR_RES, LIDAR_RANGE = 270., .5, (.1, 30.)
 AMR_FOOTPRINT = (-1.80, 1.80, -.44, .44)        # AMR 몸(2.0 × 0.8, physical_data.AMR_SIZE)과 행거(3.60 × 0.88)를 감싼 외형
-PEOPLE = "/World/People"
-PERSON_R, PERSON_H = .30, 1.75
 
 # generic ROS2 노드의 QoS 문자열 (latched publisher/subscriber와 맞춤)
 LATCHED_QOS = '{"history":"keepLast","depth":10,"reliability":"reliable","durability":"transientLocal","deadline":0.0,"lifespan":0.0,"liveliness":"systemDefault","leaseDuration":0.0}'
@@ -192,7 +189,7 @@ def write_config(tx_nodes):
                    for name, (cmd, state) in ROBOTS.items()},
         "feedback": {"hz": FEEDBACK_HZ, "joint_hz": JOINT_HZ, "amr_node": "Fb_amr" if FEEDBACK_HZ > 0 else None},
         "tx_nodes": list(tx_nodes),
-        "plant": {"seed": PLANT_SEED, "buffer_car": CARS[0],
+        "plant": {"buffer_car": CARS[0],
                   "out_dir": os.environ.get("CN7_OUT_DIR") or os.path.join(REPO, "omnigraph", "output"),
                   "rail": rail_config()}
         if REAL_ROBOTS else None,
@@ -318,8 +315,9 @@ def author(stage):
 
 
 def author_safety(stage):
-    """AMR 안전 라이다 2개(PhysX Lidar)와 시험용 사람 모델. 라이다는 AMR을 따라 움직이고 충돌체만 본다.
-    장면(wheel_cell.usda)의 받침대·벽에는 충돌체가 없어 안 보이고, 사람 모델(원기둥 충돌체)은 보인다."""
+    """AMR 안전 라이다 2개(PhysX Lidar). 라이다는 AMR을 따라 움직이고 충돌체만 본다(받침대·끝벽은 실행 중 충돌체가
+    붙어 보인다: 받침대 기둥·B 물리 쌍둥이는 판정에서 빼고, 목표 앞에서는 구역을 줄인다 — cell_runtime/safety.py).
+    시험용 사람 모델(노란 원기둥 3개)은 2026-12-01에 지웠다. 시험할 때는 GUI에서 충돌체가 있는 물체를 통로에 놓는다."""
     import omni.kit.commands
     for name, _, (x, y, z), yaw in LIDARS:
         path = f"{AMR}/{name}"
@@ -347,22 +345,6 @@ def author_safety(stage):
         api = UsdGeom.XformCommonAPI(prim)
         api.SetTranslate(Gf.Vec3d(x, y, z))
         api.SetRotate(Gf.Vec3f(0., 0., yaw))
-    UsdGeom.Xform.Define(stage, PEOPLE)
-    # 처음 자리: 입고 통로(x = gate_x) 서쪽 3.5 m, 경로 구역 밖. GUI에서 Person_k를 끌어 통로에 놓는다
-    for k in range(3):
-        root = UsdGeom.Xform.Define(stage, f"{PEOPLE}/Person_{k}")
-        root.AddTranslateOp().Set(Gf.Vec3d(ROUTE["gate_x"] - 3.5, 3. + k, 0.))
-        body = UsdGeom.Cylinder.Define(stage, f"{PEOPLE}/Person_{k}/Body")
-        body.CreateAxisAttr("Z")
-        body.CreateRadiusAttr(PERSON_R)
-        body.CreateHeightAttr(PERSON_H - .25)
-        body.AddTranslateOp().Set(Gf.Vec3d(0., 0., (PERSON_H - .25) / 2))
-        body.CreateDisplayColorAttr([Gf.Vec3f(.95, .45, .05)])
-        UsdPhysics.CollisionAPI.Apply(body.GetPrim())          # 정적 충돌체: 라이다가 본다(강체 아님)
-        head = UsdGeom.Sphere.Define(stage, f"{PEOPLE}/Person_{k}/Head")
-        head.CreateRadiusAttr(.12)
-        head.AddTranslateOp().Set(Gf.Vec3d(0., 0., PERSON_H - .12))
-        head.CreateDisplayColorAttr([Gf.Vec3f(.95, .8, .6)])
 
 
 def rail_config():

@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from cn7_common.cell.fitment import WHEELBASE, half_track
+from cn7_common.cell.layout import LAYOUT
 from wheel_fasten_sim.config import (
     CAMERA_HEIGHT_M, DEFAULT_OBSERVATION_DISTANCE, GUI_RENDER_INTERVAL, HUB_TO_STUD_CENTER,
     MAX_OBSERVATION_RETRIES, OBSERVATION_MAX_SHIFT_M, OBSERVATION_MIN_SHIFT_M,
@@ -63,9 +65,12 @@ def setup_observation(task):
     cache = UsdGeom.XformCache()
     tcp = cache.ComputeRelativeTransform(task.prim(task.tcp), flange)[0]
     rotation = phase_zero_rotation(task.side)
-    hub = cache.GetLocalToWorldTransform(task.prim(task.hub))
     outward = np.array([0., float(task.side), 0.])
-    target = np.asarray(hub.ExtractTranslation()) + outward * HUB_TO_STUD_CENTER[2]
+    axle_x = WHEELBASE / 2 if task.corner.startswith("F") else -WHEELBASE / 2
+    nominal_hub = Gf.Vec3d(LAYOUT.dock_x + axle_x, task.side * half_track(axle_x), LAYOUT.work_hub_z)
+    # The fixture root accounts for clone placement. The live AMR and hub are not inputs.
+    root = cache.GetLocalToWorldTransform(task.prim(task.root))
+    target = np.asarray(root.Transform(nominal_hub)) + outward * HUB_TO_STUD_CENTER[2]
     position = (target + outward * OBSERVATION_TOOL_STAND_OFF_M
                 - rotation @ np.array(tcp.ExtractTranslation()) - WORLD_UP * CAMERA_HEIGHT_M)
     lens_world = target + outward * DEFAULT_OBSERVATION_DISTANCE
@@ -130,6 +135,31 @@ def fixture_wheel(task):
     task.retain_prefit()
 
 
+def prefit_rear_fixture(stage, root, corner, gap):
+    """Create the same pre-fitted wheel assembly at the selected rear hub."""
+    from pxr import Sdf, UsdGeom, UsdPhysics
+    from fastening import FastenTask, set_initial_pose
+
+    front = Sdf.Path(f"{root}/Live/F{corner[1]}")
+    rear = Sdf.Path(f"{root}/Live/{corner}")
+    rear_prim = stage.GetPrimAtPath(rear)
+    hub = stage.GetPrimAtPath(rear.AppendChild("Hub"))
+    hub_matrix = UsdGeom.XformCache().ComputeRelativeTransform(hub, rear_prim)[0]
+    rotation = FastenTask._rotation_matrix(hub_matrix)
+    position = np.asarray(hub_matrix.ExtractTranslation()) + rotation[:, 2] * gap
+    layer = stage.GetRootLayer()
+    for part in ("Wheel", "Tire", "TireMount"):
+        path = rear.AppendChild(part)
+        if not Sdf.CopySpec(layer, front.AppendChild(part), layer, path):
+            raise RuntimeError(f"Could not copy pre-fitted wheel component {part}")
+        if part == "TireMount":
+            joint = UsdPhysics.Joint.Get(stage, path)
+            joint.GetBody0Rel().SetTargets([rear.AppendChild("Wheel")])
+            joint.GetBody1Rel().SetTargets([rear.AppendChild("Tire")])
+        else:
+            set_initial_pose(stage.GetPrimAtPath(path), position, rotation)
+
+
 def unexpected_contacts(task, contacts, state):
     robot = task.robot + "/"
     for a, b, separation in contacts:
@@ -152,7 +182,7 @@ def unexpected_contacts(task, contacts, state):
         yield {"pair": paths, "separation_mm": float(1000 * separation)}
 
 
-def run_session(app, context, headless, wait_for_play, corner, monitor):
+def run_session(app, context, headless, wait_for_play, corner, monitor, start_monitor=None):
     from isaacsim.core.api import World
     from isaacsim.core.utils.viewports import set_camera_view
     from omni.physx import get_physx_simulation_interface
@@ -167,9 +197,16 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
     template, baseline = build_template(corner)
     candidate = dict(baseline, **optimized["candidate"])
     candidate["home_deg"] = optimized["home_joints_deg"]
+    if corner.endswith("R"):
+        dx, dy, dz = candidate["mag_delta_xyz_m"]
+        candidate["mag_delta_xyz_m"] = [dx, -dy, dz]
+        candidate["mag_yaw_deg"] *= -1
     context.new_stage()
     stage = context.get_stage()
     root, = build_batch(stage, template, [candidate], baseline, corner)
+    if corner.startswith("R"):
+        gap = template.GetPropertyAtPath("/World.cell:frontWheelSeatGapM").default
+        prefit_rear_fixture(stage, root, corner, gap)
     task = FastenTask(stage, corner, root=root)
     fixture_wheel(task)
     camera, position, rotation = setup_observation(task)
@@ -229,17 +266,20 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
                 state = controller.update(1 / hz)
                 if state != last:
                     print(f"{state} {step / hz:.3f}s", flush=True)
-                    monitor.state(corner, state, controller.message)
                     if state == "RUN_DOWN":
                         metrics["entry_error"] = score(task, "entry")
                     if state == "RETRACT":
                         metrics["seat_error"] = score(task, "seat")
+                    monitor.state(corner, state, controller.message, seat_error=metrics.get("seat_error"))
                     last = state
                 if state in ("DONE", "FAILED"):
                     status, reason = state, controller.message
                     break
             elif step == settle_steps:
                 metrics["observation_j4_j6_travel_deg"] = queue_direct_observation(controller, position, rotation)
+                monitor.state(corner, "OBSERVATION_MOVE", attempt=1)
+                if start_monitor is not None and not headless:
+                    start_monitor()
             elif step / hz > observation_deadline:
                 raise RuntimeError("OBSERVATION motion timed out")
             elif step > settle_steps and controller.move(1 / hz):
@@ -249,7 +289,8 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
                 attempt = len(observations) + 1
                 if observation_started is None:
                     observation_started = perf_counter()
-                monitor.state(corner, "OBSERVATION", attempt=attempt, correction=correction, observation=None)
+                monitor.state(corner, "OBSERVATION", attempt=attempt, correction=correction,
+                              observation=None, last_detection=None)
                 print(f"OBSERVATION {step / hz:.3f}s", flush=True)
                 target, observation = capture_target(
                     controller, camera, VISION_RESOLUTION, round(step * 1e9 / hz), monitor.frame, attempt)
@@ -257,7 +298,12 @@ def run_session(app, context, headless, wait_for_play, corner, monitor):
                 metrics["vision_observation"] = dict(observation, attempts=attempt)
                 if world.is_stopped() or not app.is_running():
                     break
-                monitor.state(corner, "OBSERVATION", observation=observation)
+                frames = observation.get("frames")
+                last_detection = frames[-1] if frames else {}
+                monitor.state(corner, "VALIDATE", observation={
+                    key: value for key, value in observation.items() if key != "frames"
+                }, last_detection={key: last_detection[key] for key in ("quality", "detected", "reason")
+                                   if key in last_detection})
                 if target is not None:
                     observation_finished = perf_counter()
                     metrics["hub_xyz_m"] = target[0].xyz.tolist()

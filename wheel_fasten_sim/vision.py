@@ -4,6 +4,7 @@ from copy import copy
 from itertools import combinations
 from io import BytesIO
 import json
+import sys
 from time import perf_counter
 from uuid import uuid4
 
@@ -193,8 +194,6 @@ def capture_target(controller, camera_path, resolution, timestamp, publish_frame
                 frames.append({"quality": "INVALID", "reason": "Missing or invalid RGB-D buffer"})
                 continue
             result = estimate(config.ObservationMode.FASTEN, rgb[..., :3], depth.reshape(height, width), k, timestamp)
-            frames.append({"quality": result.quality, "detected": result.detected_feature_count,
-                           "diagnostics": result.diagnostics, "reason": result.failure_reason})
             optical = result
             center = reliable_hub_center(optical)
             if center is not None:
@@ -207,9 +206,13 @@ def capture_target(controller, camera_path, resolution, timestamp, publish_frame
             measured = project(optical.measured_feature_points, k) if optical.valid else []
             fitted = project(optical.fitted_feature_points, k) if optical.valid else []
             agreed = project((target[1] - xyz) @ rotation, k) if target is not None else []
+            diagnostics = detection_diagnostics(optical, rotation, xyz, k, reference)
+            frames.append({"quality": optical.quality, "reason": optical.failure_reason,
+                           **{key: value for key, value in diagnostics.items()
+                              if key not in ("overlays", "reference_px", "failure_reason")}})
             publish_frame(rgb[..., :3], depth.reshape(height, width), measured, fitted, agreed,
-                          {**detection_diagnostics(optical, rotation, xyz, k, reference),
-                           "index": index, "attempt": attempt, "quality": optical.quality,
+                          {"index": index, "attempt": attempt, "quality": optical.quality,
+                           "detected": optical.detected_feature_count,
                            "hub_center_px": project(center[None, :], k)[0].tolist()
                            if center is not None else None, **consensus})
             if target is not None:
@@ -274,40 +277,65 @@ class VisionPublisher:
     """Publish the detector's own frames and results from the Isaac Jazzy process."""
 
     def __enter__(self):
-        import rclpy
-        from sensor_msgs.msg import CompressedImage
-        from std_msgs.msg import String
-
-        self.ros, self.image_type, self.state_type = rclpy, CompressedImage, String
-        rclpy.init()
+        self.enabled = False
+        self.node = self.context = None
         try:
-            self.node = rclpy.create_node("cn7_fasten_vision")
+            import rclpy
+            from rclpy.context import Context
+            from sensor_msgs.msg import CompressedImage
+            from std_msgs.msg import String
+
+            self.ros, self.image_type, self.state_type = rclpy, CompressedImage, String
+            self.context = Context()
+            rclpy.init(context=self.context)
+            self.node = rclpy.create_node("cn7_fasten_vision", context=self.context)
             qos = config.monitor_qos()
             self.images = self.node.create_publisher(CompressedImage, config.MONITOR_FRAME_TOPIC, qos)
             self.states = self.node.create_publisher(String, config.MONITOR_STATE_TOPIC, qos)
-        except BaseException:
-            if hasattr(self, "node"):
-                self.node.destroy_node()
-            rclpy.try_shutdown()
-            raise
+            self.enabled = True
+        except Exception as error:
+            self.disable(error)
         return self
 
     def __exit__(self, *_):
-        self.node.destroy_node()
-        self.ros.try_shutdown()
+        try:
+            if self.node is not None:
+                self.node.destroy_node()
+        except Exception as error:
+            self.disable(error)
+        finally:
+            try:
+                if self.context is not None:
+                    self.ros.try_shutdown(context=self.context)
+            except Exception as error:
+                self.disable(error)
+
+    def disable(self, error):
+        self.enabled = False
+        print(f"Vision monitor transport unavailable: {error}", file=sys.stderr, flush=True)
 
     def state(self, corner, state, message="", **details):
-        if state == "HOME":
-            self.session = uuid4().hex
-            self.observation_status = {}
-        self.observation_status.update(details)
-        data = json.dumps(dict(session=self.session, corner=corner, state=state, message=message,
-                               **self.observation_status))
-        self.states.publish(self.state_type(data=data))
+        if not self.enabled:
+            return
+        try:
+            if state == "HOME":
+                self.session = uuid4().hex
+                self.observation_status = {}
+            self.observation_status.update(details)
+            data = json.dumps(dict(session=self.session, corner=corner, state=state, message=message,
+                                   **self.observation_status))
+            self.states.publish(self.state_type(data=data))
+        except Exception as error:
+            self.disable(error)
 
     def frame(self, rgb, depth, measured, fitted, agreed, metadata):
-        packet = BytesIO()
-        np.savez_compressed(packet, rgb=rgb, depth=depth, measured=measured, fitted=fitted,
-                            agreed=agreed, metadata=json.dumps(dict(session=self.session, **metadata)))
-        msg = self.image_type(format=config.MONITOR_FRAME_FORMAT, data=packet.getvalue())
-        self.images.publish(msg)
+        if not self.enabled:
+            return
+        try:
+            packet = BytesIO()
+            np.savez_compressed(packet, rgb=rgb, depth=depth, measured=measured, fitted=fitted,
+                                agreed=agreed, metadata=json.dumps(dict(session=self.session, **metadata)))
+            msg = self.image_type(format=config.MONITOR_FRAME_FORMAT, data=packet.getvalue())
+            self.images.publish(msg)
+        except Exception as error:
+            self.disable(error)

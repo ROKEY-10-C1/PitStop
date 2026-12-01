@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -65,22 +66,59 @@ def run(app, headless):
     import omni.usd
     from isaacsim.core.utils.extensions import enable_extension
 
-    enable_extension("isaacsim.ros2.bridge")
+    try:
+        enable_extension("isaacsim.ros2.bridge")
+    except Exception as error:
+        print(f"Could not enable vision monitor transport: {error}", file=sys.stderr, flush=True)
     app.update()
 
     from wheel_fasten_sim.vision import VisionPublisher
 
     context = omni.usd.get_context()
     wait_for_play = False
-    with VisionPublisher() as monitor:
-        while True:
-            code, restart = run_session(app, headless, context, wait_for_play, monitor)
-            if not restart:
-                return code
-            wait_for_play = True
+    monitor_process = None
+
+    def start_monitor():
+        nonlocal monitor_process
+        try:
+            if monitor_process is not None and monitor_process.poll() is None:
+                return
+            env = dict(os.environ)
+            isaac_root = Path(env.get("ISAAC_PATH", Path.home() / "isaacsim")).resolve()
+            env["LD_LIBRARY_PATH"] = os.pathsep.join(
+                path for path in env.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+                if path and not Path(path).resolve().is_relative_to(isaac_root))
+            for key in ("PYTHONPATH", "LD_PRELOAD", "PYTHONHOME", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
+                env.pop(key, None)
+            monitor_process = subprocess.Popen([
+                "/bin/bash", "-c", 'source /opt/ros/jazzy/setup.bash && exec /usr/bin/python3 -B "$1"',
+                "cn7-fasten-monitor", str(HERE / "monitor.py"),
+            ], env=env, stdin=subprocess.DEVNULL)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"Could not start vision monitor: {error}", file=sys.stderr, flush=True)
+
+    try:
+        with VisionPublisher() as monitor:
+            while True:
+                code, restart = run_session(
+                    app, headless, context, wait_for_play, monitor, None if headless else start_monitor)
+                if not restart:
+                    return code
+                wait_for_play = True
+    finally:
+        try:
+            if monitor_process is not None and monitor_process.poll() is None:
+                monitor_process.terminate()
+                try:
+                    monitor_process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    monitor_process.kill()
+                    monitor_process.wait(timeout=2)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Could not close vision monitor: {error}", file=sys.stderr, flush=True)
 
 
-def run_session(app, headless, context, wait_for_play, monitor):
+def run_session(app, headless, context, wait_for_play, monitor, start_monitor=None):
     import carb
     import omni.kit.app
     import omni.timeline
@@ -94,7 +132,7 @@ def run_session(app, headless, context, wait_for_play, monitor):
     from wheel_fasten_sim.vision_session import run_session as run_vision
 
     try:
-        return run_vision(app, context, headless, wait_for_play, VISION_CORNER, monitor)
+        return run_vision(app, context, headless, wait_for_play, VISION_CORNER, monitor, start_monitor)
     finally:
         try:
             timeline = omni.timeline.get_timeline_interface()

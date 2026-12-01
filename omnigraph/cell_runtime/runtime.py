@@ -111,6 +111,8 @@ class Runtime:
         self.deferred.clear()
         self.hold_state = None
         self.io.set("HoldPub", "inputs:data", "")
+        if getattr(self.plant, "sensors", None) is not None:
+            self.plant.sensors.close()         # 손목 RGB 창 닫기(다음 Play에 새로 만든다)
         if self.plant_cfg:
             self.clear_plant()                 # 설비·체결 관절·장전 너트·drive 목표·보이기를 원래대로
         self.plant = None                      # 다음 Play의 첫 물리 스텝에 새로 만든다

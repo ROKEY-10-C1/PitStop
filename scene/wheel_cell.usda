@@ -1,7 +1,7 @@
 #usda 1.0
 (
     defaultPrim = "World"
-    endTimeCode = 9742.873877476923
+    endTimeCode = 8763.37387747692
     framesPerSecond = 24
     metersPerUnit = 1
     startTimeCode = 0
@@ -17,6 +17,7 @@
         @./factory/conveyor.usdc@,
         @./factory/fasten_robots.usdc@,
         @./factory/floor.usdc@,
+        @./factory/misc.usdc@,
         @./factory/mount_robots.usdc@,
         @./factory/safety.usdc@,
         @./factory/vehicle_buffers.usdc@,

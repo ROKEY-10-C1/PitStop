@@ -1,6 +1,6 @@
 """Mount control in the team cell, shared by phase 1 and phase 2.
 
-Phase 1 runs it standalone (wheel_mount_sim/mount_bench.py). The control is split
+Phase 1 ran it standalone (mount_bench.py, removed 2026-12-01). The control is split
 in two parts so the phase-2 ROS 2 run (cell_mount_ros2.py) can drive it step by step:
 
 - CellEnv: the rail cell map with the flat belt and mount robots, the car docked once at B (it does not move),

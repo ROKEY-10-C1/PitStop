@@ -39,7 +39,7 @@ class PickSteps:
             spin = degrees(atan2(Rw[1, 0], Rw[0, 0]))
             wrist = getattr(self.env, "wrist", {}).get(self.label)
             if wrist is not None:
-                # 손목 카메라(반복 벤치 C 단계, MOUNT_PICK_CAMERA=1): 정답 대신 WHEEL_MODE 추정. 정답과의 차이는 기록만 한다
+                # 손목 카메라(env.wrist가 있을 때, 2026-11-30 반복 벤치에서 검증): 정답 대신 WHEEL_MODE 추정. 정답과의 차이는 기록만 한다
                 from gripper_camera import measure
                 ov, sv, res = measure(wrist, *self.grip_frame(), save=str(self.env.out/f"wrist_{st.name}"))
                 if ov is None:
