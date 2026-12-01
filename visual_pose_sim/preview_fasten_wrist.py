@@ -8,7 +8,6 @@ import traceback
 from types import SimpleNamespace
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 from config import DEFAULT_OBSERVATION_DISTANCE, HUB_TO_STUD_CENTER
 
@@ -22,34 +21,6 @@ OUTWARD = np.array([0., 1., 0.])
 CAMERA_HEIGHT_M = .20
 OBSERVATION_TOOL_STAND_OFF_M = .18
 RESOLUTION = (960, 720)
-# Socket 1 is the upper socket in the phase-zero arrangement closest to optimized HOME.
-PHASE_ZERO_ROTATION = (np.column_stack((WORLD_UP, np.cross(-OUTWARD, WORLD_UP), -OUTWARD))
-                       @ Rotation.from_euler("z", 72., degrees=True).as_matrix())
-CAMERA_RADIAL = PHASE_ZERO_ROTATION.T @ WORLD_UP
-
-
-def phase_error(flange_rotation):
-    up = flange_rotation.T @ WORLD_UP
-    cross = up[0] * CAMERA_RADIAL[1] - up[1] * CAMERA_RADIAL[0]
-    return float(np.degrees(np.arctan2(cross, up[:2] @ CAMERA_RADIAL[:2])))
-
-
-def phase_zero_home(template, optimized):
-    from pxr import Usd, UsdGeom
-    from fastening import ASSETS, FastenTask
-    from robot import Arm
-
-    stage = Usd.Stage.Open(template)
-    base = stage.GetPrimAtPath("/World/LeftFastenRobot/base_link")
-    base_rotation = FastenTask._rotation_matrix(UsdGeom.XformCache().GetLocalToWorldTransform(base))
-    arm = Arm(ASSETS / "rs080n.urdf")
-    joints = np.array(optimized["home_joints_deg"])
-    _, flange_rotation, _ = arm.fk(np.zeros(3), np.deg2rad(joints))[-1]
-    # J6 changes the roll about the flange axis. Its encoder zero is independent of tool phase.
-    joints[-1] -= phase_error(base_rotation @ flange_rotation)
-    return joints.tolist()
-
-
 def add_bracket(stage, flange, body):
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
 
@@ -85,11 +56,13 @@ def add_bracket(stage, flange, body):
 
 def setup_observation(task, origin):
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
+    from fastening import phase_zero_rotation
+
     stage = task.stage
     flange = task.prim(task.flange)
     cache = UsdGeom.XformCache()
     tcp = cache.ComputeRelativeTransform(task.prim(task.tcp), flange)[0]
-    rotation = PHASE_ZERO_ROTATION
+    rotation = phase_zero_rotation(task.side)
     target = origin + NOMINAL_FL_HUB_M + OUTWARD * HUB_TO_STUD_CENTER[2]
     position = (target + OUTWARD * OBSERVATION_TOOL_STAND_OFF_M
                 - rotation @ np.array(tcp.ExtractTranslation()) - WORLD_UP * CAMERA_HEIGHT_M)
@@ -126,6 +99,7 @@ def setup_observation(task, origin):
 
 def queue_direct_observation(controller, position, rotation):
     from pxr import UsdGeom
+    from fastening import phase_zero_error
 
     task = controller.task
     base = task.get_world_pose(task.robot + "/base_link", UsdGeom.XformCache())
@@ -133,26 +107,19 @@ def queue_direct_observation(controller, position, rotation):
     goal = controller.solve(robot, position, rotation)
     for fraction in np.linspace(0., 1., 101):
         _, flange_rotation, _ = controller.arm.fk(np.zeros(3), controller.q + fraction * (goal - controller.q))[-1]
-        if abs(phase_error(base.rotation @ flange_rotation)) > controller.config.pattern_error_deg:
+        if abs(phase_zero_error(base.rotation @ flange_rotation)) > controller.config.pattern_error_deg:
             raise RuntimeError("Direct observation path leaves the phase-zero reference")
     controller.queue_motion(controller.plan_motion(robot, goal, allow_detour=False))
     return np.rad2deg(goal[[3, 5]] - controller.q[[3, 5]]).tolist()
 
 
 def fixture_front_wheel(task):
-    from fastening import FastenController, Pose
-    from pxr import UsdGeom, UsdPhysics
+    from pxr import UsdPhysics
 
     # This standalone FL fixture represents a stationary body and a pre-fitted wheel.
     for path in (task.root + "/Live/CN7", task.hub):
         UsdPhysics.RigidBodyAPI(task.prim(path)).CreateKinematicEnabledAttr(True)
-    cache = UsdGeom.XformCache()
-    hub, wheel = [cache.GetLocalToWorldTransform(task.prim(path)) for path in (task.hub, task.wheel)]
-    task.prefit_joint = FastenController.fixed_joint(
-        task.stage, task.root + "/VisionTemporaryFit", task.hub, task.wheel,
-        Pose(np.array(hub.ExtractTranslation()), task._rotation_matrix(hub)),
-        Pose(np.array(wheel.ExtractTranslation()), task._rotation_matrix(wheel)))
-    task.prefit_joint.Set(True)
+    task.retain_prefit()
 
 
 def unexpected_contacts(task, contacts, state):
@@ -177,12 +144,15 @@ def unexpected_contacts(task, contacts, state):
         yield {"pair": paths, "separation_mm": float(1000 * separation)}
 
 
-def run(app, headless=False):
+def run(app, headless=False, wait_for_play=False):
+    import carb
+    import omni.timeline
     import omni.usd
     from isaacsim.core.api import World
     from isaacsim.core.utils.viewports import set_camera_view
     from omni.physx import get_physx_simulation_interface
     from pxr import PhysicsSchemaTools, PhysxSchema, UsdGeom, UsdLux
+    from fastening import phase_zero_error
     from fasten_vision import capture_target, score, start_fastening
     from bench import PHYSICS, FastenTask, TrialController, build_batch, build_template, layout_position
 
@@ -190,20 +160,32 @@ def run(app, headless=False):
     settle_s = next(sample[0] for sample in optimized["trajectory"] if sample[1] == "APPROACH")
     template, baseline = build_template()
     candidate = dict(baseline, **optimized["candidate"])
-    candidate["home_deg"] = phase_zero_home(template, optimized)
+    candidate["home_deg"] = optimized["home_joints_deg"]
     context = omni.usd.get_context()
     context.new_stage()
     stage = context.get_stage()
     root, = build_batch(stage, template, [candidate], baseline)
     task = FastenTask(stage, root=root)
     fixture_front_wheel(task)
-    for i, degrees in enumerate(candidate["home_deg"], start=1):
-        joint = task.prim(f"{task.robot}/Joints/joint_{i}")
-        state = PhysxSchema.JointStateAPI.Apply(joint, "angular")
-        state.CreatePositionAttr(degrees)
-        state.CreateVelocityAttr(0.)
     camera, position, rotation = setup_observation(task, layout_position(stage, root))
     UsdLux.DomeLight.Define(stage, "/World/PreviewLight").CreateIntensityAttr(700.)
+    if wait_for_play:
+        timeline = omni.timeline.get_timeline_interface()
+        settings = carb.settings.get_settings()
+        key = "/app/player/playSimulations"
+        previous = settings.get(key)
+        settings.set_bool(key, False)
+        print("FL_VISION_READY_FOR_PLAY", flush=True)
+        try:
+            while app.is_running() and not timeline.is_playing():
+                app.update()
+            if not app.is_running():
+                return 1, False
+        finally:
+            if previous is None:
+                settings.destroy_item(key)
+            else:
+                settings.set_bool(key, previous)
     hz = PhysxSchema.PhysxSceneAPI.Get(stage, PHYSICS).GetTimeStepsPerSecondAttr().Get()
     world = World(physics_dt=1 / hz, rendering_dt=1 / 30, physics_prim_path=PHYSICS, set_defaults=False)
     world.get_physics_context().enable_fabric(False)
@@ -211,7 +193,7 @@ def run(app, headless=False):
         set_camera_view(eye=[8., 8., 5.], target=[3., 1., 1.])
     world.reset()
     controller = TrialController(task, candidate)
-    print(f"HOME {candidate['home_deg']} → OBSERVATION", flush=True)
+    print(f"HOME {np.rad2deg(controller.q).tolist()} → OBSERVATION", flush=True)
     interval = max(1, round(hz / 30))
     settle_steps = round(settle_s * hz)
     step = 0
@@ -222,7 +204,7 @@ def run(app, headless=False):
 
     def check_observation_phase():
         flange = task.get_world_pose(task.flange, UsdGeom.XformCache())
-        angle = abs(phase_error(flange.rotation))
+        angle = abs(phase_zero_error(flange.rotation))
         metrics["observation_phase_max_deg"] = max(metrics["observation_phase_max_deg"], angle)
         if angle > controller.config.pattern_error_deg:
             raise RuntimeError(f"Observation phase deviated by {angle:.3f} degrees")
@@ -301,7 +283,7 @@ def run(app, headless=False):
             if world.is_playing():
                 world.pause()
             app.update()
-    return 0 if status == "DONE" else 1
+    return int(status != "DONE"), not headless and app.is_running() and world.is_stopped()
 
 
 def main():
@@ -309,13 +291,35 @@ def main():
     parser.add_argument("--headless", action="store_true", help="Capture RGB-D without the GUI")
     args = parser.parse_args()
     sys.path[:0] = [str(OPTIMIZATION), str(FASTEN), str(REPO / "wheel_cell"), str(REPO)]
+    import torch
+
+    if not torch.cuda.is_available():
+        print("FL_VISION_RESULT " + json.dumps({
+            "status": "FAILED", "reason": "RGB-D capture requires a CUDA-capable GPU",
+        }), flush=True)
+        return 1
+
     from isaacsim import SimulationApp
 
     app = SimulationApp({"headless": args.headless, "multi_gpu": False, "extra_args": [
         "--/app/asyncRendering=false", "--/app/asyncRenderingLowLatency=false",
     ]})
     try:
-        return run(app, args.headless)
+        import omni.timeline
+        from isaacsim.core.api import World
+
+        wait_for_play = False
+        while True:
+            try:
+                code, restart = run(app, args.headless, wait_for_play)
+            finally:
+                timeline = omni.timeline.get_timeline_interface()
+                if not timeline.is_stopped():
+                    timeline.stop()
+                World.clear_instance()
+            if not restart:
+                return code
+            wait_for_play = True
     except Exception:
         traceback.print_exc()
         sys.stderr.flush()

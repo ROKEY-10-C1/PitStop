@@ -11,12 +11,19 @@ import numpy as np
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
 from scipy.spatial.transform import Rotation
 
-from cn7_common.cell.fitment import NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
+from cn7_common.cell.fitment import BOLT_ANGLES, NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
 from cn7_common.cell.robot import Arm
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 TRAVEL_HALF_WIDTH = 1.06
 TRAVEL_MARGIN = .05
+PARK_ATTR = "cell:fastenParkDeg"
+WORLD_UP = np.array([0., 0., 1.])
+HOME_SOCKET = 1
+HOME_SOCKET_RADIAL = np.array([np.cos(BOLT_ANGLES[HOME_SOCKET]),
+                               -np.sin(BOLT_ANGLES[HOME_SOCKET]), 0.])
+HOME_MAX_DROP_M = .20
+HOME_DROP_STEP_M = .01
 
 
 @dataclass(frozen=True)
@@ -145,6 +152,16 @@ class FastenTask:
                 or list(map(str, joint.GetBody0Rel().GetTargets())) != [body0]
                 or list(map(str, joint.GetBody1Rel().GetTargets())) != [body1]):
             raise ValueError(f"Invalid joint endpoints {joint}")
+
+    def retain_prefit(self):
+        """Hold the pre-fitted wheel in test fixtures until the seating clamp takes over."""
+        cache = UsdGeom.XformCache()
+        hub, wheel = [cache.GetLocalToWorldTransform(self.prim(path)) for path in (self.hub, self.wheel)]
+        self.prefit_joint = FastenController.fixed_joint(
+            self.stage, f"{self.root}/Prefit_{self.corner}", self.hub, self.wheel,
+            Pose(np.array(hub.ExtractTranslation()), self._rotation_matrix(hub)),
+            Pose(np.array(wheel.ExtractTranslation()), self._rotation_matrix(wheel)))
+        self.prefit_joint.Set(True)
 
     def get_world_matrix(self, path, cache):
         path = str(path)
@@ -275,8 +292,10 @@ class FastenController:
         self.task = task
         self.config = config
         self.arm = Arm(ASSETS / "rs080n.urdf")
-        self.park = np.deg2rad([attr.Get() for attr in task.arm_drives])
-        self.q = self.park.copy()
+        self.q = np.deg2rad([attr.Get() for attr in task.arm_drives])
+        park = task.prim(task.robot).GetAttribute(PARK_ATTR)
+        self.park = np.deg2rad(park.Get()) if park and park.HasAuthoredValueOpinion() else self.q.copy()
+        self.leave_home = not np.allclose(self.q, self.park)
         self.state = "SETTLE" if autostart else "IDLE"
         self.elapsed = 0.
         self.until_control = 0.
@@ -590,16 +609,17 @@ class FastenController:
             return self.state
         self.elapsed += dt
         try:
-            timeout = (self.config.motion_timeout if self.state in ("APPROACH", "PARK", "RUN_DOWN", "RELOAD_MOVE", "RELOAD_CLEAR")
+            timeout = (self.config.motion_timeout if self.state in (
+                           "HOME_EXIT", "APPROACH", "PARK", "RUN_DOWN", "RELOAD_MOVE", "RELOAD_CLEAR")
                        else self.config.phase_timeout)
             if self.elapsed > timeout:
                 raise RuntimeError(f"{self.state} timeout")
             if self.operation == "reload":
                 self.update_reload(dt)
                 return self.state
-            if self.state in ("APPROACH", "PARK"):
+            if self.state in ("HOME_EXIT", "APPROACH", "PARK"):
                 if self.move(dt):
-                    self.enter("ALIGN" if self.state == "APPROACH" else "VERIFY")
+                    self.enter({"HOME_EXIT": "SETTLE", "APPROACH": "ALIGN", "PARK": "VERIFY"}[self.state])
                 return self.state
 
             # 전체 관측이 있는 스텝에는 같은 플랜지·로터 자세를 재사용한다.
@@ -635,6 +655,12 @@ class FastenController:
             if self.elapsed < .35:
                 return
             self.wheel_ready(obs)
+            if self.leave_home:
+                # Start the existing fastening approach from its verified PARK posture.
+                self.queue_motion(self.plan_motion(obs, self.park))
+                self.leave_home = False
+                self.enter("HOME_EXIT")
+                return
             for nut, rotor, offset in zip(obs.nuts, obs.rotors, self.task.hold_offsets):
                 if np.linalg.norm(nut.xyz-rotor.point(offset)) > s.entry_error:
                     raise RuntimeError("Loaded nut pose does not match its retention")
@@ -839,6 +865,76 @@ def set_initial_pose(prim, xyz, rotation):
     w, x, y, z = Rotation.from_matrix(rotation).as_quat(scalar_first=True)
     prim.GetAttribute("xformOp:translate").Set(Gf.Vec3d(*xyz))
     prim.GetAttribute("xformOp:orient").Set(Gf.Quatf(w, x, y, z))
+
+
+def phase_zero_rotation(side):
+    """World flange orientation with the tool axis inward and socket 1 up."""
+    inward = np.array([0., -float(side), 0.])
+    return (np.column_stack((WORLD_UP, np.cross(inward, WORLD_UP), inward))
+            @ Rotation.from_rotvec([0., 0., BOLT_ANGLES[HOME_SOCKET]]).as_matrix())
+
+
+def phase_zero_error(flange_rotation):
+    up = flange_rotation.T @ WORLD_UP
+    return float(np.degrees(np.arctan2(
+        np.cross(up, HOME_SOCKET_RADIAL)[2], up @ HOME_SOCKET_RADIAL)))
+
+
+def author_phase_zero_home(stage, robot, side, reference_deg=None):
+    """Author HOME before physics loads, preserving the original travel PARK."""
+    top = stage.GetPrimAtPath(robot)
+    joints = [stage.GetPrimAtPath(f"{robot}/Joints/joint_{i}") for i in range(1, 7)]
+    drives = [UsdPhysics.DriveAPI(joint, "angular").GetTargetPositionAttr() for joint in joints]
+    park = top.GetAttribute(PARK_ATTR)
+    park_deg = (park.Get() if park and park.HasAuthoredValueOpinion()
+                else [drive.Get() for drive in drives])
+    reference = np.deg2rad(park_deg if reference_deg is None else reference_deg)
+    arm = Arm(ASSETS / "rs080n.urdf")
+    if np.any(reference < arm.lower) or np.any(reference > arm.upper):
+        raise ValueError(f"{robot} HOME reference exceeds joint limits")
+
+    cache = UsdGeom.XformCache()
+
+    def world(suffix):
+        return cache.GetLocalToWorldTransform(stage.GetPrimAtPath(robot + suffix))
+
+    base_rotation = FastenTask._rotation_matrix(world("/base_link"))
+    position, rotation, _ = arm.fk(np.zeros(3), reference)[-1]
+    target_rotation = base_rotation.T @ phase_zero_rotation(side)
+    seed = reference.copy()
+    seed[-1] -= np.deg2rad(phase_zero_error(base_rotation @ rotation))
+    seed = np.clip(seed, arm.lower, arm.upper)
+    # Try the reference location first. Near full reach, lower the flange only
+    # as far as needed to accommodate a horizontal wrist.
+    for drop in np.linspace(0., HOME_MAX_DROP_M, round(HOME_MAX_DROP_M / HOME_DROP_STEP_M) + 1):
+        target = position - drop * (base_rotation.T @ WORLD_UP)
+        q = arm.solve(np.zeros(3), target, side, previous=seed, fallback=False,
+                      rotation=target_rotation)
+        if q is not None:
+            break
+    else:
+        raise ValueError(f"{robot} cannot reach phase-zero HOME near {position}")
+
+    inverse = world("/link_6").GetInverse()
+    # The loaded rotors and nuts are sibling rigid bodies attached to the flange.
+    relative = {name: world(name) * inverse for name in
+                (f"/Head/Axis_{i}/{part}" for i in range(5) for part in ("Rotor", "Nut"))}
+    top.CreateAttribute(PARK_ATTR, Sdf.ValueTypeNames.DoubleArray, custom=True).Set(
+        [float(value) for value in park_deg])
+    for i, (p, r, _) in enumerate(arm.fk(np.zeros(3), q), 1):
+        set_initial_pose(stage.GetPrimAtPath(f"{robot}/link_{i}"), p, r)
+        angle = float(np.rad2deg(q[i-1]))
+        drives[i-1].Set(angle)
+        state = PhysxSchema.JointStateAPI.Apply(joints[i-1], "angular")
+        state.CreatePositionAttr().Set(angle)
+        state.CreateVelocityAttr().Set(0.)
+    cache.Clear()
+    flange = world("/link_6")
+    for name, transform in relative.items():
+        prim = stage.GetPrimAtPath(robot + name)
+        local = transform * flange * cache.GetLocalToWorldTransform(prim.GetParent()).GetInverse()
+        set_initial_pose(prim, np.asarray(local.ExtractTranslation()), FastenTask._rotation_matrix(local))
+    return np.rad2deg(q).tolist()
 
 
 # 독립 시험의 공정 인터록. 통합 셀에서는 로봇별 요청과 결과를 직접 사용한다.

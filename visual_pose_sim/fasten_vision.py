@@ -78,11 +78,11 @@ def capture_target(controller, camera_path, resolution, timestamp):
 
     started = perf_counter()
     product = rep.create.render_product(str(camera_path), resolution, force_new=True)
-    rgb_annotator = rep.AnnotatorRegistry.get_annotator("rgb")
-    depth_annotator = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
     samples, frames, attached = [], [], []
     target, consensus = None, {}
     try:
+        rgb_annotator = rep.AnnotatorRegistry.get_annotator("rgb")
+        depth_annotator = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
         for annotator in (rgb_annotator, depth_annotator):
             annotator.attach([product.path])
             attached.append(annotator)

@@ -75,7 +75,19 @@ for _ in range(10):
     app.update()
 while ctx.get_stage_loading_status()[2]:
     app.update()
-print("SCENE", ctx.get_stage().GetRootLayer().identifier, flush=True)
+stage = ctx.get_stage()
+# Existing generated scenes can still have PARK authored as their start pose.
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from pxr import Usd
+from cn7_common.fasten import PARK_ATTR, author_phase_zero_home
+
+with Usd.EditContext(stage, stage.GetSessionLayer()):
+    for side, label in ((1, "Left"), (-1, "Right")):
+        robot = f"/World/{label}FastenRobot"
+        if not stage.GetPrimAtPath(robot).GetAttribute(PARK_ATTR):
+            author_phase_zero_home(stage, robot, side)
+print("SCENE", stage.GetRootLayer().identifier, flush=True)
 
 if os.environ.get("CN7_FABRIC") == "1":
     # PhysX → Fabric(omni.physx.fabric): 몸체 자세를 USD에 쓰지 않고 Fabric에만 쓴다. 화면은 Fabric을 그린다.
