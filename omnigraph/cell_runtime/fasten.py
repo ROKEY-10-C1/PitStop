@@ -22,6 +22,8 @@ SESSION_ROOTS = ("/World/Live", "/World/LeftFastenRobot", "/World/RightFastenRob
 def reason_code(message):
     """컨트롤러 메시지를 state 토픽용 짧은 사유로 줄인다(':' 없이)."""
     text = (message or "").lower()
+    if text.startswith("vision"):
+        return "vision"
     for key, code in (("timeout", "timeout"), ("ik", "ik"), ("seating window", "wheel"),
                       ("blocked", "path"), ("no clear", "path"), ("magazine", "magazine"),
                       ("alignment", "align"), ("reload", "reload"), ("retention", "nut")):

@@ -193,6 +193,8 @@ class CellPlant:
             # 전륜 체결 뒤에도 PARK로 돌아간다: 그 다음이 캐리지 이동(P+ → P0)이라 팔이 차 옆에 남으면 안 된다
             self.fasten[side] = F.FastenController(F.FastenTask(self.stage, "F" + side), autostart=False,
                                                    return_to_park=True)
+        from .vision_fasten import VisionFasten           # 손목 D455 비전 체결(CN7_FASTEN_VISION=0이면 참값)
+        self.vision = {side: VisionFasten(f, self.env.DT) for side, f in self.fasten.items()}
         self.stations = {s.name: s for s in env.cell.stations}
         for side, u in self.units.items():                 # 베이스가 IK 기준과 맞는지 (캐리지 고정 관절 검사)
             R, p = env.pose(u.prefix + "/Arm/base_link")
@@ -787,7 +789,18 @@ class CellPlant:
                         self.premove[side] = False
                 else:
                     self.premove[side] = False              # 재장전이 시작되면 컨트롤러가 이어받는다
-        for f in self.fasten.values():
+        for side, f in self.fasten.items():
+            v = self.vision.get(side) if hasattr(self, "vision") else None
+            if v is not None and (v.active or v.wants(f)):
+                # 접근 직전: 비전 칸이 관측·합의 뒤 vision_target을 넣고 APPROACH로 돌려준다
+                if v.active:
+                    v.step(self.env.DT)
+                else:
+                    try:
+                        v.begin()
+                    except Exception as error:
+                        v.fail(str(error))
+                continue
             before = f.state
             f.update(self.env.DT)
             if f.state != before and f.state in ("DONE", "FAILED"):
