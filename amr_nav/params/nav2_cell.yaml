@@ -43,6 +43,5 @@ amcl:
     use_sim_time: true
 
 map_server:
-  ros__parameters:
-    yaml_filename: ""             # launch의 map 인자
+  ros__parameters:                # yaml_filename은 넣지 않는다: 빈 값이 launch의 map 인자를 덮어써 지도를 못 읽었다
     use_sim_time: true
