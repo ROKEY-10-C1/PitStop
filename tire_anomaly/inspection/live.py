@@ -1,9 +1,9 @@
 """라이브 셀(omnigraph CellPlant)에 붙이는 배출구 판별.
 
-라이브 셀은 타이어를 처음부터 B1 벨트(물리)에 둔다. 1F 배출구는 물리로 돌지 않으므로, 도킹해서 물리 셀이 켜질 때
-네 자리 타이어를 배출구 카메라 구간에 차례로 흘리는 **보이기만 하는 프록시**로 촬영·판정한다.
+라이브 셀은 타이어를 처음부터 B1 벨트(물리)에 두되, 판별을 시작하면 숨긴다. 1F 배출구는 물리로 돌지 않으므로, 도킹해서
+물리 셀이 켜질 때 네 자리 타이어를 배출구 카메라 구간에 차례로 흘리는 **보이기만 하는 프록시**로 촬영·판정한다.
 
-- 통과: 프록시는 사라지고(B1로 간 것으로 봄) 그 자리 타이어를 집을 수 있다.
+- 통과: 프록시는 사라지고 B1 위 실제 타이어(+휠)가 나타나(B1로 간 것으로 봄) 그 자리 타이어를 집을 수 있다.
 - 불량: B1 위 실제 타이어(+휠)를 숨기고 물리를 끈다. 같은 자리 교체 타이어 프록시가 다음 빈 자리(gap)로 다시 나간다.
   교체가 통과하면 실제 타이어를 다시 보이고 물리를 켠다(= 교체 타이어가 도착).
 - cleared(side): 그 쪽 타이어가 모두 통과했는가. CellPlant.pick_ready가 이것으로 장착 로봇의 집기를 막는다.
@@ -56,6 +56,8 @@ class LiveOutletInspection:
         self.outlet = station
         for name in ORDER:
             if name in stations:
+                # B1의 실제 타이어는 배출구 판별을 통과해야 도착한 것으로 본다(2026-12-01 사용자): 그때까지 숨긴다
+                self._set_real(name, False)
                 self._launch(name)
 
     # ---------------------------------------------------------------- 프록시
@@ -145,8 +147,7 @@ class LiveOutletInspection:
             name = self.proxies[tid]["name"] if tid in self.proxies else None
             if kind == "pass":
                 self._retire(tid)
-                if self.state.get(name) == "reject":
-                    self._set_real(name, True)      # 교체 타이어 도착
+                self._set_real(name, True)          # 통과한 타이어(또는 교체 타이어)가 B1에 도착
                 self.state[name] = "pass"
             elif kind == "reject":
                 self._retire(tid)
