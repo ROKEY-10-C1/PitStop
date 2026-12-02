@@ -16,7 +16,9 @@
            진행 방향은 몸체 주축으로 맞추고(NEAR_AXIS), 정밀 도킹 속도(NEAR_CREEP 이하)는 제자리 RING으로 본다
     cell   레일 셀 안 출차(B → 출구). full과 같되 옆 여유만 SIDE_MARGIN_CELL(정해진 경로 폭: 레일 로봇·출구 기둥
            사이). 차 옆 0.14 m를 지나는 레일 로봇이 옆 여유 0.2 m 안이라 매번 4 s 멈췄고(2026-12-01), 0.10 m에서는
-           어긋난 차와 출구 기둥(y ±1.13 m)이 겹쳐 멈췄다(2026-12-02)
+           어긋난 차와 출구 기둥(y ±1.13 m)이 겹쳐 멈췄다(2026-12-02). 0.07 m에서도 차가 7 cm 넘게 어긋나면 기둥
+           0.2 m 앞에서 멈춰 출차 시간 제한을 넘겼다(2026-12-02 11:50 실행) → 출구 기둥은 받침대 기둥처럼 라이다
+           판정에서 빼고, 차 외형이 기둥에 닿기 직전(footprint_hits)일 때만 보호 정지한다
     idle   AMR이 서 있는 작업 대기(B 물리 설비 교대 중). 판정 쉼
 제자리 동작(회전·리프트만)은 외형 둘레 RING 고리를 보호 구역으로 본다.
 숫자는 추정값이다(KMP 1500 안전 스캐너 SICK S300 구역 사양 미확인, 2026-11-30).
@@ -156,6 +158,26 @@ def drop_inside_world(points, pose, rects, pad=SELF_EPS):
         if not any(inside(r, wx, wy, pad) for r in rects):
             out.append((x, y))
     return out
+
+
+POST_CONTACT_PAD = .02           # 차 외형이 출구 기둥에 이만큼 가까워지면(실제 닿기 직전) 보호 정지 m
+
+
+def footprint_hits(rect, pose, rects, pad=POST_CONTACT_PAD):
+    """AMR 기준 외형 rect(x0, x1, y0, y1)를 pose(World x, y, yaw)에 놓았을 때 World 직사각형(rects)과 pad 안으로 겹치나.
+    라이다 판정에서 뺀 고정 설비(출구 라이트 커튼 기둥)에 차가 실제로 닿을 만큼 어긋났는지만 본다. 외형 네 모서리의
+    World 감싼 직사각형으로 판단해 회전이 있으면 조금 넉넉하게(안전 쪽) 본다."""
+    if not rects:
+        return False
+    x0, y0, yaw = pose
+    c, s = math.cos(yaw), math.sin(yaw)
+    xs, ys = [], []
+    for bx in (rect[0], rect[1]):
+        for by in (rect[2], rect[3]):
+            xs.append(x0 + c * bx - s * by)
+            ys.append(y0 + s * bx + c * by)
+    fx0, fx1, fy0, fy1 = min(xs), max(xs), min(ys), max(ys)
+    return any(fx0 < r[1] + pad and r[0] - pad < fx1 and fy0 < r[3] + pad and r[2] - pad < fy1 for r in rects)
 
 
 def _rect_distance(rect, x, y):

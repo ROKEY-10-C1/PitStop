@@ -211,6 +211,20 @@ def test_cell_field_narrow_side_margin():
     assert S.judge([(4.3, 0.)], rect, (1., 0.), .25, "cell")[0] == "stop"
 
 
+def test_exit_post_dropped_but_contact_stops():
+    # 출구 기둥(x 6.62~6.68, y 1.13~1.19): 차가 7.5 cm 어긋나도 라이다 판정에서는 빼고, 닿기 직전에만 멈춘다
+    rect = (-2.355, 2.355, -.984 + .075, .984 + .075)
+    post = [(6.6175, 6.6825, 1.1275, 1.1925)]
+    pose = (4.05, 0., 0.)
+    pts = [(6.62 - 4.05, 1.1275)]                    # 기둥 앞 안쪽 모서리 점(AMR 기준)
+    assert S.judge(pts, rect, (.3, 0.), .25, "cell")[0] == "stop"           # 빼지 않으면 멈춤(이번 사고)
+    kept = S.drop_inside_world(pts, pose, post)
+    assert kept == [] and S.judge(kept, rect, (.3, 0.), .25, "cell")[0] == "clear"
+    assert not S.footprint_hits(rect, pose, post)                         # 옆 틈 0.068 m: 지나감
+    wide = (-2.355, 2.355, -.984 + .13, .984 + .13)                       # 13 cm 어긋남: 기둥에 닿음
+    assert S.footprint_hits(wide, (4.30, 0., 0.), post)
+
+
 def test_brake_speed_caps_zone_near_target():
     rect = (-2.355, 2.355, -.984, .984)
     wall = [(4.7, 0.)]                                 # 차 앞 2.35 m(끝벽), 목표까지 1.5 m 남음

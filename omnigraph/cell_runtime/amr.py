@@ -81,6 +81,7 @@ class Amr:
     def reset(self):
         self._twin = None                      # 새 Play: 물리 설비를 다시 만든다
         self._stands = None
+        self._posts = []
         self.pose = list(self.route["start"])
         self.lift = 0.
         self.vel = (0., 0., 0.)
@@ -164,15 +165,26 @@ class Amr:
         if self._stands is None:
             cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render,
                                                                 UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide])
-            self._stands = []
+            self._stands, self._posts = [], []
             for prim in self.stage.Traverse():
-                if prim.GetName().startswith("Stand_") and "VehicleBuffer" in str(prim.GetPath()):
+                name, path = prim.GetName(), str(prim.GetPath())
+                stand = name.startswith("Stand_") and "VehicleBuffer" in path
+                # 셀 입구·출구 라이트 커튼 기둥(…Guard_0/LightCurtainPost): 차가 그 사이로 지나도록 놓인 고정 설비
+                post = name == "LightCurtainPost"
+                if stand or post:
                     r = cache.ComputeWorldBound(prim).ComputeAlignedRange()
                     if not r.IsEmpty():
                         lo, hi = r.GetMin(), r.GetMax()
-                        self._stands.append((lo[0], hi[0], lo[1], hi[1]))
-            carb.log_warn("[CellGraph] 라이다 판정에서 뺄 받침대 기둥 %d개" % len(self._stands))
-        return self._stands
+                        (self._stands if stand else self._posts).append((lo[0], hi[0], lo[1], hi[1]))
+            carb.log_warn("[CellGraph] 라이다 판정에서 뺄 받침대 기둥 %d개, 라이트 커튼 기둥 %d개"
+                          % (len(self._stands), len(self._posts)))
+        return self._stands + self._posts
+
+    def post_rects(self):
+        """라이다 판정에서 뺀 라이트 커튼 기둥(차 외형 접촉 판정용)."""
+        if self._stands is None:
+            self.structure_rects()
+        return self._posts
 
     def guard(self, dt, step, want):
         """안전 라이다·외부 정지로 이번 스텝 속도 배율을 정한다. want: 가려는 속도 (vx, vy) World."""
@@ -195,6 +207,8 @@ class Amr:
             body_v = safety.brake_speed(body_v, math.hypot(target[0] - x, target[1] - y), accel)
             pts = safety.drop_inside_world(self.lidars.read(), self.pose, self.twin_rects() + self.structure_rects())
             raw, near = safety.judge(pts, self.footprint(), body_v, accel, field)
+            if safety.footprint_hits(self.footprint(), self.pose, self.post_rects()):
+                raw = "stop"                                # 뺀 기둥에 차가 실제로 닿을 만큼 어긋남
             raw = safety.fail_safe(raw, self.lidars.healthy)   # 센서 이상이면 보호 정지
             if self.safety.observe(raw, near):
                 carb.log_warn("[CellGraph] 안전 %s @ %s (구역 %s, 가장 가까운 점 %s m, 정지 누적 %.1f s, 판정 속도 %.3f, %.3f)"
