@@ -65,6 +65,18 @@ def _imports():
     return mount_control, fasten
 
 
+
+def _no_ccd(prim):
+    """키네마틱으로 바꿀 몸체의 CCD를 끈다. PhysX는 키네마틱 + CCD를 지원하지 않아 바꿀 때마다 오류를 남기고 CCD를 무시한다
+    (2026-12-02 'kinematic bodies with CCD enabled are not supported'). 키네마틱 몸체는 원래 CCD가 쓰이지 않아 동작은 같다."""
+    from pxr import PhysxSchema
+    if prim.HasAPI(PhysxSchema.PhysxRigidBodyAPI):
+        attr = PhysxSchema.PhysxRigidBodyAPI(prim).GetEnableCCDAttr()
+        if attr and attr.Get():
+            attr.Set(False)
+            return True
+    return False
+
 class CellPlant:
     def __init__(self, stage, config):
         self.stage, self.config = stage, config
@@ -338,12 +350,14 @@ class CellPlant:
         """셀 입구 전: 물리 차·허브를 키네마틱으로(물리는 셀 안에서만, 2026-11-30). AMR이 셀 입구(게이트 단계)에 오면
         amr.Amr가 release_car로 원래 값을 되돌린다(도킹 때도 한 번 더 확인)."""
         from pxr import UsdPhysics
-        self.car_kinematic = {}
+        self.car_kinematic, self.car_ccd = {}, []
         self.car_seated = None                              # 다음 차: 셀 입구에서 그 차 어긋남으로 다시 놓는다
         with self.edit():
             for prim in self._car_bodies():
                 attr = UsdPhysics.RigidBodyAPI(prim).GetKinematicEnabledAttr()
                 self.car_kinematic[str(prim.GetPath())] = bool(attr.Get()) if attr else False
+                if _no_ccd(prim):
+                    self.car_ccd.append(str(prim.GetPath()))
                 UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr(True)
         carb.log_warn("[CellGraph] 도킹 전: 물리 차·허브 %d개 키네마틱" % len(self.car_kinematic))
 
@@ -383,7 +397,12 @@ class CellPlant:
                 prim = self.stage.GetPrimAtPath(path)
                 if prim:
                     UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr(value)
-        self.car_kinematic = {}
+            from pxr import PhysxSchema
+            for path in getattr(self, "car_ccd", []):          # hold_car가 끈 CCD를 되돌린다(다시 동적 몸체)
+                prim = self.stage.GetPrimAtPath(path)
+                if prim:
+                    PhysxSchema.PhysxRigidBodyAPI(prim).GetEnableCCDAttr().Set(True)
+        self.car_kinematic, self.car_ccd = {}, []
 
     def activate(self):
         self.release_car()                                  # 셀 안: 차·허브 물리 다시 켬
@@ -459,6 +478,7 @@ class CellPlant:
                     continue
                 for prim in Usd.PrimRange(top):
                     if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                        _no_ccd(prim)                     # 키네마틱 + CCD는 PhysX가 거부(오류 로그)한다
                         UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr(True)
                         n += 1
         self.frozen = True
