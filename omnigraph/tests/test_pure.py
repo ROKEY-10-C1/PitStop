@@ -225,6 +225,16 @@ def test_exit_post_dropped_but_contact_stops():
     assert S.footprint_hits(wide, (4.30, 0., 0.), post)
 
 
+def test_cell_field_ignores_small_lateral_command():
+    # 2026-12-02 11:50: 차 어긋남 0.2 mm, Nav2 판정 속도 (0.675, 0.010)에서 1.19 m 앞 출구 기둥(차 옆 0.14 m)을 보고 정지
+    rect = (-2.355, 2.355, -.984, .984)
+    post = [(1.18 + 2.355, 1.1275)]
+    assert S.judge(post, rect, (.675, .010), .25, "cell")[0] == "clear"
+    assert S.judge(post, rect, (.05, .002), .25, "cell")[0] == "clear"       # 기어가는 보정 속도
+    assert S.judge([(1.18 + 2.355, 0.)], rect, (.675, .010), .25, "cell")[0] == "stop"   # 앞의 사람은 그대로
+    assert S.judge(post, rect, (.675, .010), .25, "full")[0] == "stop"       # 셀 밖은 그대로
+
+
 def test_brake_speed_caps_zone_near_target():
     rect = (-2.355, 2.355, -.984, .984)
     wall = [(4.7, 0.)]                                 # 차 앞 2.35 m(끝벽), 목표까지 1.5 m 남음

@@ -17,8 +17,10 @@
     cell   레일 셀 안 출차(B → 출구). full과 같되 옆 여유만 SIDE_MARGIN_CELL(정해진 경로 폭: 레일 로봇·출구 기둥
            사이). 차 옆 0.14 m를 지나는 레일 로봇이 옆 여유 0.2 m 안이라 매번 4 s 멈췄고(2026-12-01), 0.10 m에서는
            어긋난 차와 출구 기둥(y ±1.13 m)이 겹쳐 멈췄다(2026-12-02). 0.07 m에서도 차가 7 cm 넘게 어긋나면 기둥
-           0.2 m 앞에서 멈춰 출차 시간 제한을 넘겼다(2026-12-02 11:50 실행) → 출구 기둥은 받침대 기둥처럼 라이다
-           판정에서 빼고, 차 외형이 기둥에 닿기 직전(footprint_hits)일 때만 보호 정지한다
+           0.2 m 앞에서 멈춰 출차 시간 제한을 넘겼다(2026-12-02 11:50 실행). 실제 차 어긋남은 0.2 mm였고, 원인은
+           Nav2 속도의 작은 옆 성분이었다: 판정 속도 (0.675, 0.010)처럼 진행 방향이 0.9°만 기울어도 2.6 m 앞 보호 구역이
+           옆으로 밀려 차 옆 0.14 m의 출구 기둥이 들어왔다 → cell도 near처럼 진행 방향을 몸체 주축으로 맞춘다(NEAR_AXIS).
+           출구 기둥은 받침대 기둥처럼 라이다 판정에서 빼고, 차 외형이 기둥에 닿기 직전(footprint_hits)일 때만 보호 정지한다
     idle   AMR이 서 있는 작업 대기(B 물리 설비 교대 중). 판정 쉼
 제자리 동작(회전·리프트만)은 외형 둘레 RING 고리를 보호 구역으로 본다.
 숫자는 추정값이다(KMP 1500 안전 스캐너 SICK S300 구역 사양 미확인, 2026-11-30).
@@ -107,7 +109,7 @@ def judge(points, rect, vel, accel, field):
     vx, vy = vel
     speed = math.hypot(vx, vy)
     moving = speed >= (NEAR_CREEP if field == "near" else MIN_SPEED)
-    if moving and field == "near":
+    if moving and field in ("near", "cell"):
         if abs(vy) <= NEAR_AXIS * abs(vx):
             vx, vy = math.copysign(speed, vx), 0.
         elif abs(vx) <= NEAR_AXIS * abs(vy):
