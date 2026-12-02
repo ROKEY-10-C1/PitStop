@@ -215,7 +215,7 @@ class Amr:
         return self._twin
 
     def structure_rects(self):
-        """받침대 기둥(…VehicleBuffer…/Stand_*, 실행 중 충돌체가 붙음)의 World 외형. 차를 실은 채 그 위로 지나가도록 설계된
+        """받침대 기둥(…VehicleBuffer…/Stand_*, 실행 중 충돌체가 붙음)과 셀 출입구 라이트 커튼 기둥의 World 외형. 차를 실은 채 그 위·사이로 지나가도록 설계된
         고정 구조물이라 라이다 판정에서 뺀다(2026-12-01: 출고 칸 진입에서 앞 0.25 m 기둥을 보고 멈춤). 기둥 자리에는 사람이
         설 수 없다. Play 뒤 한 번 잰다(받침대는 움직이지 않는다)."""
         if self._stands is None:
@@ -223,12 +223,17 @@ class Amr:
                                                                 UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide])
             self._stands = []
             for prim in self.stage.Traverse():
-                if prim.GetName().startswith("Stand_") and "VehicleBuffer" in str(prim.GetPath()):
+                path = str(prim.GetPath())
+                stand = prim.GetName().startswith("Stand_") and "VehicleBuffer" in path
+                # 셀 입·출구 라이트 커튼 기둥(…InfeedGuard_*/LightCurtainPost, Panel_*/Stile_*): AMR가 차를 실은 채 그
+                # 사이(y ±1.13 m)로 지나가도록 놓인 고정 기둥(2026-12-02: 전방 출차에서 0.15 m 옆 기둥을 보고 멈춤)
+                post = "InfeedGuard" in path and (prim.GetName() == "LightCurtainPost" or prim.GetName().startswith("Stile_"))
+                if stand or post:
                     r = cache.ComputeWorldBound(prim).ComputeAlignedRange()
                     if not r.IsEmpty():
                         lo, hi = r.GetMin(), r.GetMax()
                         self._stands.append((lo[0], hi[0], lo[1], hi[1]))
-            carb.log_warn("[CellGraph] 라이다 판정에서 뺄 받침대 기둥 %d개" % len(self._stands))
+            carb.log_warn("[CellGraph] 라이다 판정에서 뺄 받침대·출입구 기둥 %d개" % len(self._stands))
         return self._stands
 
     def guard(self, dt, step, want):
