@@ -8,7 +8,7 @@ replaced by the models validated in this folder (docs/GOALS.md, params.py):
   arms of the same place are switched off in the live stage only.
 - hub: 144-gon pilot prism (the native cylinder made false contacts), face radius 69 mm (params.FLANGE_R,
   assets/README.md; the cell's fitment.FLANGE_RADIUS is 79 mm), contact offsets from the clearances,
-  preloaded bearing (no play, 0.75 N m drag), suspension wheel rate from the ride frequency, steel/alloy friction.
+  preloaded bearing locked at its initial angle, suspension wheel rate from the ride frequency, steel/alloy friction.
 - wheel: mounting pad as Delaunay triangles with the hub-side bore chamfer; ring-tire stiffness from the
   measured-average literature values.
 
@@ -124,10 +124,12 @@ def _hub(stage, station, M, V):
     name = station.name
     brg = stage.GetPrimAtPath(f"{ROOT}/{name}/Bearing")
     if brg:
-        UsdPhysics.DriveAPI(brg, "rotZ").GetDampingAttr().Set(P.BEARING_DRAG/.5)   # 0.75 N m at 0.5 deg/s
+        # build_corner sets the joint's local frame to the sampled initial hub angle.
+        # Lock that axis to the knuckle so the angle stays fixed through mounting and fastening.
+        brg.RemoveAPI(UsdPhysics.DriveAPI, "rotZ")
         j = UsdPhysics.Joint(brg)
-        for dof in ("transX", "transY"):
-            limit(j, dof, 1., -1.)                                                  # preloaded: no radial play
+        for dof in ("transX", "transY", "rotZ"):
+            limit(j, dof, 1., -1.)
     susp = stage.GetPrimAtPath(f"{ROOT}/{name}/Suspension")
     if susp:
         d = UsdPhysics.DriveAPI(susp, "transZ")
