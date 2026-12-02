@@ -46,6 +46,8 @@ class PoseResult:
     diagnostics: str = ""
     refined_count: int = 0
     weighted_fit: bool = False
+    initial_stud_count: int = 0
+    recovered_stud_count: int = 0
 
     @property
     def reference_frame_type(self):
@@ -468,6 +470,61 @@ def track_features(rgb, depth, k, predicted, settings, rejected):
     return tuple(features)
 
 
+# 부분 배열(3~4개)에서 빠진 스터드를 깊이로 다시 찾는 단계. 기본은 끈다(2026-12-02): 허브 축이 돌던 원인은
+# 허브 축 잠금으로 해결했고, 켬·끔 A/B(시드 1962232844 FL)에서 켜면 비전 실패가 위상 7.9°·안착 13.2 mm의
+# 거짓 done으로 바뀌었다. 체결 시험 스크립트에서만 켜고, 잘못 잡은 점을 거르는 검사를 더한 뒤에 기본값을 바꾼다.
+DEPTH_RECOVERY = False
+
+
+def recover_missing_studs(features, match, depth, k, settings, rejected):
+    """Use a partial pattern to locate depth samples, then require a measured five-point pattern."""
+    center, rotation, ids, subset, *_ = match
+    measured = [features[i] for i in ids]
+    missing = [i for i in range(cfg.COUNT) if i not in subset]
+    predicted = cfg.PATTERN[missing] @ rotation.T + center
+    normal = rotation[:, 2]
+    plane_distance = center @ normal
+    height, width = depth.shape
+    for point, (u, v) in zip(predicted, project(predicted, k)):
+        if not np.isfinite([u, v]).all() or point[2] < settings.minimum_depth:
+            return features, match
+        fx, fy = k[0, 0], k[1, 1]
+        radius_x = int(np.ceil(settings.recovery_search_radius_m * fx / point[2]))
+        radius_y = int(np.ceil(settings.recovery_search_radius_m * fy / point[2]))
+        x0, x1 = max(0, int(u) - radius_x), min(width, int(u) + radius_x + 1)
+        y0, y1 = max(0, int(v) - radius_y), min(height, int(v) + radius_y + 1)
+        if min(x1 - x0, y1 - y0) < 8:
+            return features, match
+        crop = depth[y0:y1, x0:x1]
+        yy, xx = np.ogrid[y0:y1, x0:x1]
+        projection = ((xx - k[0, 2]) * (normal[0] / fx)
+                      + (yy - k[1, 2]) * (normal[1] / fy) + normal[2])
+        valid = np.isfinite(crop) & (crop >= settings.minimum_depth) & (crop <= settings.maximum_depth)
+        near_plane = np.abs(np.where(valid, crop, 0.) * projection - plane_distance) <= settings.recovery_plane_band_m
+        contours, _ = cv2.findContours((valid & near_plane).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        candidates = []
+        for contour in contours:
+            if len(contour) < 8:
+                continue
+            (x, y), axes, angle = cv2.fitEllipse(contour)
+            if min(axes) < settings.minimum_minor_axis_px:
+                continue
+            pixel = (x + x0, y + y0)
+            offset = point[2] * np.hypot((pixel[0] - u) / fx, (pixel[1] - v) / fy)
+            if offset <= settings.recovery_center_limit_m:
+                candidate = sample_cap((pixel, axes, angle), depth, k, settings, rejected)
+                if candidate is not None:
+                    candidates.append(candidate)
+        if not candidates:
+            return features, match
+        measured.append(min(candidates, key=lambda candidate: np.linalg.norm(candidate.point - point)))
+    recovered = select_pattern(measured, settings, rejected, minimum_count=cfg.COUNT)
+    if recovered is None:
+        return features, match
+    rejected["깊이 재검출"] += len(missing)
+    return tuple(measured), recovered
+
+
 def pattern_angle(rotation):
     """Azimuth modulo 72 degrees in the plane, from projected +X (or +Y near poles)."""
     normal = rotation[:, 2]
@@ -495,6 +552,11 @@ def estimate(mode, rgb, depth, k, timestamp, settings=cfg.DetectionSettings(), p
         if match is None or (global_match is not None and
                              (len(global_match[2]), -global_match[-1]) > (len(match[2]), -match[-1])):
             features, match = global_features, global_match
+    if match is not None:
+        result.initial_stud_count = len(match[2])
+        if DEPTH_RECOVERY and result.initial_stud_count < cfg.COUNT:
+            features, match = recover_missing_studs(features, match, depth, k, settings, rejected)
+        result.recovered_stud_count = len(match[2]) - result.initial_stud_count
     result.features = features
     result.detected_feature_count = len(features)
     result.diagnostics = " / ".join(f"{name} {count}" for name, count in rejected.items())
