@@ -470,6 +470,12 @@ def track_features(rgb, depth, k, predicted, settings, rejected):
     return tuple(features)
 
 
+# 부분 배열(3~4개)에서 빠진 스터드를 깊이로 다시 찾는 단계. 기본은 끈다(2026-12-02): 허브 축이 돌던 원인은
+# 허브 축 잠금으로 해결했고, 켬·끔 A/B(시드 1962232844 FL)에서 켜면 비전 실패가 위상 7.9°·안착 13.2 mm의
+# 거짓 done으로 바뀌었다. 체결 시험 스크립트에서만 켜고, 잘못 잡은 점을 거르는 검사를 더한 뒤에 기본값을 바꾼다.
+DEPTH_RECOVERY = False
+
+
 def recover_missing_studs(features, match, depth, k, settings, rejected):
     """Use a partial pattern to locate depth samples, then require a measured five-point pattern."""
     center, rotation, ids, subset, *_ = match
@@ -548,7 +554,7 @@ def estimate(mode, rgb, depth, k, timestamp, settings=cfg.DetectionSettings(), p
             features, match = global_features, global_match
     if match is not None:
         result.initial_stud_count = len(match[2])
-        if result.initial_stud_count < cfg.COUNT:
+        if DEPTH_RECOVERY and result.initial_stud_count < cfg.COUNT:
             features, match = recover_missing_studs(features, match, depth, k, settings, rejected)
         result.recovered_stud_count = len(match[2]) - result.initial_stud_count
     result.features = features
