@@ -6,7 +6,7 @@ from scipy.spatial.transform import Rotation
 
 from cn7_common.cell.fitment import OFFSET, WEB_THICKNESS
 from cn7_common.cell.robot import Arm
-from wheel_fasten_sim.config import CAMERA_HEIGHT_M, COUNT, HUB_TO_STUD_CENTER, OBSERVATION_TOOL_STAND_OFF_M
+from wheel_fasten_sim.config import CAMERA_HEIGHT_M, COUNT, HUB_TO_STUD_CENTER, OBSERVATION_TOOL_STAND_OFF_M, PATTERN
 from wheel_fasten_sim.fastening import FastenTask, Pose, author_phase_zero_home, phase_zero_rotation
 from wheel_fasten_sim.vision_session import CAMERA_ASSET, add_bracket
 
@@ -173,11 +173,9 @@ def hub_ground_truth(stage):
     cache = UsdGeom.XformCache()
     path = cfg.TARGETS["hub"]
     hub = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(path))
-    points = []
-    for index in range(COUNT):
-        shank = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(f"{path}/Stud_{index}/Shank"))
-        local = hub.GetInverse().Transform(shank.ExtractTranslation())
-        points.append(list(hub.Transform(Gf.Vec3d(local[0], local[1], HUB_TO_STUD_CENTER[2]))))
+    # The Shank prims sit at the hub origin (their offset is in the mesh points), so use
+    # the asset's stud layout: PCD 114.3 mm, stud 0 on hub +X, tips at HUB_TO_STUD_CENTER.
+    points = [list(hub.Transform(Gf.Vec3d(*(local + HUB_TO_STUD_CENTER)))) for local in PATTERN]
     return np.array(hub.ExtractTranslation()), FastenTask._rotation_matrix(hub), points
 
 
