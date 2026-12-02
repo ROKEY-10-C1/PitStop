@@ -11,7 +11,9 @@ class Recording:
     duration_s = 15
     sample_hz = 5
 
-    def __init__(self, output, resolution, intrinsics, camera, joints):
+    def __init__(self, output, resolution, intrinsics, camera, joints, duration_s=None, **scene):
+        if duration_s is not None:
+            self.duration_s = duration_s
         output = Path(output).expanduser().resolve()
         output.mkdir(parents=True, exist_ok=True)
         self.path = Path(mkdtemp(prefix="hub-", dir=output))
@@ -22,7 +24,7 @@ class Recording:
             "resolution": resolution, "sample_hz": self.sample_hz,
             "duration_s": self.duration_s, "intrinsics": intrinsics.tolist(),
             "camera_axes": "OpenCV: right, down, forward", "depth_unit": "m",
-            "initial_camera_world": camera, "initial_joint_rad": joints.tolist(),
+            "initial_camera_world": camera, "initial_joint_rad": joints.tolist(), **scene,
         }
 
     def save_sample(self, time_s, hub, camera, studs, rgb, depth):

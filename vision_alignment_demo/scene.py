@@ -19,6 +19,8 @@ WHEEL_VISUAL = CORNER + "/Wheel/Visual"
 HUB_VISUAL = CORNER + "/Hub/Visual"
 HUB_PARTS = ("HubFlange", "Pilot")
 OUTWARD = np.array([0., 1., 0.])
+# FL wheel origin in hub coordinates when pre-assembled (wheel_fasten_compact.usda, no rotation).
+MOUNTED_WHEEL_OFFSET = (0., 0., .0003)
 
 
 def socket_phase_offset(stage):
@@ -121,14 +123,27 @@ def place_target(prim, feature_height):
     target.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(w, x, y, z))
 
 
+def mount_wheel(stage):
+    """Copy the wheel under the hub so it moves with every hub pose, as in FASTEN_MODE."""
+    hub, tire = cfg.TARGETS["hub"], cfg.TARGETS["wheel"]
+    layer = stage.GetRootLayer()
+    mounted = UsdGeom.Xform.Define(stage, hub + "/MountedWheel")
+    mounted.AddTranslateOp().Set(Gf.Vec3d(*MOUNTED_WHEEL_OFFSET))
+    for name in ("Wheel", "Tire"):
+        if not Sdf.CopySpec(layer, f"{tire}/{name}", layer, f"{hub}/MountedWheel/{name}"):
+            raise RuntimeError(f"Wheel visual is missing: {tire}/{name}")
+
+
 def set_mode(stage, mode):
     for name, path in cfg.TARGETS.items():
         visibility = UsdGeom.Imageable.Get(stage, path).GetVisibilityAttr()
         visibility.Set(UsdGeom.Tokens.inherited if name == mode else UsdGeom.Tokens.invisible)
 
 
-def build(stage, mode, resolution):
+def build(stage, mode, resolution, wheel_on_hub=False):
     copy_fixture(stage)
+    if wheel_on_hub:
+        mount_wheel(stage)
     for name, height in (("hub", HUB_TO_STUD_CENTER[2]), ("wheel", OFFSET + WEB_THICKNESS)):
         place_target(stage.GetPrimAtPath(cfg.TARGETS[name]), height)
     set_mode(stage, mode)

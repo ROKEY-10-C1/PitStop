@@ -18,6 +18,8 @@ def main():
     parser.add_argument("--resolution", nargs=2, type=int, metavar=("WIDTH", "HEIGHT"), default=(960, 720))
     parser.add_argument("--output", type=Path, default=Path.home() / "cn7-vision-recordings")
     parser.add_argument("--replay", type=Path, help="recording.json to replay and render anew")
+    parser.add_argument("--mount-wheel", action="store_true",
+                        help="show the hub with its wheel pre-assembled (FASTEN_MODE view)")
     args = parser.parse_args()
     if min(args.resolution) < 2:
         parser.error("--resolution requires width and height of at least 2 pixels")
@@ -38,7 +40,7 @@ def main():
         "--/app/asyncRendering=false", "--/app/asyncRenderingLowLatency=false",
     ]})
     try:
-        run(app, "hub" if replay else args.mode, tuple(args.resolution), args.output, replay)
+        run(app, "hub" if replay else args.mode, tuple(args.resolution), args.output, replay, args.mount_wheel)
     finally:
         app.close()
 
@@ -62,7 +64,7 @@ def capture(camera_path, resolution):
         product.destroy()
 
 
-def run(app, mode, resolution, output, replay=None):
+def run(app, mode, resolution, output, replay=None, wheel_on_hub=False):
     import carb
     import numpy as np
     import omni.physics.tensors as tensors
@@ -86,7 +88,7 @@ def run(app, mode, resolution, output, replay=None):
     context = omni.usd.get_context()
     context.new_stage()
     stage = context.get_stage()
-    arm, base, camera, socket_phase, view_point = scene.build(stage, mode, resolution)
+    arm, base, camera, socket_phase, view_point = scene.build(stage, mode, resolution, wheel_on_hub)
     align = Align(arm, base, socket_phase, view_point)
     relative = UsdGeom.XformCache().ComputeRelativeTransform(camera.GetPrim(), stage.GetPrimAtPath(cfg.FLANGE))[0]
     lens = np.array(relative.ExtractTranslation())
@@ -234,7 +236,10 @@ def run(app, mode, resolution, output, replay=None):
                                 raise RuntimeError("Replay camera did not return to the recorded initial pose")
                         command = fixed_goal.copy()
                         preparing = False
-                        record = Recording(output, resolution, k, pose_row(optics.xyz, optics.rotation), command)
+                        record = Recording(output, resolution, k, pose_row(optics.xyz, optics.rotation), command,
+                                           duration_s=int(replay["duration_s"]) if replay else None,
+                                           wheel_on_hub=wheel_on_hub,
+                                           **({"segments": replay["segments"]} if replay and "segments" in replay else {}))
                         elapsed = 0.
                         record_tick = 0 if replay else 1
                         if replay:
