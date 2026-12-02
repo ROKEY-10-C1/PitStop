@@ -37,7 +37,7 @@ rclpy는 pip 의존성에 넣지 않았습니다. ROS2 설치에서 제공합니
 
 ```bash
 # Isaac 터미널: 101로 그래프 재생성, 외부 시퀀서 허가 대기
-CN7_ROS_DOMAIN=101 CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build --gui
+CN7_ROS_DOMAIN=101 ./omnigraph/run.sh --build --gui
 # 시스템 ROS2 터미널: 외부 시퀀서
 CN7_ROS_DOMAIN=101 ROS_DOMAIN_ID=101 ./omnigraph/tools/cell_sequencer.sh
 # 모니터

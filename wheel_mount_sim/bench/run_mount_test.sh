@@ -6,7 +6,7 @@
 #   작업자 0은 GUI로 띄운다(같이 보기용, 2026-12-01 사용자). --headless면 모두 화면 없이
 #   예) 허브 설계값 오차 없이:  MOUNT_HUB_NOMINAL_MM=0 MOUNT_HUB_NOMINAL_DEG=0 MOUNT_HUB_NOMINAL_PHASE_DEG=0 \
 #           wheel_mount_sim/bench/run_mount_test.sh nom0 1 10 -j 3
-# 설정은 통합 셀 Fabric 실행기(run_fabric.sh)와 같다: MOUNT_FIXED=1, 평벨트, fast.json. 프로세스마다 PhysX 스레드 8.
+# 설정: MOUNT_FIXED=1, 평벨트, fast.json(휠 웹 충돌체 병합, 통합 셀은 fixed.json). 프로세스마다 PhysX 스레드 8.
 # 결과: wheel_mount_sim/bench/output/<이름>/{s<시드>.log, s<시드>/events.jsonl, summary.txt}
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"

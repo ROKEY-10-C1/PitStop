@@ -14,16 +14,14 @@ Isaac PC의 저장소 복제본에서 한 번 실행한다 (local PC에서는 am
 그래프 /World/CellGraph (Play하면 물리 스텝마다 돈다):
     Tick(OnPhysicsStep, 없으면 OnPlaybackTick) → Clock, 구독 노드들, Runtime
     구독 노드 X의 execOut → Rx_X (ScriptNode): 받은 메시지를 cell_runtime.receive()로 넘김
-    Runtime (ScriptNode): cell_runtime.tick() — AMR 경로 + 물리 설비 + 로봇 칸(장착 2대·체결 2대, 실제 로봇)
+    Runtime (ScriptNode): cell_runtime.tick() — AMR 차량 제어(/cmd_vel) + 물리 설비 + 로봇 칸(장착 2대·체결 2대, 실제 로봇)
         execOut      → Truth, Odom, Tf (매 스텝)
-        tx_<발행 노드>(bool) → Gate_<노드>(Branch) → StationPub, StatePub, DockPosePub, State_<로봇>,
-                                                    SafetyPub(/amr/safety), HoldPub(/cell/hold_state) (바뀔 때만)
+        tx_<발행 노드>(bool) → Gate_<노드>(Branch) → State_<로봇>, SafetyPub(/amr/safety),
+                                                    HoldPub(/cell/hold_state), LiftPub(/amr/lift) (바뀔 때만)
         tx_ScanFL/RR(12.5 Hz) → Gate → ScanFL/RR(IsaacReadLidarBeams) → LaserFL/RR(/scan_front_left·rear_right)
     구독 Hold(/cell/hold, std_msgs/Bool): true 일시정지, false 이어서 진행(cell_runtime/runtime.py)
     ScriptNode 본문은 scripts/node.py 하나이고, 로직은 저장소의 cell_runtime 패키지에 있다.
     코드를 고치면 Isaac PC 복제본에 올린 뒤 이 빌더를 다시 실행한다(VERSION이 바뀌어 모듈을 새로 읽음).
-
-AUTO_RELEASE_S는 셀 노드 없이 경로만 확인하는 임시 값이다. 실제 인터록 검증 시 CN7_AUTO_RELEASE=none으로 빌드한다.
 """
 import json
 import math
@@ -61,10 +59,6 @@ GRAPH = "/World/CellGraph"
 # 혼자 시험할 때는 CN7_ROS_DOMAIN으로 다른 domain을 쓴다(시퀀서도 같은 값: tools/cell_sequencer.sh).
 DOMAIN_ID = int(os.environ.get("CN7_ROS_DOMAIN", "102"))   # 기본 102(2026-12-01 사용자)
 END_TIME_S = 1e6
-# None이면 실제 /wheel_cell/amr_release만 기다림. 환경 변수 CN7_AUTO_RELEASE(초 또는 none)로 바꿀 수 있다.
-# 자동 허가여도 시뮬레이터 내부 인터록(체결 완료·후륜 유지)은 그대로 확인한다.
-_auto = os.environ.get("CN7_AUTO_RELEASE", "2.0").strip().lower()
-AUTO_RELEASE_S = None if _auto in ("", "none", "off") else float(_auto)
 EXTENSIONS = ("isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "omni.graph.scriptnode", "isaacsim.sensors.physx")
 VERSION = str(time.time())                      # 그래프 재생성 시 cell_runtime 모듈 다시 읽기
 PHYSICS_TICK = "isaacsim.core.nodes.OnPhysicsStep"
@@ -81,13 +75,10 @@ CARRIAGES = {"L": "/World/RailLeft/Carriage", "R": "/World/RailRight/Carriage"} 
 FASTEN_CARRIAGES = {"L": "/World/RailLeft/FastenCarriage", "R": "/World/RailRight/FastenCarriage"}
 FASTEN_P0_X = CARRIAGE_P0_X + 2.60                # 체결 캐리지 원점 = R 위치의 체결 로봇 베이스(예전 P0 배치)
 MAGAZINE_OUT_Y = .75                            # 매거진을 레일 바깥쪽으로 옮기는 거리(m)
-FAKE_ROBOT_S = {"default": float(os.environ.get("CN7_FAKE_ROBOT_S", "2.0"))}   # 가짜 로봇 단계별 시간(s)
-# 실제 로봇 칸(MountSide·FastenController). CN7_FAKE_ROBOTS=1이면 모두 가짜 로봇(경로·토픽만 시험)
-REAL_ROBOTS = () if os.environ.get("CN7_FAKE_ROBOTS") == "1" else tuple(ROBOTS)
 # 연속 신호 발행(cell_runtime/feedback.py): 장착·체결 팔 4대 joint_states, 6칸 feedback(JSON). 0이면 끈다
 ARM_SLOTS = tuple(name for name in ROBOTS if not name.startswith("rail"))
-JOINT_HZ = float(os.environ.get("CN7_JOINT_HZ", "50"))
-FEEDBACK_HZ = float(os.environ.get("CN7_FEEDBACK_HZ", "10"))
+JOINT_HZ = 50.
+FEEDBACK_HZ = 10.
 
 
 def feedback_topic(state_topic):
@@ -100,7 +91,6 @@ FACTORY_FASTEN = [f"/World/Factory/{side}{kind}" for side in ("Left", "Right")
                   for kind in ("FastenRobot", "NutMagazine")]
 CELL_PHYSICS = "/World/Live/Physics"            # physics.Cell이 쓰는 물리 장면 경로(같은 값으로 미리 만든다)
 AMR = "/World/RosAmr"
-AMR2 = "/World/RosAmr2"                         # 두 번째 AMR(CN7_TWO_AMR=1, 보이기용)
 AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
@@ -133,26 +123,10 @@ def load_route_config():
         "lift": {"entry": 0., "carry": cell_process.AMR_LIFT_CARRY + offset,
                  "work": offset, "stand": cell_process.BUFFER_CAR_Z + offset},
         "yaw": {"in": -math.pi / 2, "out": math.pi / 2},
-        # 직진 1.0·옆 0.56 m/s·리프트 50 mm/s는 KUKA KMP 1500 카탈로그 최대값. 제자리 회전은 카탈로그에 없다(추정):
-        # Fabric 실행기는 0.5 rad/s(CN7_AMR_YAW, 메카넘 바퀴 속도 1 m/s ÷ 회전 팔 약 1.1 m ≈ 0.9 rad/s의 절반,
-        # 적재 차 끝(2.35 m) 원심 0.59 m/s² ≪ 견인 0.4 g), USD 실행기는 예전 0.2 그대로
-        # CN7_AMR_SPEED_X/Y·CN7_AMR_LIFT: 셀 밖 운동학 이동만 빨라진다(차는 보이기로 실림, B 도킹 뒤 물리 설비 교대라
-        # 물리 결과는 그대로). Fabric 실행기는 실제 사양을 넘겨 빠르게(2026-11-30 요청), USD 실행기는 카탈로그 값
-        "speed": {"x": float(os.environ.get("CN7_AMR_SPEED_X", AMR_SPEED_X)),
-                  "y": float(os.environ.get("CN7_AMR_SPEED_Y", AMR_SPEED_Y)),
-                  "yaw": float(os.environ.get("CN7_AMR_YAW", ".20")),
-                  "lift": float(os.environ.get("CN7_AMR_LIFT", AMR_LIFT_SPEED)), "accel": AMR_ACCELERATION},
+        # 직진 1.0·옆 0.56 m/s·리프트 50 mm/s는 KUKA KMP 1500 카탈로그 최대값. 제자리 회전 0.2 rad/s는 카탈로그에 없어 추정
+        "speed": {"x": AMR_SPEED_X, "y": AMR_SPEED_Y, "yaw": .20, "lift": AMR_LIFT_SPEED, "accel": AMR_ACCELERATION},
         "tol": {"pos": .005, "yaw": math.radians(.2)},
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
-        # 시험용 시작 위치: CN7_START=B면 차를 실은 AMR이 B 정차점에서 시작한다(레일 셀)
-        "start_at": os.environ.get("CN7_START", "buffer").strip().upper() or None,
-        # AMR 구동: ros(기본, 2026-12-01 사용자) = 지도·AMCL 위치로 amr_nav/mission.py가 /cmd_vel·/amr/lift_cmd를 낸다,
-        # plan = 예전 내장 경로(절대 좌표 운동학 이동, 비교용)
-        "drive": os.environ.get("CN7_AMR_DRIVE", "ros").strip().lower() or "ros",
-        # AMR 두 대(2026-11-30): 1번은 셀 입구(게이트)에서 1번 차를 싣고 시작, 2번은 입고 칸 2의 차를 실어 와 입구에서
-        # 대기하다가 1번 차가 나가기 시작하면(언도크) B로 들어간다(2번 차 장착·체결 물리는 없음)
-        "amr2": os.environ.get("CN7_TWO_AMR") == "1",
-        "auto_release_s": AUTO_RELEASE_S,
     }
     route["start"] = (route["gate_x"], route["bay_y"], route["yaw"]["in"])
     route["safety"] = {
@@ -161,10 +135,6 @@ def load_route_config():
                      "fov": math.radians(LIDAR_FOV), "min": LIDAR_RANGE[0], "max": LIDAR_RANGE[1]}
                     for name, _, xyz, yaw in LIDARS],
     }
-    if route["drive"] == "ros":
-        route["amr2"] = False                       # ROS 구동은 AMR 1대(mission.py 하나)
-    if route["amr2"]:
-        route["start_at"] = "GATE"                  # 1번 AMR은 셀 입구에서 차를 싣고 시작
     return route
 
 
@@ -187,8 +157,7 @@ def write_config(tx_nodes):
         "version": VERSION,
         "route": ROUTE,
         "robots": {name: {"cmd_node": "Cmd_" + name, "state_node": "State_" + name,
-                          "cmd_topic": cmd, "state_topic": state, "durations": FAKE_ROBOT_S,
-                          "real": name in REAL_ROBOTS,
+                          "cmd_topic": cmd, "state_topic": state, "real": True,
                           "fb_node": "Fb_" + name if FEEDBACK_HZ > 0 else None,
                           "joint_node": "JS_" + name if JOINT_HZ > 0 and name in ARM_SLOTS else None}
                    for name, (cmd, state) in ROBOTS.items()},
@@ -196,8 +165,7 @@ def write_config(tx_nodes):
         "tx_nodes": list(tx_nodes),
         "plant": {"buffer_car": CARS[0],
                   "out_dir": os.environ.get("CN7_OUT_DIR") or os.path.join(REPO, "omnigraph", "output"),
-                  "rail": rail_config()}
-        if REAL_ROBOTS else None,
+                  "rail": rail_config()},
     }
     path = os.path.join(SCENE_DIR, CONFIG)
     with open(path, "w", encoding="utf-8") as handle:
@@ -279,8 +247,6 @@ def author(stage):
         UsdGeom.Imageable(orders).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
 
     author_amr(stage, AMR, ROUTE["start"])
-    if ROUTE.get("amr2"):
-        author_amr(stage, AMR2, ROUTE["start"])            # 두 번째 AMR(보이기용 운동학, 2026-11-30)
 
     author_fasten(stage)
     author_rail(stage)
@@ -357,10 +323,10 @@ def rail_config():
     return {"carriages": CARRIAGES, "p0_x": CARRIAGE_P0_X,
             "positions": {"P0": 0., "P+": ROUTE_WHEELBASE},
             # 최고 속도(m/s). 2.72 m에 약 5 s(1.0) — 타이어를 든 이동도 최대 가속 약 0.6 m/s²
-            "speed": float(os.environ.get("CN7_RAIL_SPEED", "1.0")), "accel_s": 1.0,
+            "speed": 1.0, "accel_s": 1.0,
             # 타이어를 든 채 이동할 때 최고 속도(m/s). 두 집게만으로는 1.0에서 휠이 집게 안에서 2 mm 밀려 0.5였다.
             # 세 번째 손가락(아래 받침, 잠금)으로 무게를 받쳐 1.0으로 올린다(2026-11-30, at_hub transfer_slip_mm로 확인)
-            "carry_speed": float(os.environ.get("CN7_RAIL_CARRY_SPEED", "1.0")),
+            "carry_speed": 1.0,
             # 평벨트 정지점은 P+ 장착 로봇 앞(cell_layout.RAIL_PICK_X): 캐리지는 P+에서 시작해 두 타이어를 다 거기서 집는다
             "home": "P+", "pick": "P+",
             # 체결 캐리지: F = 전륜 체결(베이스 4.99, -x로 뻗음), R = 후륜 체결·재장전(베이스 2.27). 시작은 F
@@ -525,26 +491,22 @@ def graph():
     # 구독: (노드, 토픽, 메시지). CmdVel은 Twist 전용 노드.
     string_subs = [("LiftCmd", "amr/lift_cmd", "Float64"),
                    ("Hold", "cell/hold", "Bool"),
-                   ("WorkStation", "amr/work_station", "String"),
-                   ("CellEvents", "wheel_cell/events", "String"),
-                   ("Release", "wheel_cell/amr_release", "String"),
-                   # ROS 구동(CN7_AMR_DRIVE=ros): mission.py가 내는 AMR 상태(docked·undocked → 물리 설비 교대)와 안전 구역 세트
+                   # mission.py가 내는 AMR 상태(docked·undocked → 물리 설비 교대)와 안전 구역 세트
                    ("AmrState", "amr/state", "String"),
                    ("SafetyField", "amr/safety_field", "String"),
                    *[("Cmd_" + name, cmd, "String") for name, (cmd, _) in ROBOTS.items()]]
     subscribers = ["CmdVel", *[name for name, _, _ in string_subs]]
     # 바뀔 때만 발행하는 String 노드
-    string_pubs = [("StationPub", "amr/work_station"), ("StatePub", "amr/state"),
-                   ("SafetyPub", "amr/safety"), ("HoldPub", "cell/hold_state"),
+    string_pubs = [("SafetyPub", "amr/safety"), ("HoldPub", "cell/hold_state"),
                    ("LiftPub", "amr/lift"),        # 리프트 lift_joint 값(바뀔 때만): ROS 구동 mission이 도착 확인
                    *[("State_" + name, state) for name, (_, state) in ROBOTS.items()],
                    *[("Fb_" + name, feedback_topic(state)) for name, (_, state) in ROBOTS.items()
                      if FEEDBACK_HZ > 0],
                    *([("Fb_amr", "amr/feedback")] if FEEDBACK_HZ > 0 else [])]
-    tx_nodes = [*[name for name, _ in string_pubs], "DockPosePub"]
+    tx_nodes = [name for name, _ in string_pubs]
     pose_pubs = ("Truth", "Odom", "Tf")
     ros_nodes = ("Clock", *subscribers, *pose_pubs, *tx_nodes)
-    latched = {"Release", "StationPub", "StatePub", "DockPosePub", "SafetyPub", "HoldPub",
+    latched = {"SafetyPub", "HoldPub",
                "AmrState", "SafetyField", "LiftPub"}
 
     def message(name, package, folder, msg, topic):
@@ -560,7 +522,6 @@ def graph():
         ("CmdVel.inputs:topicName", "cmd_vel"),
         *[v for name, topic, msg in string_subs for v in message(name, "std_msgs", "msg", msg, topic)],
         *[v for name, topic in string_pubs for v in message(name, "std_msgs", "msg", "String", topic)],
-        *message("DockPosePub", "geometry_msgs", "msg", "PoseStamped", "amr/dock_pose"),
         *[(f"{name}.inputs:qosProfile", LATCHED_QOS) for name in sorted(latched)],
         ("Truth.inputs:topicName", "ground_truth"),
         ("Truth.inputs:odomFrameId", "map"),

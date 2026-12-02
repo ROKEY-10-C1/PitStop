@@ -11,13 +11,13 @@ Isaac Sim: 물리 설비와 장치 단위 동작. 외부 시퀀서: 공정 순�
 
 주의: 기준 커밋의 그래프 기본 도메인은 102다. ROS_DOMAIN_ID만 바꿔서는 그래프 도메인이 바뀌지 않는다.
 Isaac 실행 터미널:
-  CN7_ROS_DOMAIN=101 CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build --gui
+  CN7_ROS_DOMAIN=101 ./omnigraph/run.sh --build --gui
 외부 시퀀서 터미널:
   CN7_ROS_DOMAIN=101 ROS_DOMAIN_ID=101 ./omnigraph/tools/cell_sequencer.sh
 모니터 터미널(시스템 ROS2 Jazzy):
   export ROS_DOMAIN_ID=101
   cn7-monitor --domain-id 101
-CN7_AUTO_RELEASE=none은 외부 시퀀서 허가를 기다리게 한다. 기존 생성 그래프는 --build로 도메인을 갱신한다.
+B 출발 허가는 셀 시퀀서가 mission.py에 준다(amr_nav/run_cycle.sh). 기존 생성 그래프는 --build로 도메인을 갱신한다.
 사용자 정의 메시지 패키지는 필요 없다. 아래 표의 표준 메시지 패키지는 ROS2 설치에 있어야 한다.
 
 2. 최신 공정

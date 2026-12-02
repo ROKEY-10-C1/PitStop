@@ -97,7 +97,7 @@
 
 ### AMR 주행
 - 지금은 고정 레인 추종이다. Nav2 MPPI는 시험에서 레인을 벗어나 차를 돌린 적이 있다([공정 시나리오](PROCESS_SCENARIO.md)).
-- **2026-12-01 실제 구조 구동 추가(`amr_nav/`):** `CN7_AMR_DRIVE=ros`로 빌드하면 Isaac AMR은 `/cmd_vel`·`/amr/lift_cmd`만 따르고(사양 속도·가속 한계, 0.5 s 타임아웃, 안전 라이다·B 인터록은 Isaac 쪽), `amr_nav/mission.py`가 같은 `plan.py` 경로를 레인 추종으로 몬다. 위치는 Nav2 map_server + AMCL(지도 + 앞왼쪽 라이다 + 오도메트리), B 정밀 도킹 마지막 0.3 m만 `/ground_truth`를 도크 마커 대신 쓴다. Nav2와 mission은 Isaac PC에서 함께 돈다(사용자 결정). 2026-12-01 사용자 결정으로 기본 실행도 이 지도 방식(`CN7_AMR_DRIVE` 기본 `ros`), 예전 내장 경로는 `plan`. 실행법 [amr_nav](../amr_nav/README.md).
+- **2026-12-01 실제 구조 구동 추가(`amr_nav/`):** Isaac AMR은 (2026-12-02부터 이 방식만, 설정 없음) `/cmd_vel`·`/amr/lift_cmd`만 따르고(사양 속도·가속 한계, 0.5 s 타임아웃, 안전 라이다·B 인터록은 Isaac 쪽), `amr_nav/mission.py`가 같은 `plan.py` 경로를 레인 추종으로 몬다. 위치는 Nav2 map_server + AMCL(지도 + 앞왼쪽 라이다 + 오도메트리), B 정밀 도킹 마지막 0.3 m만 `/ground_truth`를 도크 마커 대신 쓴다. Nav2와 mission은 Isaac PC에서 함께 돈다(사용자 결정). 2026-12-01 사용자 결정으로 기본 실행도 이 지도 방식(`CN7_AMR_DRIVE` 기본 `ros`), 예전 내장 경로는 `plan`. 실행법 [amr_nav](../amr_nav/README.md).
 - 자유 주행(장애물 회피)을 넣을 때:
   - 역할을 나눈다. Nav2로 정차점 근처까지 가고, 별도 도킹 제어기(레인 추종이나 opennav_docking 류)로 mm 단위 정렬을 한 뒤 클램프를 닫는다. 허브 정렬은 AMR 책임이다(AGENTS.md).
   - footprint는 적재 여부에 따라 바꾼다. 차체를 실으면 AMR보다 훨씬 크다.

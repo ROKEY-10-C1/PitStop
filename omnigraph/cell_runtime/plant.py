@@ -210,8 +210,8 @@ class CellPlant:
         MC, F = _imports()
         env = self.env
         env.bind(omni.usd.get_context().get_stage_id())
-        # 타이어를 든 이동 속도(관절 최대 속도 비율). 세 번째 손가락으로 무게를 받쳐 올려 시험(CN7_MOUNT_TRANSFER, 기본 0.45)
-        prof = MC.Profile(False, transfer_speed=float(os.environ.get("CN7_MOUNT_TRANSFER", ".45")))
+        # 타이어를 든 이동 속도(관절 최대 속도 비율 0.45). 세 번째 손가락으로 무게를 받친다
+        prof = MC.Profile(False, transfer_speed=.45)
         front = env.stations(front=True)
         for label, info in env.cell.mount_arms.items():
             side = "L" if info["side"] > 0 else "R"

@@ -2,7 +2,7 @@
 """차량 이송 action 서버: cn7_fleet_msgs/action/AmrTask, 이름 amr_task (관제·amr_task.py가 goal을 보냄).
 
 레일 셀 공정(2026-12-01, amr_nav/): 경로는 셀 그래프와 같은 omnigraph/cell_runtime/plan.make_plan()을
-scene/cell_runtime.json의 route로 만든다(amr_nav/cell_route.py). Isaac AMR은 CN7_AMR_DRIVE=ros로 빌드한다.
+scene/cell_runtime.json의 route로 만든다(amr_nav/cell_route.py). Isaac AMR은 /cmd_vel·/amr/lift_cmd로만 움직인다.
   bring      입고 통로 끝 → 입고 칸 1 차 밑 → 들어 올림('picked') → 입고 통로 → 0° 회전 → 게이트(작업 높이)
              → B 정밀 도킹 → /amr/dock_pose, /amr/work_station, 'docked'
   discharge  B 셀 허가(/wheel_cell/amr_release) → 'undocked' → 이송 높이 → 전방 출차 → 동쪽 복귀 통로

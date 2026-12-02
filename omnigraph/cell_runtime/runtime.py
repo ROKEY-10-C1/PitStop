@@ -26,7 +26,6 @@ from pxr import Sdf, Usd
 from .amr import Amr
 from .feedback import Feedback
 from .graph_io import GraphIO
-from .robots import FakeRobot
 
 COST_PERIOD = 10.                          # 런타임 파이썬 시간 로그 주기(물리 s)
 PRIME_STEPS = 2                            # 발행 노드 준비 실행 횟수 (아래 _step 참고)
@@ -38,37 +37,29 @@ class Runtime:
         self.config = config
         self.stage = omni.usd.get_context().get_stage()
         self.amr = Amr(self.stage, config["route"], self.io)
-        self.amr2 = None
-        if config["route"].get("amr2") and not self.amr.ros:   # ROS 구동은 1대만                # 두 번째 AMR(보이기용): 입고 칸 2 → 셀 입구 대기 → B
-            from .amr2 import Amr2
-            self.amr2 = Amr2(self.stage, config["route"], self.amr)
         self.plant_cfg = config.get("plant")
         self.plant = None
         self.robots = {}                       # cmd 구독 노드 이름 → (RobotSlot, state 발행 노드 이름)
         self.real = []
         for name, spec in config["robots"].items():
             side = "L" if name.endswith("left") else "R"
-            if spec.get("real") and self.plant_cfg and name.startswith("rail"):
+            if name.startswith("rail"):
                 from .rail import RailSlot
                 robot = RailSlot(name, side)
-                self.real.append(robot)
-            elif spec.get("real") and self.plant_cfg and name.startswith("mount"):
+            elif name.startswith("mount"):
                 from .mount import MountRobot
                 robot = MountRobot(name, side)
-                self.real.append(robot)
-            elif spec.get("real") and self.plant_cfg:
+            else:
                 from .fasten import FastenRobot
                 robot = FastenRobot(name, side)
-                self.real.append(robot)
-            else:
-                robot = FakeRobot(name, spec["durations"])
+            self.real.append(robot)
             self.robots[spec["cmd_node"]] = (robot, spec["state_node"])
         self.feedback = Feedback(graph, self.stage, config, self.robots)   # joint_states·feedback 발행
         self.inbox = []
         self.outq = {}
         self.cost = self.cost_sim = 0.
-        self.cmd = self.lift_cmd = None        # 내장 경로 구동이면 받아 두기만 함. ROS 구동이면 Amr에 넘김
-        self.safety_field = None               # ROS 구동: mission이 고른 안전 구역 세트(/amr/safety_field)
+        self.cmd = self.lift_cmd = None        # 마지막 /cmd_vel·/amr/lift_cmd
+        self.safety_field = None               # mission이 고른 안전 구역 세트(/amr/safety_field)
         self.hold = False                      # 외부 일시정지
         self.deferred = []                     # 일시정지 중에 받은 로봇 명령 (cmd 노드, 문자열)
         self.hold_state = None
@@ -120,8 +111,6 @@ class Runtime:
         self.plant = None                      # 다음 Play의 첫 물리 스텝에 새로 만든다
         self.amr.plant = None
         self.amr.reset()
-        if self.amr2 is not None:
-            self.amr2.reset()
         for robot, state_node in self.robots.values():
             robot.reset()
             self.io.set(state_node, "inputs:data", "")
@@ -191,21 +180,12 @@ class Runtime:
         if 0. < dt <= .1:
             self.ensure_plant()
         messages, self.inbox = self.inbox, []
-        work = release = None
-        events = []
         states = []
         lift_cmd = None
         for name, value in messages:
-            if name == "WorkStation":
-                work = value
-            elif name == "Release":
-                release = value
-            elif name == "CellEvents":
-                events.append(value)
-            elif name == "CmdVel":
+            if name == "CmdVel":
                 self.cmd = value
-                if self.amr.ros:
-                    self.amr.drive.command(*value)
+                self.amr.drive.command(*value)
             elif name == "LiftCmd":
                 self.lift_cmd = lift_cmd = value
             elif name == "AmrState":
@@ -230,20 +210,14 @@ class Runtime:
         for robot, _ in self.robots.values():
             robot.held = self.hold
 
-        # 발행 노드 준비(처음 두 스텝) 동안은 AMR을 진행하지 않는다: B에서 바로 시작하면(CN7_START=B) 첫 스텝의
-        # docked·work_station이 준비 전 발행 노드로 가서 사라졌다(시퀀서가 B 도착을 못 받음, 2026-11-29)
-        if self.amr.ros:
-            self.amr.step_ros(0. if self.prime_left else dt, lift_cmd, states, self.safety_field)
-        else:
-            self.amr.step(0. if self.prime_left else dt, work, release, events)
-        if self.amr2 is not None:
-            self.amr2.step(0. if self.prime_left else dt)
+        # 발행 노드 준비(처음 두 스텝) 동안은 AMR을 진행하지 않는다(준비 전 발행 노드로 간 값은 사라진다, 2026-11-29)
+        self.amr.step(0. if self.prime_left else dt, lift_cmd, states, self.safety_field)
         if 0. < dt <= .1:
             if self.plant is not None:
                 self.plant.step(dt)
             for robot, state_node in self.robots.values():
                 self.queue(state_node, robot.update(dt))
-        joints = set() if self.prime_left else self.feedback.step(dt, self.plant, self.queue, (self.amr, self.amr2))
+        joints = set() if self.prime_left else self.feedback.step(dt, self.plant, self.queue, (self.amr,))
 
         if not self.prime_left:
             self.publish_hold()                    # 발행 노드 준비가 끝난 뒤(준비 실행 중 보낸 값은 사라진다)

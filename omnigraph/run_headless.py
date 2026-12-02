@@ -7,10 +7,9 @@ GUI에서 Play하는 것과 그래프·런타임 코드가 같다. 차이는 시
     ./omnigraph/run.sh                     # 헤드리스, 필요하면 장면 빌드, 바로 Play
     ./omnigraph/run.sh --build             # 장면·그래프 다시 빌드
     ./omnigraph/run.sh --gui               # 창 띄우고 Play 버튼은 사람이 누름 (--play면 바로 시작)
-    CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build   # 외부 허가(/wheel_cell/amr_release)만 기다림
-다른 터미널에서 시퀀서:  ./omnigraph/tools/cell_sequencer.sh
+AMR 경로·셀 허가는 시스템 ROS 쪽 노드가 낸다: amr_nav/run_cycle.sh (mission.py, Nav2 AMCL, 셀 시퀀서)
 
-끝나는 조건(헤드리스): AMR 경로 끝, 설비 오류, --t-max(물리 시간) 초과. 결과는 RESULT 줄(JSON).
+끝나는 조건(헤드리스): AMR charging(충전 칸 주차), 설비 오류, --t-max(물리 시간) 초과. 결과는 RESULT 줄(JSON).
 """
 import argparse
 import builtins
@@ -146,8 +145,8 @@ def result(rt, reason):
     out = {"end": reason, "sim_s": round(timeline.get_current_time(), 2)}
     if rt is not None:
         amr = rt.amr
-        out["amr_step"] = amr.plan[min(amr.index, len(amr.plan) - 1)]["name"]
-        out["amr_done"] = amr.index >= len(amr.plan)
+        out["amr_states"] = sorted(amr.reported)
+        out["amr_done"] = "charging" in amr.reported
         plant = rt.plant
         if plant is not None:
             out["plant_state"] = plant.state
@@ -298,7 +297,7 @@ try:
             continue
         sim = timeline.get_current_time()
         rt = runtime()
-        if rt is not None and ("charging" in rt.amr.reported if rt.amr.ros else rt.amr.index >= len(rt.amr.plan)):
+        if rt is not None and "charging" in rt.amr.reported:
             reason = "route_done"                   # ROS 구동: mission이 charging을 보고하면 끝
             break
         if args.until_placed and rt is not None and any(

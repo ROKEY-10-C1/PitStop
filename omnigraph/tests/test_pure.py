@@ -67,19 +67,15 @@ def test_fake_robot_bad_cmd_and_reset():
 
 def test_lane_following():
     """고정 레인 추종: 연속한 두 목표 사이에 x와 y가 동시에 바뀌지 않는다(대각선 이동 없음)."""
-    for start_at in (None, "B"):
-        plan = make_plan({**ROUTE, "start_at": start_at})
-        start = (ROUTE["gate_x"], ROUTE["bay_y"]) if start_at is None else (ROUTE["stops"]["B"], 0.)
-        prev = start
-        for s in plan:
-            x, y, _ = s["target"]
-            assert abs(x - prev[0]) < 1e-9 or abs(y - prev[1]) < 1e-9, (s["name"], prev, (x, y))
-            prev = (x, y)
+    prev = (ROUTE["gate_x"], ROUTE["bay_y"])
+    for s in make_plan(ROUTE):
+        x, y, _ = s["target"]
+        assert abs(x - prev[0]) < 1e-9 or abs(y - prev[1]) < 1e-9, (s["name"], prev, (x, y))
+        prev = (x, y)
 
 
-def test_start_at_dock():
-    plan = make_plan({**ROUTE, "start_at": "B"})
-    assert plan[0]["name"] == "B 정차" and plan[0]["report"] == "docked"
+def test_plan_reports():
+    plan = make_plan(ROUTE)
     assert [s["report"] for s in plan if "report" in s] == ["docked", "undocked", "placed", "charging"]
 
 

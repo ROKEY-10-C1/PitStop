@@ -43,7 +43,7 @@ Tick(OnPhysicsStep) ─┬→ Clock
                      ├→ 구독 노드 X ─(메시지 올 때 execOut)→ Rx_X → cell_runtime.receive()
                      └→ Runtime → cell_runtime.tick() → Runtime.step(dt)
                           ├ execOut ──→ Truth, Odom, Tf              (매 스텝)
-                          └ execOut ──→ Gate_X(Branch, tx_X) ──→ X    (바뀔 때만: StatePub 등)
+                          └ execOut ──→ Gate_X(Branch, tx_X) ──→ X    (바뀔 때만: SafetyPub 등)
 ```
 
 - 물리 스텝 틱이라 그래프는 on-demand 단계로 만든다. 물리 장면은 체결 장면의 `/World/Physics`를 쓴다.
@@ -58,34 +58,25 @@ ROS2 브리지 lib(`exts/isaacsim.ros2.bridge/jazzy/lib`)를 **Isaac을 띄우�
 
 ```bash
 # 터미널 1: 시뮬레이터 (처음이거나 코드를 고쳤으면 --build)
-CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허가만 기다림
+./omnigraph/run.sh --build                            # 헤드리스
 ./omnigraph/run.sh --gui                              # 창 띄움, Play는 직접 (--play면 바로)
 ./omnigraph/run.sh --isaac                            # Isaac 앱을 같은 환경으로 → scene/cell_scene.usda 열고 Play
 
-# 터미널 2: 검증용 시퀀서 (시스템 ROS 2 Jazzy)
-./omnigraph/tools/cell_sequencer.sh
+# 터미널 2: 지도·mission·시퀀서 (시스템 ROS 2 Jazzy). AMR은 mission.py의 /cmd_vel로만 움직인다
+amr_nav/run_cycle.sh --nodes-only
 ```
 
-환경변수 전체(이름 → 기본값, 언제 읽히는지). "빌드"는 `--build`로 장면을 만들 때 그래프에 들어가 다시 빌드해야 바뀐다.
+공정 값(AMR·레일 속도, 발행 주기, 구동 방식)은 코드에 고정했다(2026-12-02, 설정으로 바꾸지 않음). 남은 환경변수는 실행 환경·도구용이다. "빌드"는 `--build`로 장면을 만들 때 그래프에 들어가 다시 빌드해야 바뀐다.
 
 | 변수 | 기본 | 읽힘 | 뜻 |
 |---|---|---|---|
-| `CN7_AMR_DRIVE` | `ros` | 빌드 | `ros`(기본, 2026-12-01): 지도로 간다. AMR이 `/cmd_vel`·`/amr/lift_cmd`를 따르고 `/amr/state`(docked·undocked)로 물리 설비를 교대, `/amr/lift` 발행. 경로는 `amr_nav/mission.py`가 몬다([amr_nav](../amr_nav/README.md)), 지도 쪽 노드는 `amr_nav/run_cycle.sh`가 함께 띄운다. AMR 1대. `plan`: 예전 내장 경로(절대 좌표) |
-| `CN7_START` | `buffer` | 빌드 | `B`: 차를 실은 AMR이 B에 도킹한 상태로 시작(입고 칸~게이트 생략, 시험용) |
-| `CN7_AUTO_RELEASE` | `2.0` | 빌드 | B 출발 자동 허가 시간(s). `none`이면 `/wheel_cell/amr_release`만 기다린다 |
 | `CN7_ROS_DOMAIN` | `102` | 빌드 | 그래프 ROS2 domain(2026-12-01 177 → 102). 같은 LAN에 다른 셀이 같은 값으로 떠 있으면 섞이므로 혼자 시험할 땐 빈 값(예: 197). 시퀀서도 따른다. 시스템 모니터·collector 기본은 아직 177이라 `--domain-id 102`로 맞춘다 |
-| `CN7_FAKE_ROBOTS` / `CN7_FAKE_ROBOT_S` | 끔 / `2.0` | 빌드 | `1`: 설비 없이 가짜 로봇(단계 시간 s) |
-| `CN7_TWO_AMR` | 끔(`run_fabric.sh` 켬) | 빌드 | 두 번째 AMR(보이기용 운동학, 1번이 셀을 나간 뒤 B로 들어옴) |
-| `CN7_AMR_SPEED_X` / `_Y` / `CN7_AMR_YAW` / `CN7_AMR_LIFT` | 1.0 / 0.56 / **0.20** / 0.05 (`run_fabric.sh`는 yaw **0.5**) | 빌드 | AMR 최고 속도(m/s, rad/s). KMP 1500 카탈로그, 회전은 카탈로그 없음(추정) |
-| `CN7_RAIL_SPEED` / `CN7_RAIL_CARRY_SPEED` | 1.0 / 1.0 | 빌드 | 캐리지 최고 속도 / 타이어를 든 채(m/s). 2.72 m에 약 6 s |
-| `CN7_JOINT_HZ` / `CN7_FEEDBACK_HZ` | 50 / 10 | 빌드 | joint_states·feedback 발행 주기(0이면 끔) |
 | `CN7_OUT_DIR` | `omnigraph/output` | 빌드 | 공정 기록 출력 |
 | `CN7_SCENE_DIR` / `CN7_OMNIGRAPH_DIR` | `scene/` / `/tmp/cn7_build/omnigraph` | 빌드·실행 | 장면 폴더 / 빌더 코드만 Isaac에 보낼 때(`__file__`을 못 쓸 때) 저장소의 omnigraph 폴더 |
-| `CN7_MOUNT_TRANSFER` | `0.45` | 실행 | 타이어를 든 장착 로봇 관절 속도 비율 |
-| `CN7_CELL_ONLY_PHYSICS` | 끔(`run_fabric.sh` 켬) | 실행 | 셀 입구 전 물리 차·허브 키네마틱 |
+| `CN7_CELL_ONLY_PHYSICS` | 끔 | 실행 | 셀 입구 전 물리 차·허브 키네마틱 |
 | `CN7_VIS_DIAG` | `0` | 실행 | >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그 |
-| `CN7_FABRIC` | 끔(`run_fabric.sh` 켬) | 실행 | PhysX → Fabric, USD 쓰기 끔 |
-| `CN7_PHYSX_THREADS` / `CN7_STEPS_PER_FRAME` | Isaac 기본(`run_fabric.sh` 16) / 1 | 실행 | Fabric 실행기만: PhysX CPU 스레드 / 화면 한 장에 물리 스텝 수 |
+| `CN7_FABRIC` | 끔 | 실행 | PhysX → Fabric, USD 쓰기 끔 |
+| `CN7_PHYSX_THREADS` / `CN7_STEPS_PER_FRAME` | Isaac 기본(8) / 1 | 실행 | `CN7_FABRIC=1`일 때만: PhysX CPU 스레드 / 화면 한 장에 물리 스텝 수 |
 | `CN7_RECORD` / `CN7_RECORD_MAX_S` / `CN7_REPLAY_DIR` / `CN7_REPLAY_SPEED` | 끔 / 400 / `docs/replay` / 1.0 | 실행 | 녹화 후 재생(GUI) |
 | `CN7_PHYSX_PROFILE` / `CN7_KIT_PROFILE` / `CN7_PROFILE_STOP_S` | 끔 | 실행 | 속도 측정(`docs/troubleshooting/performance.md`) |
 
@@ -139,24 +130,22 @@ CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build     # 헤드리스, 외부 허�
 | `/clock` | rosgraph_msgs/Clock | 시뮬레이션 시계 |
 | `/ground_truth`, `/odom` | nav_msgs/Odometry | AMR 자세 (매 물리 스텝, B~C는 물리 AMR) |
 | `/tf` | tf2_msgs/TFMessage | odom → base_link |
-| `/amr/work_station` | std_msgs/String | B 정차 JSON (`amr`, `order`, `cycle`, `station`, `pose`) |
-| `/amr/state` | std_msgs/String | `picked`, `docked*`, `undocked`, `placed`, `charging`(충전 칸 주차, 공정 끝), `fault` (바뀔 때 1번) |
-| `/amr/dock_pose` | geometry_msgs/PoseStamped | 도킹 확인 위치 |
+| `/amr/lift` | std_msgs/String | 리프트 값(m, 바뀔 때만, latched). mission이 리프트 도착을 확인한다 |
 | `/mount_robot/<side>/state`, `/fasten_robot/<side>/state` | std_msgs/String | `<wheel>:<step>:done\|fail:<r>\|busy` |
 | `/amr/safety` | std_msgs/String | 안전 JSON (`amr`, `state` clear·slow·stop, `field` full·near·idle, `hold`, `nearest_m`, `stopped_s`), 바뀔 때 1번, latched |
 | `/cell/hold_state` | std_msgs/String | 일시정지 JSON (`state` run·holding·held, `active` 끝내는 중인 칸, `deferred` 받아 둔 명령 수), latched |
 | `/scan_front_left`, `/scan_rear_right` | sensor_msgs/LaserScan | 안전 라이다 (12.5 Hz, frame `LidarFL`·`LidarRR`) |
-| `/mount_robot/<side>/joint_states`, `/fasten_robot/<side>/joint_states` | sensor_msgs/JointState | 팔 관절각·속도·힘 (기본 50 Hz `CN7_JOINT_HZ`, 0이면 끔). 설비가 만들어진 뒤부터 |
-| `/mount_robot/<side>/feedback`, `/fasten_robot/<side>/feedback`, `/rail/<side>/feedback` | std_msgs/String | 진행 JSON (`t`, `job`, `busy`, `held`; 체결 `ctrl` 상태·측정값·`elapsed`; 레일 `pos`·`x`·`moving`). 기본 10 Hz `CN7_FEEDBACK_HZ` (`cell_runtime/feedback.py`) |
-| `/amr/feedback` | std_msgs/String | AMR 진행 JSON `{"t", "amrs": [{"amr", "order", "step"(경로 단계 이름), "index", "total", "x", "y", "yaw", "lift", "speed", "in_cell", "safety"?, "carrying"?}]}`, 10 Hz (`CN7_FEEDBACK_HZ`) |
+| `/mount_robot/<side>/joint_states`, `/fasten_robot/<side>/joint_states` | sensor_msgs/JointState | 팔 관절각·속도·힘 (50 Hz). 설비가 만들어진 뒤부터 |
+| `/mount_robot/<side>/feedback`, `/fasten_robot/<side>/feedback`, `/rail/<side>/feedback` | std_msgs/String | 진행 JSON (`t`, `job`, `busy`, `held`; 체결 `ctrl` 상태·측정값·`elapsed`; 레일 `pos`·`x`·`moving`). 10 Hz (`cell_runtime/feedback.py`) |
+| `/amr/feedback` | std_msgs/String | AMR 진행 JSON `{"t", "amrs": [{"amr", "order", "step"(경로 단계 이름), "index", "total", "x", "y", "yaw", "lift", "speed", "in_cell", "safety"?, "carrying"?}]}`, 10 Hz |
 
-받는 토픽: `/cmd_vel`, `/amr/lift_cmd`(받아 두기만 함), `/cell/hold`(std_msgs/Bool, true 일시정지·false 이어서), `/wheel_cell/events`, `/wheel_cell/amr_release`, `/mount_robot/<side>/cmd`, `/fasten_robot/<side>/cmd` (`<wheel>:<step>`).
+받는 토픽: `/cmd_vel`, `/amr/lift_cmd`, `/amr/state`(docked·undocked → 물리 설비 교대), `/amr/safety_field`, `/cell/hold`(std_msgs/Bool, true 일시정지·false 이어서), `/mount_robot/<side>/cmd`, `/fasten_robot/<side>/cmd` (`<wheel>:<step>`).
 
 - 장착: `cn7_common/contract.py` 계약(단계 `prepare`, `wait_tire`, `pick`, `transfer`, `align`, `insert`, `release`, `home`, `judge`).
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `order`(같은 바퀴의 바로 앞 단계가 done이 아님, `prepare`는 바퀴 처음에만), `fault`, 그리고 장착 실패 사유(`pick`·`ik`·`jam`·`release`·`timeout`·`feed`).
 - 체결: side left = FL·RL, right = FR·RR. 단계 `tighten`(전륜 F, 후륜 R), `reload`(R). 순서는 `FL:tighten` → `FL:reload` → `RL:tighten`.
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `state`(순서 위반), `fault`, 그리고 컨트롤러 실패 `timeout`·`ik`·`wheel`·`path`·`magazine`·`align`·`reload`·`nut`·`control`.
-- 허가 `/wheel_cell/amr_release`: `{"amr","order","cycle","station"}`이 `/amr/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
+- `/amr/state`·`/amr/work_station`·`/amr/dock_pose`는 `amr_nav/mission.py`가 낸다. 허가 `/wheel_cell/amr_release`(mission이 받음): `{"amr","order","cycle","station"}`이 `/amr/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
 - 레일(레일 셀): `/rail/<side>/cmd` `"P+:move"`·`"P0:move"` → `/rail/<side>/state` `"<pos>:move:done|fail:<r>"`. 장착 캐리지만 이 토픽을 쓰고, 체결 캐리지는 `plant.fasten_prepare()`가 F↔R로 옮긴다.
   실패 사유: `not_ready`, `moving`, `mount_busy`, `mount_at_hub`, `fasten_not_clear`, `fault`. 허브 쪽 장착 단계(transfer·align·insert·release)는 FL·FR P+, RL·RR P0에서, 체결은 전륜 F, 후륜·재장전 R에서만 받는다.
 - 그 밖은 [`../wheel_part/INTERFACE.md`](../wheel_part/INTERFACE.md).
@@ -176,8 +165,6 @@ ros2 topic echo /cell/hold_state --qos-durability transient_local
 ros2 topic pub --once /cell/hold std_msgs/msg/Bool "data: true"    # 일시정지 → holding → held
 ros2 topic pub --once /cell/hold std_msgs/msg/Bool "data: false"   # 이어서 진행 → run
 ```
-
-`/amr/dock_pose`는 generic ROS2 Publisher의 중첩 필드 입력을 쓴다. Isaac 5.1 입력 이름은 `inputs:header:stamp:sec`처럼 `:`로 이어진다. 이름이 다르면 콘솔에 `DockPosePub... 입력 없음` 경고가 나오므로 `amr.py`의 `publish_station()`을 고친다.
 
 ## 다음 단계
 

@@ -1,17 +1,16 @@
-"""AMR 경로 상태머신 — 입고 칸 → B 도킹(셀 허가 대기) → 전방 출차 → 동쪽 복귀 → 출고 칸 → 빈 차 복귀.
+"""AMR 차량 제어기 — 경로는 amr_nav/mission.py가 /cmd_vel·/amr/lift_cmd·/amr/state로 몬다(2026-12-01부터 유일한 구동).
 
 운동학 이동이다(PhysX 힘 없음). 자세·차 위치는 session 레이어에만 쓰므로 Stop하면 되돌릴 수 있다.
 물리 설비(plant, plant.CellPlant)가 붙어 있으면 B 도킹~언도크 구간은 물리 설비로 교대한다:
 B에서 보이는 AMR·차를 숨기고 물리 차를 보이며, 언도크 때 다시 운동학 AMR로 돌아온다.
-B 출발은 외부 허가(또는 자동 허가)에 더해 설비 인터록(can_leave)도 만족해야 한다.
+B 출발은 mission의 undocked에 더해 설비 인터록(can_leave)도 만족해야 한다.
 안전 라이다(lidar.Lidars → safety.judge): 진행 방향 경고 구역에 사람이 있으면 감속, 보호 구역이면 정지, 1 s 비면 다시 출발.
-외부 일시정지(hold, /cell/hold): 같은 감속으로 서고 다음 단계로 넘어가지 않는다. 풀리면 그 자리에서 이어 간다.
+외부 일시정지(hold, /cell/hold): 같은 감속으로 선다. 풀리면 그 자리에서 이어 간다.
 한 스텝의 xformOp 쓰기는 SessionXforms에 모았다가 write() 끝에서 한 번에 쓴다.
 발행 노드 입력은 GraphIO로 채우고, 이번 스텝에 바뀐 String/PoseStamped 발행 노드 이름을 `dirty`에 모은다.
 """
 import json
 import math
-import time
 
 import carb
 from pxr import Sdf, Usd, UsdGeom
@@ -28,17 +27,7 @@ LIFT_OFFSET = .16
 # 행거 핀(로케이터 블록) 안쪽 면과 차 하부 커버 사이 틈: 앞뒤·좌우 각 5 mm(cn7_common/cell/cell.py 로케이터 ±0.585 m,
 # 커버 ±0.580 m, 끝 0.415/4.125 m vs 0.420/4.120 m, 2026-12-02 측정). 들어 올리면 핀 모따기가 차를 이 틈 안으로 밀어 넣는다
 PIN_GAP = .005
-LOG_PERIOD = 2.
 SCAN_NODES = ("ScanFL", "ScanRR")         # 그래프 LaserScan 읽기 노드 (build_cell_graph.scan_graph)
-DIAG_PERIOD = 2.                           # 설비 진단 로그 주기(물리 시간 s)
-
-
-def _json(text):
-    try:
-        data = json.loads(text or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 class Amr:
@@ -68,7 +57,6 @@ class Amr:
             self.body_rect = tuple(cfg["body"])
             self.car_rects = {path: _local_rect(stage, path) for path in CARS}
             carb.log_warn("[CellGraph] 안전 라이다 %d개, 몸 %s" % (len(cfg["sensors"]), self.body_rect))
-        self.ros = route.get("drive") == "ros"     # True: /cmd_vel·/amr/lift_cmd로 움직임(mission.py가 경로를 몬다)
         self.drive = CmdDrive(route["speed"])
         self.xf = SessionXforms(stage)
         self.clear_session()
@@ -97,42 +85,21 @@ class Amr:
         self.lift = 0.
         self.vel = (0., 0., 0.)
         self.index = 0
-        self.elapsed = 0.
         self.carried = self.active_order = None
         self.reported = set()
-        self.work, self.release = {}, {}
-        self.log_at = 0.
         self.physical = False                  # True: B 작업 구간(물리 설비가 보임)
         self.hold_note = None                  # 인터록 대기 사유 (바뀔 때만 로그)
-        self.auto_noted = False
-        self.diag_t = 0.
         self.faulted = False
         self.safety.reset()
         self.drive.reset()
-        self.lift_target = None                # ros: 마지막 /amr/lift_cmd
-        self.gate_passed = False               # ros: 셀 입구를 지나 물리 차를 켰는가
-        self.want_plant = False                # ros: docked를 받았는데 설비가 아직 준비 전
-        self.lift_pub = None                   # ros: 마지막으로 발행한 리프트 값
+        self.lift_target = None                # 마지막 /amr/lift_cmd
+        self.gate_passed = False               # 셀 입구를 지나 물리 차를 켰는가
+        self.want_plant = False                # docked를 받았는데 설비가 아직 준비 전
+        self.lift_pub = None                   # 마지막으로 발행한 리프트 값
         self.safety_pub = None                 # 마지막으로 발행한 (state, field, hold). 첫 진행 스텝에 발행한다
         self.cars = {path: list(value) for path, value in self.home.items()}
-        self.io.set("StationPub", "inputs:data", "")
-        self.io.set("StatePub", "inputs:data", "")
         self.io.set("SafetyPub", "inputs:data", "")
         self.dirty.clear()
-        start_at = self.route.get("start_at")
-        if start_at == "GATE" and CARS[0] in self.cars:
-            # 셀 입구 앞에서 입고 칸 1의 차를 실은 채 시작(이송 높이, 셀 쪽 +x 방향)
-            self.pose = [self.route["gate_x"], 0., 0.]
-            self.lift = self.route["lift"]["carry"]
-            self.carried = (CARS[0], 0., 0., 0.)
-            self.carry()
-        if start_at == "B" and CARS[0] in self.cars:
-            # 시험용: 입고 칸 1의 차를 실은 채 B 도킹 자리에서 시작 (작업 높이, AMR과 같은 방향)
-            x = self.route["stops"]["B"]
-            self.pose = [x, 0., 0.]
-            self.lift = self.route["lift"]["work"]
-            self.carried = (CARS[0], 0., 0., 0.)
-            self.carry()
         for path, value in self.cars.items():
             self.place(path, value)
         with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
@@ -151,30 +118,6 @@ class Amr:
         if self.io.set(node, "inputs:data", value):
             self.dirty.add(node)
 
-    def key(self, station):
-        work = self.work
-        return {"amr": work.get("amr", "amr_1"), "order": work.get("order", "SIM-1"),
-                "cycle": work.get("cycle", "1"), "station": station}
-
-    def report(self, code):
-        self.reported.add(code)                # 두 번째 AMR이 'undocked'(셀 비움 시작)를 본다
-        self.publish("StatePub", code)
-        carb.log_warn("[CellGraph] AMR %s @ %s" % (code, self.plan[self.index]["name"]))
-
-    def publish_station(self, station):
-        x, y, yaw = self.pose
-        self.publish("StationPub", json.dumps({**self.key(station), "pose": [x, y, yaw]}))
-        now = time.time()
-        fields = {
-            "header:stamp:sec": int(now), "header:stamp:nanosec": int((now % 1) * 1e9),
-            "header:frame_id": "map",
-            "pose:position:x": x, "pose:position:y": y, "pose:position:z": 0.,
-            "pose:orientation:x": 0., "pose:orientation:y": 0.,
-            "pose:orientation:z": math.sin(yaw / 2.), "pose:orientation:w": math.cos(yaw / 2.),
-        }
-        if all([self.io.set("DockPosePub", "inputs:" + name, value) for name, value in fields.items()]):
-            self.dirty.add("DockPosePub")
-
     def publish_safety(self, field):
         """/amr/safety: 상태·구역 세트·외부 정지가 바뀔 때만."""
         key = (self.safety.state, field, self.hold)
@@ -183,7 +126,7 @@ class Amr:
         self.safety_pub = key
         near = self.safety.nearest
         self.publish("SafetyPub", json.dumps({
-            "amr": self.work.get("amr", "amr_1"), "state": self.safety.state, "field": field, "hold": self.hold,
+            "amr": "amr_1", "state": self.safety.state, "field": field, "hold": self.hold,
             "nearest_m": None if near is None else round(near, 3), "stopped_s": round(self.safety.stopped_s, 2)}))
 
     def footprint(self):
@@ -276,32 +219,6 @@ class Amr:
             self.io.set(node, "inputs:angularVelocity", [0., 0., wz])
         self.io.set("Tf", "inputs:translation", [x, y, 0.])
         self.io.set("Tf", "inputs:rotation", q)
-
-    # ---- 셀 신호 ----
-    def release_ok(self, station):
-        data = self.release
-        if any(data.get(name) != value for name, value in self.key(station).items()):
-            return False
-        return all(data.get(flag) is True for flag in self.route["release_flags"])
-
-    def cell_event(self, value):
-        event = _json(value)
-        if event.get("code") == "docked":
-            self.active_order = event.get("order")
-            return
-        if not self.carried or not self.active_order or event.get("order") != self.active_order:
-            return
-        corner = event.get("corner")
-        if corner not in CORNERS or event.get("code") not in ("seated", "complete"):
-            return
-        names = ["Wheel_" + corner]
-        if event.get("code") == "complete":
-            names += ["Nut_%s_%d" % (corner, k) for k in range(5)]
-        with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
-            for name in names:
-                prim = self.stage.GetPrimAtPath(self.carried[0] + "/Fitted/" + name)
-                if prim:
-                    UsdGeom.Imageable(prim).GetVisibilityAttr().Set(UsdGeom.Tokens.inherited)
 
     def carry(self):
         x, y, yaw = self.pose
@@ -400,8 +317,8 @@ class Amr:
                 carb.log_warn("[CellGraph] " + text)
 
     # ---- 매 물리 스텝 ----
-    def step_ros(self, dt, lift_cmd=None, states=(), field=None):
-        """ROS 구동: 차량 제어기 역할만 한다. 경로는 mission.py가 /cmd_vel·/amr/lift_cmd로 몬다.
+    def step(self, dt, lift_cmd=None, states=(), field=None):
+        """차량 제어기 역할만 한다. 경로는 mission.py가 /cmd_vel·/amr/lift_cmd로 몬다.
         속도는 drive(CmdDrive)가 사양 한계로 따르고, 안전 라이다 배율·외부 정지·B 인터록이 0까지 줄인다."""
         if lift_cmd is not None:
             self.lift_target = float(lift_cmd)
@@ -453,113 +370,6 @@ class Amr:
         if self.lift_pub is None or abs(self.lift - self.lift_pub) > 5e-4 or (at_target and self.lift != self.lift_pub):
             self.lift_pub = self.lift              # /amr/lift: mission이 리프트 도착을 확인한다
             self.publish("LiftPub", "%.4f" % self.lift)
-
-    def step(self, dt, work=None, release=None, events=()):
-        """work·release는 최신 문자열(없으면 그대로), events는 이번 스텝에 들어온 목록."""
-        if work is not None:
-            self.work = _json(work)            # 받을 때 한 번만 해석
-        if release is not None:
-            self.release = _json(release)
-        for value in events:
-            self.cell_event(value)
-        if not 0. < dt <= .1:
-            return
-        if self.physical and self.plant.fault:
-            if not self.faulted:
-                self.faulted = True
-                self.report("fault")
-            self.vel = (0., 0., 0.)
-            self.write()
-            return
-        if self.index >= len(self.plan):
-            self.vel = (0., 0., 0.)
-            self.write()
-            return
-        if self.physical:
-            self.diag_t += dt
-            if self.diag_t >= DIAG_PERIOD:
-                self.diag_t = 0.
-                carb.log_warn("[CellGraph] 설비 " + self.plant.diag())
-        step = self.plan[self.index]
-        target = step["target"]
-        lift = self.route["lift"][step["lift"]]
-        self.elapsed += dt
-        if step["name"] == "게이트" and self.plant is not None and getattr(self.plant, "car_kinematic", None):
-            # 셀 입구에 오면 물리 차·허브 물리를 켠다(물리는 셀 안에서만, 2026-11-30): 도킹 전에 차가 패드에 자리 잡는다
-            self.release_car()
-            carb.log_warn("[CellGraph] 셀 입구: 물리 차·허브 물리 켬")
-
-        if step.get("wait"):
-            scale = self.guard(dt, step, (0., 0.))
-            station = step["wait"]
-            done = self.release_ok(station)
-            timeout = self.route["auto_release_s"]
-            if not done and timeout is not None and self.elapsed >= timeout:
-                if not self.auto_noted:
-                    carb.log_warn("[CellGraph] %s 자동 허가 (%.1f s) — 셀 미연결 시험용" % (station, timeout))
-                    self.auto_noted = True
-                done = True
-            if self.plant is not None and not self.physical and self.plant.ready and self.plant.phase == "idle":
-                self.enter_plant()                 # 설비가 AMR 도착 뒤에 준비된 경우
-            if done:
-                ok, why = self.gate(station)
-                if not ok:
-                    self.note("%s 출발 대기: %s" % (station, why))
-                done = ok
-            if done and self.hold:
-                self.note("%s 출발 대기: hold" % station)
-                done = False
-            self.vel = (0., 0., 0.)
-        else:
-            x, y, yaw = self.pose
-            speed, tol = self.route["speed"], self.route["tol"]
-            dx, dy = target[0] - x, target[1] - y
-            d_yaw = wrap(target[2] - yaw)
-            # 속도 한계는 차체 방향 기준(KMP 1500: 앞뒤 1.0, 옆·대각 0.56 m/s, 2026-11-30). 예전에는 월드 x·y 축에 걸어서
-            # 옆으로 가면서 1.0을 쓰는 구간이 있었다. 직선 경로를 지키게 두 성분을 같은 비율로 줄인다.
-            c, s = math.cos(yaw), math.sin(yaw)
-            bx, by = c * dx + s * dy, -s * dx + c * dy
-            f = max(abs(bx) / (speed["x"] * dt), abs(by) / (speed["y"] * dt), 1.)
-            mx_w, my_w = dx / f, dy / f
-            mz = speed["yaw"] * dt
-            scale = self.guard(dt, step, (mx_w / dt, my_w / dt))   # 1 / 0.3 / 0 사이(감속·가속은 accel로)
-            mx_w, my_w, mz = mx_w * scale, my_w * scale, mz * scale
-            self.pose[0] += mx_w
-            self.pose[1] += my_w
-            self.pose[2] = wrap(yaw + clamp(d_yaw, mz))
-            self.vel = (mx_w / dt, my_w / dt, clamp(d_yaw, mz) / dt)
-            done = (math.hypot(dx, dy) <= tol["pos"] and abs(d_yaw) <= tol["yaw"]
-                    and abs(lift - self.lift) <= step.get("lift_tol", 1e-3) and scale > 0.)
-
-        self.lift += clamp(lift - self.lift, self.route["speed"]["lift"] * dt * scale)
-        if step.get("wait"):
-            done = done and abs(lift - self.lift) <= 1e-3
-        self.carry()
-        if done:
-            report = step.get("report")
-            if report == "docked" and self.plant is not None and self.plant.ready:
-                self.enter_plant()
-            if step.get("wait") and self.physical:
-                self.leave_plant()                 # 작업 끝: 물리 설비 → 운동학 AMR
-            if report == "docked":
-                nxt = self.plan[self.index + 1] if self.index + 1 < len(self.plan) else {}
-                self.publish_station(nxt.get("wait", "B"))   # /amr/dock_pose를 /amr/state보다 먼저
-            if report == "charging" and self.lidars is not None:
-                carb.log_warn("[CellGraph] 안전 정지 누적 %.1f s (사람 감지·외부 정지)" % self.safety.stopped_s)
-            if report:
-                self.report(report)
-            self.index += 1
-            self.elapsed = 0.
-            self.hold_note = None
-            self.auto_noted = False
-            if self.index < len(self.plan) and self.plan[self.index].get("wait"):
-                self.publish_station(self.plan[self.index]["wait"])
-        self.write()
-        if time.monotonic() - self.log_at >= LOG_PERIOD:
-            self.log_at = time.monotonic()
-            carb.log_info("[CellGraph] %s pose=(%.3f, %.3f, %.1f deg) lift=%.3f carried=%s"
-                          % (step["name"], self.pose[0], self.pose[1],
-                             math.degrees(self.pose[2]), self.lift, bool(self.carried)))
 
 
 def _local_rect(stage, path):

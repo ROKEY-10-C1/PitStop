@@ -17,10 +17,10 @@
 ## 시험 방법 (2026-12-01 기준)
 
 ```bash
-# 터미널 1: Fabric 실행기(속도 설정은 여기만). USD 실행기는 ./omnigraph/run.sh
-CN7_ROS_DOMAIN=102 ./omnigraph/run_fabric.sh --build --gui --play       # 전체 공정(AMR 2대, 셀 입구 시작)
-# 터미널 2: 시퀀서(Stop → Play마다 처음부터)
-CN7_ROS_DOMAIN=102 ./omnigraph/tools/cell_sequencer.sh --loop
+# 터미널 1: 셀(Isaac 내장 ROS)
+./omnigraph/run.sh --build --gui --play                                  # 전체 공정(AMR 1대, 입고 칸 시작)
+# 터미널 2: 지도·mission·시퀀서(시스템 ROS)
+amr_nav/run_cycle.sh --nodes-only
 ```
 
 - 기본 domain은 102(2026-12-01 177에서 바꿈). 같은 LAN 다른 PC가 102·177을 쓰므로 혼자 시험할 때는 빈 도메인(예: 197)을 쓴다. 같은 도메인에 셀이 둘이면

@@ -3,7 +3,7 @@
 2026-12-01. 설계 [2026-12-01-amr-ros-drive-design](../docs/superpowers/specs/2026-12-01-amr-ros-drive-design.md), 계획 [plans/2026-12-01-amr-ros-drive](../docs/superpowers/plans/2026-12-01-amr-ros-drive.md).
 
 ```text
-Isaac (CN7_AMR_DRIVE=ros)          ── /odom, TF odom→base_link, /scan_front_left, /clock, /amr/lift ──▶
+Isaac                              ── /odom, TF odom→base_link, /scan_front_left, /clock, /amr/lift ──▶
   cell_runtime Amr: cmd_vel 적분(사양 한계·0.5 s 타임아웃), 리프트,       Nav2 map_server + AMCL → TF map→odom
   안전 라이다 감속·정지, B 인터록, docked/undocked로 물리 설비 교대        mission.py: 레인 추종·정밀 도킹·상태 보고
                                    ◀── /cmd_vel, /amr/lift_cmd, /amr/safety_field, /amr/state ──
@@ -13,7 +13,7 @@ Isaac (CN7_AMR_DRIVE=ros)          ── /odom, TF odom→base_link, /scan_fron
 - 위치: AMCL(지도 `maps/cell.pgm` + 라이다 두 개 합친 `/scan_merged`(실은 차 외형 안 점은 뺌) + 오도메트리). 정차점(경로 단계 목표) 0.3 m 안에서는 Isaac `/ground_truth`를 바닥 QR·반사판 마커 판독 대신 쓰고, 설 때마다 AMCL을 다시 맞춘다.
 - B 도킹: 도크 앞 0.15 m까지 레인 추종 → `fine_dock`(마커 위치로 mm 맞춤). 목표 0.5 mm·0.001°, 2026-12-01 결과 0.02 mm, −0.000°. `opennav_docking`은 40 mm대가 남아 정밀도에 기여하지 않아 뺐다(설계 문서 "실행 결과")
 - 오도메트리 잡음·정차 오차는 넣지 않는다.
-- 기본 셀 실행은 이 지도 방식이다(2026-12-01 사용자, `CN7_AMR_DRIVE` 기본 `ros`). 예전 내장 경로(절대 좌표)는 `CN7_AMR_DRIVE=plan`.
+- 셀 AMR은 이 지도 방식으로만 움직인다(2026-12-01 사용자). 예전 내장 경로(절대 좌표)·`CN7_AMR_DRIVE` 설정은 2026-12-02에 지웠다.
 
 ## 파일
 
@@ -35,7 +35,7 @@ Isaac 앱(`./omnigraph/run.sh --isaac`)으로 셀을 이미 열어 Play했으면
 
 ```bash
 # 터미널 1 (Isaac 내장 ROS): 빌드 + 헤드리스 Play
-CN7_AMR_DRIVE=ros CN7_AUTO_RELEASE=none ./omnigraph/run.sh --build
+./omnigraph/run.sh --build
 # 터미널 2~5 (시스템 ROS: ros_set, 같은 ROS_DOMAIN_ID)
 cd amr_nav/ws && colcon build && source install/setup.bash && cd ../..      # 처음 한 번
 ros2 launch amr_nav/launch/localization.launch.py                          # rviz:=true로 지도·위치 보기

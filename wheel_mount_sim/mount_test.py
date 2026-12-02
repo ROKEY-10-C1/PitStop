@@ -1,6 +1,6 @@
 """장착 시험 셀(2026-12-01): 통합 셀 장면에서 장착 구간만 빠르게 돌린다.
 
-통합 셀(omnigraph, run_fabric.sh)과 같은 장면·같은 제어 코드(cn7_common/mount)·같은 실제 센서(손목 D405 WHEEL_MODE, 레이저
+통합 셀(omnigraph, run.sh)과 같은 장면·같은 제어 코드(cn7_common/mount)·같은 실제 센서(손목 D405 WHEEL_MODE, 레이저
 프로파일러 레이캐스트)를 쓰고, AMR 이송·라이다·시퀀서·체결 로봇 동작은 뺀다. 차는 처음부터 B에 도킹해 있고 장착 로봇은 P+
 (전륜 두 대: FL, FR)에서 시작한다. 반복은 wheel_mount_sim/bench/run_mount_test.sh.
 

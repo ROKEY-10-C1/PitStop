@@ -69,11 +69,4 @@ def make_plan(r):
         step("충전 칸 줄 맞춤", (r["gate_x"], charge[1], math.pi), "entry"),
         step("충전 칸 주차", (charge[0], charge[1], math.pi), "entry", report="charging"),
     ]
-    if r.get("start_at") == "GATE":
-        # 셀 입구(게이트)에서 1번 차를 실은 채 시작(AMR 두 대 구성의 1번). Amr.reset이 자세·차를 맞춘다.
-        return full[next(i for i, s in enumerate(full) if s["name"] == "게이트"):]
-    if r.get("start_at") == "B":
-        # 차를 실은 AMR이 그 정차점에 서 있는 상태로 시작(시험용, 입고 칸~게이트 생략). Amr.reset이 자세·차를 맞춘다.
-        first = "%s 정차" % r["start_at"]
-        return full[next(i for i, s in enumerate(full) if s["name"] == first):]
     return full

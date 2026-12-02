@@ -24,7 +24,7 @@ MCAP 원본 저장소(MinIO) 설치·키 규칙·보관 기간: [minio/README.md
 
 collector 안에서 같이 돈다. 장착·체결 로봇 4칸의 단계(`FL:pick` → `FL:pick:done|fail`)마다, 성공·실패 모두 그 칸의 원본 토픽을 rosbag2 MCAP으로 써서 MinIO에 올리고 `recordings`에 적는다. 레일 캐리지 이동·AMR 구간은 녹화하지 않는다.
 
-- 토픽: `/<kind>_robot/<side>/{cmd,state,joint_states,feedback}` + `/wheel_cell/events` (셀이 `CN7_JOINT_HZ`·`CN7_FEEDBACK_HZ`로 냄)
+- 토픽: `/<kind>_robot/<side>/{cmd,state,joint_states,feedback}` + `/wheel_cell/events` (셀이 joint_states 50 Hz·feedback 10 Hz로 냄)
 - 구간: 단계 시작 − 2 s ~ 답 + 2 s. 답이 온 뒤 뒤여유만큼 기다렸다가 쓴다. Stop → Play(`/clock` 되감기)·종료 때는 기다리던 단계를 가진 데이터로 바로 쓴다
 - 키: `fail/<run_id>/<wheel>/<step>/<attempt>.mcap`, 성공은 `success/…` (보관 fail 180일, success 30일)
 - 흐름: 메모리 버퍼 → `~/.cn7/recorder-spool/<recording_id>/`에 MCAP → `mcli cp`(업로드 계정 `cell_recorder`) → `recordings` INSERT → 임시 삭제. 업로드·DB는 별도 스레드(자기 DB 연결)라 ROS 수신을 막지 않는다. 실패하면 10 s 간격으로 5번 다시 하고, 그래도 안 되면 임시 파일을 남기고 로그에 남긴다

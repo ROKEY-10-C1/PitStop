@@ -1,6 +1,6 @@
 """AMR 차량 제어기: /cmd_vel(차체 기준 vx, vy, wz)을 사양 한계로 따른다 — Isaac 없이 import 가능한 순수 코드.
 
-ROS 구동 모드(route["drive"] == "ros", 2026-12-01)에서 Amr.step_ros가 쓴다. 명령 속도는 축별 한계
+Amr.step이 쓴다(2026-12-01부터 유일한 AMR 구동). 명령 속도는 축별 한계
 (앞뒤 speed["x"], 옆 speed["y"], yaw speed["yaw"])로 자르고, 차체 속도는 speed["accel"]로만 바뀐다.
 명령이 timeout 초 동안 새로 오지 않으면 목표를 0으로 두고 감속해 선다(mission이 죽어도 멈춤).
 scale은 안전 라이다·인터록 배율(0~1)이다. 0이면 바로 선다(감속 램프는 SafetyMonitor가 이미 준다).

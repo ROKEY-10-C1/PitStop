@@ -1,6 +1,6 @@
 """레일 셀 AMR 위치 추정: 라이다 합치기 + Nav2 map_server + AMCL (2026-12-01).
 
-Isaac(CN7_AMR_DRIVE=ros)이 /clock, /odom, TF odom→base_link, /scan_front_left를 낼 때, 시스템 ROS 2 Jazzy 터미널에서:
+Isaac이 /clock, /odom, TF odom→base_link, /scan_front_left를 낼 때, 시스템 ROS 2 Jazzy 터미널에서:
     ros2 launch amr_nav/launch/localization.launch.py [map:=amr_nav/maps/cell.yaml] [rviz:=true]
 결과: TF map→odom (AMCL). mission.py가 map→base_link로 자기 위치를 읽는다.
 """

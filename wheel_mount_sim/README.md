@@ -13,8 +13,8 @@
 **Isaac Sim은 한 번에 하나만 돌린다.** 동시에 돌리면 같은 시드라도 결과가 달라진다(TS-22).
 
 ```bash
-./omnigraph/run_fabric.sh --build --gui --play   # 차 전체(장착·체결·AMR): 레일 셀 통합 (기본 domain 102)
-./omnigraph/tools/cell_sequencer.sh --loop        # 다른 터미널: 시퀀서
+./omnigraph/run.sh --build --gui --play   # 차 전체(장착·체결·AMR): 레일 셀 통합 (기본 domain 102)
+amr_nav/run_cycle.sh --nodes-only          # 다른 터미널: 지도·mission·시퀀서 (AMR은 /cmd_vel로만 움직인다)
 ```
 
 장착 시험 셀(2026-12-01): 같은 장면·같은 제어·같은 실제 센서(손목 D405, 레이저)로 **장착 구간만**(차는 처음부터 B, 전륜 두 대) 빠르게

@@ -9,7 +9,7 @@
 
 joint_states 노드의 targetPrim은 설비가 만들어진 뒤(bind) 정해진다: 장착 로봇은 캐리지에 붙이며 뿌리 링크가
 바뀐다(plant._mount_on_carriages). 그래서 빌드 때가 아니라 여기서 관계를 건다.
-주기: CN7_JOINT_HZ(기본 50, 물리 240 Hz에서 솎음), CN7_FEEDBACK_HZ(기본 10). 0이면 끈다.
+주기: joint_states 50 Hz(물리 240 Hz에서 솎음), feedback 10 Hz(build_cell_graph JOINT_HZ·FEEDBACK_HZ).
 """
 import json
 
@@ -109,7 +109,7 @@ class Feedback:
         return d
 
     def _amr(self, amr, default_id):
-        """AMR 한 대의 진행. Amr(cell_runtime/amr.py)와 보이기용 Amr2 모두 plan·index·pose·lift를 가진다."""
+        """AMR 한 대의 진행(cell_runtime/amr.py: plan·index·pose·lift)."""
         plan = getattr(amr, "plan", None) or []
         index = int(getattr(amr, "index", 0))
         work = getattr(amr, "work", None) or {}

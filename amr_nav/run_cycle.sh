@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AMR ROS 구동 한 사이클 (Isaac PC, 2026-12-01): Isaac(CN7_AMR_DRIVE=ros) + Nav2 AMCL + mission.py + 셀 시퀀서
+# AMR ROS 구동 한 사이클 (Isaac PC, 2026-12-01): Isaac + Nav2 AMCL + mission.py + 셀 시퀀서
 # → amr_task.py auto (bring → discharge). 로그는 $CN7_AMR_LOG(기본 ~/cn7_amr_logs/cycle_<시각>/).
 #   amr_nav/run_cycle.sh [--no-build] [--t-max 600]
 #   amr_nav/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서만 띄우고 한 사이클
@@ -9,7 +9,7 @@ set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD=--build; TMAX=600; ISAAC=1
 while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; esac; shift; done
-export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-102}" CN7_AMR_DRIVE=ros CN7_AUTO_RELEASE=none
+export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-102}"
 LOG="${CN7_AMR_LOG:-$HOME/cn7_amr_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
 pids=()
 cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
