@@ -17,6 +17,7 @@ if _REPO not in sys.path:
 
 import rclpy  # noqa: E402
 from rclpy.qos import QoSProfile, ReliabilityPolicy  # noqa: E402
+from rclpy.executors import ExternalShutdownException  # noqa: E402
 from sensor_msgs.msg import CompressedImage  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 
@@ -66,7 +67,7 @@ def main():
                                                                  os.environ.get("ROS_DOMAIN_ID", "0")))
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):   # pm2 stop(SIGINT)·재부팅·kill(SIGTERM)
         pass
     finally:
         node.destroy_node()

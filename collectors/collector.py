@@ -20,6 +20,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 import rclpy  # noqa: E402
+from rclpy.executors import ExternalShutdownException  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data  # noqa: E402
 from rosgraph_msgs.msg import Clock  # noqa: E402
@@ -229,6 +230,14 @@ class Collector(Node):
             self.record_flush()
 
 
+def cleanup_step(log, name, fn):
+    """종료 정리 한 단계. 실패해도 다음 단계로 넘어간다(SystemExit 포함, 두 번째 Ctrl-C는 그대로 끝냄)."""
+    try:
+        fn()
+    except (Exception, SystemExit) as error:
+        log.error("종료 정리 '%s' 실패: %r" % (name, error))
+
+
 def main():
     ap = argparse.ArgumentParser(description="셀 수집기 (도메인은 ROS_DOMAIN_ID)")
     ap.add_argument("--host", default="10.10.0.2", help="runs.host에 넣을 셀 PC")
@@ -255,15 +264,17 @@ def main():
     node = Collector(conn, args.host, uploader)
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):   # pm2 stop(SIGINT)·재부팅·kill(SIGTERM)
         pass
     finally:
-        node.save(node.deriver.close(time.time()))
-        node.record_flush()
+        # 한 단계가 실패해도(DB 끊김이면 save가 SystemExit) 녹화 업로드·정리는 이어서 한다
+        log = node.get_logger()
+        cleanup_step(log, "진행 중 실행 기록", lambda: node.save(node.deriver.close(time.time())))
+        cleanup_step(log, "녹화 넘기기", node.record_flush)
         if uploader is not None:
-            uploader.close()
-        node.destroy_node()
-        conn.close()
+            cleanup_step(log, "녹화 업로드 마무리", uploader.close)
+        cleanup_step(log, "노드 정리", node.destroy_node)
+        cleanup_step(log, "DB 연결 닫기", conn.close)
         rclpy.try_shutdown()
 
 

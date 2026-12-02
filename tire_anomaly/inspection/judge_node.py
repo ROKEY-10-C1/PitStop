@@ -240,6 +240,7 @@ def main(argv=None):
     best_kind = {}      # tid -> (점수, (종류, 신뢰도)): YOLO처럼 판별기가 종류를 직접 내는 경우
 
     import rclpy
+    from rclpy.executors import ExternalShutdownException
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from sensor_msgs.msg import Image
     from std_msgs.msg import String
@@ -305,7 +306,7 @@ def main(argv=None):
     log.info(f"tire_judge ready ({judge.name}, NG {args.min_ng}장 이상): {IMAGE_TOPIC} -> {VERDICT_TOPIC}")
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):   # pm2 stop(SIGINT)·재부팅·kill(SIGTERM)
         pass
     finally:
         node.destroy_node()
