@@ -103,3 +103,28 @@ def test_defect_rate_is_seeded_and_first_tyre_only():
         return live.truth
     a = run("s")
     assert a == run("s") and all(a.values())
+
+
+def test_abort_shows_real_tires_again():
+    # 판별이 도중에 꺼지면(2026-12-02: 맵에 /World/TireOutletCam이 없어 첫 스텝에서 오류) 숨겼던 B1 실제 타이어를 다시 보여야
+    # 장착 손목 D405가 타이어를 본다. 안 보이면 집기 비전이 '구멍 후보 0'으로 실패하고 AMR이 B에서 허가를 못 받는다.
+    stage, stations, fake, live = make()
+    assert not visible(stage, stations["FL"].tire)
+    live.abort()
+    for s in stations.values():
+        assert visible(stage, s.tire) and visible(stage, s.wheel)
+    assert not live.proxies
+    assert all(not visible(stage, p) for p in [str(c.GetPath()) for c in stage.GetPrimAtPath(live.root).GetChildren()])
+
+
+def test_missing_outlet_camera_refuses_before_hiding_tires():
+    stage, stations, _, _ = make()
+    for s in stations.values():
+        UsdGeom.Imageable(stage.GetPrimAtPath(s.tire)).MakeVisible()
+    try:
+        LiveOutletInspection(stage, stations, car=2, start=0.0)
+    except RuntimeError as error:
+        assert "TireOutletCam" in str(error)
+    else:
+        raise AssertionError("카메라 없이 판별을 시작함")
+    assert all(visible(stage, s.tire) for s in stations.values())

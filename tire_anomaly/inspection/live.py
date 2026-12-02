@@ -20,7 +20,7 @@ from __future__ import annotations
 import random
 
 from .contract import tire_id
-from .outlet_station import OutletStation
+from .outlet_station import CAMERA_PATH, OutletStation
 
 WHEEL_ASSET_PRIM = "/Wheel_205_55R16/Visuals"
 WHEEL_PROTO = "/AssetLibrary/Wheel_16"         # wheel_cell 맵 빌드의 R16 휠 원형
@@ -51,6 +51,9 @@ class LiveOutletInspection:
         self.attempt = {name: 0 for name in ORDER}
         self.next_slot = start
         self.paths = {name: self._route(name) for name in ORDER if name in stations}   # 배출구 → B1 자리
+        if station is None and not stage.GetPrimAtPath(CAMERA_PATH):
+            # 카메라가 없으면 첫 스텝에서 'No valid sensor paths'로 꺼진다. B1 타이어를 숨기기 전에 거절한다(2026-12-02)
+            raise RuntimeError("배출구 카메라 %s 없음(맵 빌드에 없음)" % CAMERA_PATH)
         if station is None:
             try:
                 station = OutletStation(stage, self._active, on_replace=None)
@@ -231,6 +234,20 @@ class LiveOutletInspection:
         """side 'L'/'R': 그 쪽 자리 타이어가 모두 통과했는가."""
         names = [n for n in ORDER if n.endswith(side) and n in self.stations]
         return all(self.state.get(n) == "pass" for n in names)
+
+    def abort(self):
+        """판별을 도중에 끈다: 프록시를 치우고 B1 실제 타이어를 모두 다시 보인다. 숨긴 채 두면 장착 손목 D405가 빈 벨트를 찍어
+        집기 비전이 '구멍 후보 0'으로 실패하고, 시퀀서가 끝나 AMR이 B에서 허가를 못 받는다(2026-12-02)."""
+        for tid in list(self.proxies):
+            self._retire(tid)
+        for name in ORDER:
+            if name in self.stations:
+                self._set_real(name, True)
+                self.state[name] = "pass"
+        try:
+            self.close()
+        except Exception as error:      # 닫기 실패로 공정이 멈추지 않게 한다
+            print(f"[tire_inspection] 닫기 실패: {error}")
 
     def close(self):
         if self.monitor is not None:

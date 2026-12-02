@@ -451,6 +451,7 @@ class CellPlant:
                     carb.log_warn("[CellGraph] 배출구 판별 %s: %s (정답 %s)" % (kind, tid, truth or "정상"))
         except Exception as error:
             carb.log_error("[CellGraph] 배출구 판별 오류, 끔: %s" % error)
+            self.inspection.abort()             # 숨긴 B1 타이어를 다시 보인다(안 하면 장착 집기 비전이 빈 벨트를 찍음)
             self.inspection = None
 
     def _schedule_freeze(self):
