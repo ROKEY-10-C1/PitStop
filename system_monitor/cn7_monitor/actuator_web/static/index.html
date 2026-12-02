@@ -5,11 +5,8 @@
 <div class="app-shell">
   <aside class="sidebar">
     <a class="brand" href="/" aria-label="CN7 개발 실험실 홈"><span class="brand-mark">C<span>7</span></span><span>CN7 <b>DEV LAB</b><small>WHEEL ASSEMBLY</small></span></a>
-    <div class="nav-label">개발 워크스페이스</div>
+    <div class="nav-label">실행 기록 분석</div>
     <nav id="main-nav" aria-label="주 메뉴"></nav>
-    <div class="nav-label robot-label">분석할 로봇</div>
-    <div id="robot-nav"></div>
-    <nav id="secondary-nav" aria-label="보조 도구"></nav>
     <div class="sidebar-bottom"><span class="neutral-dot"></span><b>로컬 분석 모드</b><p>시뮬레이션에 명령을 보내지 않습니다.</p><div class="small-rule"></div><span class="version">CN7 ACTUATOR LAB <em>v0.1</em></span></div>
   </aside>
   <main>
@@ -19,6 +16,5 @@
 </div>
 <dialog id="import-dialog"><form id="import-form"><div class="dialog-head"><div><span class="eyebrow">IMPORT RECORD</span><h2>실제 실행 기록 가져오기</h2></div><button type="button" class="icon-button" data-close="import-dialog" aria-label="닫기">×</button></div><p class="muted">ROS2 MCAP, 장착 기록 또는 체결 로그를 불러와 분석합니다. 원본 파일은 변경하지 않습니다.</p><label class="dropzone" id="dropzone"><span class="file-icon">↥</span><strong id="file-name">기록 파일을 선택하거나 여기에 놓으세요</strong><span>MCAP 최대 128 MB · JSON / JSONL / CSV / LOG / TXT 최대 8 MB</span><input id="import-file" type="file" accept=".mcap,.json,.jsonl,.csv,.log,.txt" required></label>
 <div class="form-grid"><label>로봇<select name="robot"><option value="fasten">체결 로봇</option><option value="mount">장착 로봇</option></select></label><label>공정 범위<input name="scope" placeholder="예: B→C 단독 체결"></label><label>코드 버전<input name="commit" placeholder="확인한 커밋 또는 버전"></label><label>공구·집게 조건<input name="tool" placeholder="예: 235 mm 공구"></label><label>시드<input name="seed" placeholder="예: 1"></label><label>그 밖의 시험 조건<input name="condition" placeholder="예: 고정 셀, Fabric 켬"></label></div><p class="inline-note">모르는 조건은 비워 두세요. 빈 값은 동일한 조건으로 간주하지 않습니다.</p><p class="form-error" id="import-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" data-close="import-dialog">취소</button><button type="submit" class="button primary">기록 가져오기</button></div></form></dialog>
-<dialog id="guide-dialog"><div class="dialog-head"><div><span class="eyebrow">RUN GUIDE</span><h2>현재 설정의 실행 안내</h2></div><button type="button" class="icon-button" data-close="guide-dialog" aria-label="닫기">×</button></div><div id="guide-content"></div></dialog>
-<div id="toast" class="toast" role="status"></div><script src="/app.js"></script><script src="/live.js"></script>
+<div id="toast" class="toast" role="status"></div><script src="/analysis.js"></script><script src="/timing.js"></script><script src="/timing_graphs.js"></script><script src="/joint_timing.js"></script><script src="/joint_load.js"></script><script src="/remote_experiments.js"></script>
 </body></html>

@@ -1,7 +1,8 @@
 import argparse
 import os
 from pathlib import Path
-from .model import defaults, load_config, save_config
+from .model import defaults
+from .current_settings import load_current_config,save_current_config
 
 def main():
     parser = argparse.ArgumentParser(description='CN7 ROS2 수신 모니터')
@@ -16,10 +17,10 @@ def main():
     if not 0 <= args.domain_id <= 232:parser.error('domain-id는 0~232 범위여야 합니다.')
     os.environ['ROS_DOMAIN_ID']=str(args.domain_id)
     if not args.config.exists():
-        save_config(args.config, defaults())
-    bindings = load_config(args.config)
+        save_current_config(args.config, defaults())
+    bindings = load_current_config(args.config)
     if args.check_config:
-        print(f'설정 정상: {len(bindings)}개 신호, {sum(b.configured for b in bindings)}개 연결 설정')
+        print(f'설정 정상: 공정 신호 {sum(b.id.startswith("wire.") for b in bindings)}개, 연결 설정 {sum(b.configured for b in bindings)}개')
         return
     try:
         from PySide6.QtWidgets import QApplication

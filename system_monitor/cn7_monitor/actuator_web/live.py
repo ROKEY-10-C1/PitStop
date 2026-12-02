@@ -9,6 +9,7 @@ import re
 import threading
 import time
 import uuid
+from .joint_data import joint_fields,stamp_seconds
 
 SLOTS=tuple(f'{kind}_{side}' for kind in ('mount','fasten') for side in ('left','right'))
 CMD=re.compile(r'^(FL|FR|RL|RR):([a-z_]+)$')
@@ -85,18 +86,24 @@ class LiveHub:
     def _stream(self,slot):
         return {'slot':slot,'points':deque(maxlen=self.config['max_points']),'last':None,'last_t':None,
                 'job':None,'wheel':None,'phase':'미수신','status':'미수신','pending':None,
-                'fields':{},'joint_names':[],'warning':'','count':0,'serial':0}
+                'fields':{},'joint_names':[],'warning':'','count':0,'serial':0,'joint_buffer':[],'clock_segment':0}
 
     def start(self):
         if self.thread:return
         self.thread=threading.Thread(target=self._pump,name='actuator-observations',daemon=True);self.thread.start()
 
     def close(self):
-        if not self.thread:return
+        if not self.thread:
+            with self.lock:
+                for s in self.streams.values():self._checkpoint(s,'관측 종료')
+            return
         # A bounded sentinel enqueue; queued observations are processed before shutdown.
         try:self.queue.put(None,timeout=1.)
         except queue.Full:return
         self.thread.join(timeout=4.)
+        if not self.thread.is_alive():
+            with self.lock:
+                for s in self.streams.values():self._checkpoint(s,'관측 종료')
 
     def submit(self,topic,typ,data,stamp):
         if topic not in self.topics and topic not in (self.config['clock_topic'],self.config['station_topic'],self.config['events_topic']):return
@@ -119,6 +126,8 @@ class LiveHub:
 
     def health(self,state,detail=''):
         with self.lock:
+            if state!='CONNECTED' and self.connection=='CONNECTED':
+                for s in self.streams.values():self._checkpoint(s,'연결 종료·부분 관측')
             self.connection=state;self.connection_detail=detail
 
     def reset_ordered(self,reason):
@@ -129,6 +138,7 @@ class LiveHub:
         if not event.wait(3.):raise ValueError('수집 큐 정리가 지연됩니다. 잠시 후 다시 연결하세요.')
 
     def new_session(self,reason):
+        for s in self.streams.values():self._checkpoint(s,reason)
         self.epoch=uuid.uuid4().hex;self.streams={slot:self._stream(slot) for slot in SLOTS};self.identity=None
         self.error=reason;self.version+=1
 
@@ -164,21 +174,18 @@ class LiveHub:
         if suffix=='joint_states':
             stamp=data.get('header',{}).get('stamp')
             if not isinstance(stamp,dict):raise ValueError('JointState header.stamp가 없습니다.')
-            t=finite(stamp['sec'])+finite(stamp['nanosec'])*1e-9
+            t=stamp_seconds(stamp)
             if self.clock is not None and abs(t-self.clock)>finite(self.config.get('time_tolerance_s',2.)):
                 raise ValueError('JointState.header.stamp와 /clock의 시간 기준이 다릅니다.')
             names=data.get('name',[])
-            if not isinstance(names,list) or len(set(names))!=len(names):raise ValueError('중복되거나 잘못된 관절 이름입니다.')
+            if not isinstance(names,list):raise ValueError('잘못된 관절 이름 배열입니다.')
             s['joint_names']=names
             spec=self.config['slots'][slot];p={'t':t,'source':topic,'phase':s['phase'],'wheel':s['wheel'] or '?','side':slot}
             arm=spec['arm_joint_names'];missing=[n for n in arm if n not in names]
             s['warning']='관절 이름 설정 확인: '+', '.join(missing) if missing else ''
-            if arm and not missing:
-                for key,output,scale in [('position','q_deg',180/math.pi),('velocity','dq_deg_s',180/math.pi),('effort','joint_torque_nm',1.)]:
-                    values=data.get(key,[])
-                    if values:
-                        if len(values)!=len(names):raise ValueError(f'{key} 배열 길이가 name과 다릅니다.')
-                        p[output]=[finite(values[names.index(n)])*scale for n in arm]
+            normalized,missing=joint_fields(names,data,arm)
+            s['warning']='관절 이름 설정 확인: '+', '.join(missing) if missing else ''
+            p.update(normalized);p['header_t']=t;p['time_basis']='simulation_header';p['stream_segment']=str(s['clock_segment'])
             spindle=spec['spindle_joint_names'];velocity=data.get('velocity',[])
             if spindle and all(n in names for n in spindle) and len(velocity)==len(names):
                 p['spindle_rpm']=[finite(velocity[names.index(n)])*60/(2*math.pi) for n in spindle]
@@ -230,13 +237,28 @@ class LiveHub:
     def _point(self,s,p,now):
         # Per-topic time must not move backwards; independent sources may be interleaved.
         source=p['source'];last=s.setdefault('source_t',{}).get(source)
-        if last is not None and p['t']<last-1e-6:raise ValueError('토픽 시각 역행: /clock 또는 새 연결을 기다립니다.')
+        if last is not None and p['t']<last-1e-6:
+            self._checkpoint(s,'토픽 시각 역행·구간 분리');s['clock_segment']+=1
+            p['stream_segment']=str(s['clock_segment']);s['warning']='토픽 시각이 역행해 이동 구간을 분리했습니다.'
         s['source_t'][source]=p['t'];s['serial']+=1;p['_seq']=s['serial']
         s['points'].append(p);s['last']=now;s['last_t']=p['t'];s['count']+=1
+        if p.get('q_deg') or p.get('joint_positions_deg') or p.get('joint_efforts') or p.get('raw_joint_names'):
+            s['joint_buffer'].append({k:v for k,v in p.items() if k!='_seq'})
+            if len(s['joint_buffer'])>=min(250,max(10,self.config['max_points']//2)):self._checkpoint(s,'연속 관절 기록')
         for k,v in p.items():
             if k in SCALARS.values() or k in ARRAYS or k in ('q_deg','dq_deg_s','joint_torque_nm'):
                 s['fields'][k]={'value':v,'t':p['t'],'received':now,'source':source,'wheel':p['wheel']}
         self.version+=1
+
+    def _checkpoint(self,s,reason):
+        if not s['joint_buffer']:return
+        points=list(s['joint_buffer'])
+        self.store.put('imported',dict(name='ROS2 관절 원본 · '+s['slot'],robot=s['slot'].split('_')[0],
+                       source_format='ros2-joint-chunk',source_session_id=self.epoch,telemetry=points,phases=[],metrics={},parameters={},
+                       joint_sample_count=len(points),outcome='부분 관측 · '+reason,
+                       observation={'epoch':self.epoch,'identity':self.identity,'joint_chunk':True,'partial':True,
+                                    'command_seen':bool(s['job']),'run_id_source':'local_observation_epoch_not_central_uuid'}))
+        s['joint_buffer'].clear()
 
     def _command(self,s,kind,text,now):
         if not isinstance(text,str):raise ValueError('명령과 응답은 문자열입니다.')

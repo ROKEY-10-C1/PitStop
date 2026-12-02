@@ -7,3 +7,16 @@ logs/
 *.egg-info/
 build/
 dist/
+*.legacy-*.bak
+remote_isaac.json
+remote_experiment_data/
+
+joint_source_settings.json
+joint_source_cache/
+
+.pytest_cache/
+*.sqlite3
+*.sqlite3-*
+*.mcap
+lab_data/
+actuator_lab_data/

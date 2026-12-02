@@ -262,16 +262,22 @@ def defaults():
 
 def load_config(path):
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
-    if raw.get("version") != 1:
+    if raw.get("version") not in (1,2):
         raise ValueError("지원하지 않는 설정 버전입니다.")
     bindings = [Binding(**x) for x in raw["bindings"]]
     if len({b.id for b in bindings}) != len(bindings):
         raise ValueError("신호 ID가 중복됩니다.")
     required = {b.id for b in defaults()}
     optional = {'central.work_state', 'central.detail'} | {b.id for b in defaults() if b.id.startswith(('wire.', 'rail.')) or b.id in ('ml.state','mr.state','fl.state','fr.state')}
-    if not required-optional <= {b.id for b in bindings} <= required:
+    if raw['version']==2:
+        if any(not b.id.startswith('wire.') or b.id not in required for b in bindings):
+            raise ValueError('현재 설정에는 wire.* 공정 신호만 저장합니다.')
+    elif not required-optional <= {b.id for b in bindings} <= required:
         raise ValueError("기본 신호 ID 목록을 유지하세요.")
     bindings.extend(b for b in defaults() if b.id not in {x.id for x in bindings})
+    if raw['version']==2:
+        for b in bindings:
+            if not b.id.startswith('wire.'):b.enabled=False
     groups = {}
     for b in bindings:
         b.validate()
