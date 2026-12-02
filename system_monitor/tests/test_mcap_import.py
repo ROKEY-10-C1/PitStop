@@ -64,10 +64,53 @@ class McapTests(unittest.TestCase):
         result = import_mcap(self.bag(self.records()[1:]), {'robot':'mount'})
         self.assertEqual(result['phases'], [])
 
-    def test_recording_clock_reset_rejected(self):
+    def test_recording_clock_reset_kept_in_separate_epochs(self):
         records=[(t+10,topic,typ,msg) for t,topic,typ,msg in self.records()]
-        with self.assertRaises(ValueError):
-            import_mcap(self.bag(records+[self.records()[0]]), {'robot':'mount'})
+        result=import_mcap(self.bag(records+[self.records()[0]]), {'robot':'mount'})
+        self.assertEqual(result['mcap']['clock_epochs'],2)
+        self.assertEqual({p['clock_epoch'] for p in result['telemetry']},{'0','1'})
+
+    def test_wall_record_clock_keeps_sim_header_and_unknown_phase_times(self):
+        records=[(t+1700000000,topic,typ,msg) for t,topic,typ,msg in self.records()]
+        result=import_mcap(self.bag(records), {'robot':'mount'})
+        q=next(p for p in result['telemetry'] if p.get('q_deg'))
+        self.assertEqual(q['t'],2);self.assertEqual(q['header_t'],2)
+        self.assertEqual(q['raw_log_t'],1700000002)
+        self.assertEqual(result['phases'],[])
+        self.assertEqual(q['joint_names'],['joint_'+str(i) for i in range(1,7)])
+
+    def test_default_zero_headers_do_not_collapse_time(self):
+        import copy
+        records=[]
+        for i in range(5):
+            row=list(copy.deepcopy(self.records()[1]));row[0]=i*.1
+            row[3].header.stamp.sec=0;row[3].header.stamp.nanosec=0
+            records.append(tuple(row))
+        result=import_mcap(self.bag(records), {'robot':'mount','time_basis_hint':'sim'})
+        self.assertEqual([round(p['t'],3) for p in result['telemetry']],[0,.1,.2,.3,.4])
+        self.assertEqual(result['mcap']['diagnostics']['uninitialized_header_stamps'],5)
+
+    def test_missing_joint_names_keeps_identifiable_joint(self):
+        import copy,numpy as np
+        row=list(copy.deepcopy(self.records()[1]));row[3].name=['joint_3','unknown']
+        row[3].position=np.array([math.pi,0.]);row[3].velocity=np.array([]);row[3].effort=np.array([])
+        result=import_mcap(self.bag([tuple(row)]), {'robot':'mount'})
+        p=result['telemetry'][0]
+        self.assertNotIn('q_deg',p);self.assertEqual(p['joint_positions_deg'],{'joint_3':180})
+        self.assertEqual(result['mcap']['diagnostics']['messages_with_missing_joint_names'],1)
+
+    def test_effort_metadata_survives_mcap_and_bad_effort_keeps_position(self):
+        import copy,numpy as np
+        original=self.records()
+        r=import_mcap(self.bag(original),{'robot':'mount'})
+        p=next(p for p in r['telemetry'] if p.get('joint_efforts'))
+        self.assertEqual(p['joint_efforts']['joint_1'],2)
+        self.assertEqual(p['effort_status'],'valid')
+        self.assertEqual(p['effort_unit'],'unverified')
+        row=list(copy.deepcopy(original[1]));row[3].effort=np.array([1.])
+        r=import_mcap(self.bag([tuple(row)]),{'robot':'mount'})
+        self.assertEqual(r['telemetry'][0]['effort_status'],'invalid_length')
+        self.assertIn('q_deg',r['telemetry'][0]);self.assertNotIn('joint_efforts',r['telemetry'][0])
 
     def test_parallel_sides_are_kept_separate(self):
         types=get_typestore(Stores.ROS2_JAZZY).types

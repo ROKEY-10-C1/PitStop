@@ -53,11 +53,82 @@ def test_hub_ready_fasten_waits_for_mount_release():
 
 # ---- 장착 로봇이 바퀴를 놓았는가 ----
 def test_wheel_released():
-    assert I.wheel_released(True, None, "FL", None, never)                     # 판정 결과 있음
-    assert not I.wheel_released(False, "RL", "FL", "release", never)           # 다른 바퀴 작업 중
-    assert not I.wheel_released(False, "FL", "FL", "insert", never)            # 아직 허브에
-    assert not I.wheel_released(False, "FL", "FL", "release", NEAR)            # 놓았지만 팔이 차 옆
-    assert I.wheel_released(False, "FL", "FL", "home", CLEAR)
+    assert I.wheel_released("mounted", None, "FL", None, never)                # 장착 판정 통과
+    assert not I.wheel_released(None, "RL", "FL", "release", never)            # 다른 바퀴 작업 중
+    assert not I.wheel_released(None, "FL", "FL", "insert", never)             # 아직 허브에
+    assert not I.wheel_released(None, "FL", "FL", "release", NEAR)             # 놓았지만 팔이 차 옆
+    assert I.wheel_released(None, "FL", "FL", "home", CLEAR)
+
+
+def test_failed_mount_is_not_released():
+    # 집기 실패도 결과를 남긴다: 결과가 있다는 것만으로 체결을 허용하면 휠 없는 허브를 체결한다(opt_check3)
+    for result in ("stopped: wheel vision failed", "not_mounted"):
+        assert not I.wheel_released(result, None, "FL", None, never)
+        assert not I.wheel_released(result, "FL", "FL", "home", CLEAR)        # 놓기 뒤 단계여도 실패면 안 됨
+        assert not I.hub_ready("fasten", "FL", "tighten", True, "P0", "F",
+                               lambda: I.wheel_released(result, None, "FL", None, never))
+
+
+def test_mount_failed():
+    assert not I.mount_failed(None)                                            # 아직 결과 없음
+    assert not I.mount_failed("mounted")
+    assert I.mount_failed("not_mounted")
+    assert I.mount_failed("stopped: wheel vision failed")
+
+
+# ---- 체결 칸: 장착이 실패한 바퀴는 기다리지 않고 거절 ----
+class _Plant:
+    ready, fault = True, False
+
+    def __init__(self, result, ready_hub=False):
+        self.fasten = {"L": object()}
+        self.results, self.ready_hub, self.prepared = {"FL": result}, ready_hub, []
+
+    def result(self, wheel):
+        return self.results.get(wheel)
+
+    def hub_ready(self, kind, wheel, step):
+        return self.ready_hub
+
+    def fasten_prepare(self, side, wheel, step):
+        self.prepared.append((wheel, step))
+
+
+@pytest.fixture
+def fasten_slot(monkeypatch):
+    import importlib
+    import types
+    carb = types.ModuleType("carb")
+    carb.log_warn = carb.log_error = lambda *_: None
+    monkeypatch.setitem(sys.modules, "carb", carb)               # fasten.py는 Isaac의 carb를 import한다
+    module = importlib.import_module("cell_runtime.fasten")
+
+    def make(plant):
+        slot = module.FastenRobot("fasten_left", "L")
+        slot.bind(plant)
+        return slot
+    return make
+
+
+def test_fasten_refuses_wheel_whose_mount_failed(fasten_slot):
+    slot = fasten_slot(_Plant("stopped: wheel vision failed"))
+    assert slot.request("FL:tighten") == "FL:tighten:fail:not_mounted"
+    assert not slot.busy
+
+
+def test_fasten_pending_stops_when_mount_fails(fasten_slot):
+    plant = _Plant(None)                                         # 장착 진행 중: 체결은 미리 받아 기다린다
+    slot = fasten_slot(plant)
+    assert slot.request("FL:tighten") is None and slot.busy
+    assert slot.update(.1) is None
+    plant.results["FL"] = "stopped: wheel vision failed"         # 기다리는 동안 집기 실패
+    assert slot.update(.1) == "FL:tighten:fail:not_mounted"
+    assert not slot.busy
+
+
+def test_reload_ignores_mount_result(fasten_slot):
+    slot = fasten_slot(_Plant("stopped: wheel vision failed"))
+    assert slot.request("FL:reload") is None and slot.busy      # 재장전은 바퀴와 무관: 캐리지를 기다린다
 
 
 # ---- 같은 레일 두 베이스 간격 ----

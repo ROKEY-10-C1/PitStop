@@ -4,7 +4,7 @@ import io
 import json
 import re
 from pathlib import Path
-from .domain import finite, MAX_POINTS, ROBOT_IDS
+from .validation import finite, MAX_POINTS, ROBOT_IDS
 
 def strict_json(text):
     def bad(value):raise ValueError(f"유효하지 않은 숫자: {value}")
@@ -28,8 +28,15 @@ def point(row):
     raw=row.get('t',row.get('time_s'))
     if raw is None:raise ValueError("시계열에는 t(시뮬레이션 초)가 필요합니다.")
     result={'t':finite(raw,'t'),'phase':str(row.get('phase',row.get('event','기록')))[:100]}
-    for k in ('wheel','side'):
-        if row.get(k) is not None:result[k]=str(row[k])[:40]
+    for k in ('wheel','side','actor','source','run_id','recording_id','vehicle','attempt','clock_epoch','time_basis','velocity_source','stream_segment','effort_status','effort_source','effort_quantity','effort_unit'):
+        if row.get(k) is not None:result[k]=str(row[k])[:200]
+    for k in ('joint_names','raw_joint_names','ignored_duplicate_joint_names'):
+        if isinstance(row.get(k),list) and all(isinstance(n,str) for n in row[k]):result[k]=row[k][:128]
+    if isinstance(row.get('joint_name_map'),dict):result['joint_name_map']={str(k):str(v) for k,v in row['joint_name_map'].items()}
+    for k in ('joint_positions_deg','joint_velocities_deg_s','joint_efforts'):
+        if isinstance(row.get(k),dict):result[k]={str(n)[:100]:finite(v,k) for n,v in row[k].items()}
+    for k in ('raw_log_t','header_t'):
+        if row.get(k) is not None:result[k]=finite(row[k],k)
     for alias,key in ALIASES.items():
         if alias in row and key not in row:row={**row,key:row[alias]}
     for k in SCALARS:
@@ -48,7 +55,7 @@ def telemetry(rows):
     points=[];last={}
     for row in rows:
         if not isinstance(row,dict):raise ValueError("시계열 각 항목은 객체여야 합니다.")
-        p=point(row);stream=(p.get('side',''),p.get('wheel',''))
+        p=point(row);stream=(p.get('side',''),p.get('wheel',''),p.get('clock_epoch','0'))
         previous=last.get(stream)
         if previous is not None and p['t']<previous['t']:raise ValueError("시간이 역행합니다. 실행을 나누어 가져오세요.")
         if previous and 'q_deg' in p and 'q_deg' in previous and 'dq_deg_s' not in p:

@@ -564,7 +564,7 @@ class CellPlant:
         """장착 로봇이 그 바퀴를 놓았고(놓기 끝·홈·판정 또는 판정 결과 있음) 팔이 차 통과 영역 밖인가."""
         side = wheel[-1]
         u = self.units[side]
-        return interlock.wheel_released(wheel in u.results, getattr(u.station, "name", None), wheel,
+        return interlock.wheel_released(u.results.get(wheel), getattr(u.station, "name", None), wheel,
                                         self.mount_last[side], lambda: self.arm_clear_y(side, "mount"))
 
     def gap_ok(self, side, mount_to=None, fasten_to=None):

@@ -13,7 +13,7 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.transform import Rotation
 
 from wheel_fasten_sim import config
-from wheel_fasten_sim.vision_geometry import angular_errors, to_world
+from wheel_fasten_sim.vision_geometry import angular_errors, camera_intrinsics, to_world
 from wheel_fasten_sim.pose_estimator import estimate, project, rigid_fit
 
 def match_studs(points, reference):
@@ -167,8 +167,7 @@ def capture_target(controller, camera_path, resolution, timestamp, publish_frame
     xyz = base.point(flange_xyz + flange_rotation @ np.array(relative.ExtractTranslation()))
     rotation = base.rotation @ flange_rotation @ task._rotation_matrix(relative) @ np.diag([1., -1., -1.])
     width, height = resolution
-    f = width * camera.GetFocalLengthAttr().Get() / camera.GetHorizontalApertureAttr().Get()
-    k = np.array([[f, 0., width / 2], [0., f, height / 2], [0., 0., 1.]])
+    k = camera_intrinsics(width, height, camera.GetFocalLengthAttr().Get(), camera.GetHorizontalApertureAttr().Get())
 
     samples, centers, frames, attached = [], [], [], []
     target, consensus = observation_consensus(samples, controller.config)

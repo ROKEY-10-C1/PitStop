@@ -27,6 +27,7 @@ from .cell_progress import CellProgress,TITLES
 from .cell_widgets import CellMap,MapFrame,RobotFlows,STATUS_COLORS,STATUS_NAMES
 from .actuator_view import ActuatorPage,config_root
 from .rail_positions import default_map_config,validate_map_config
+from .current_settings import load_current_config,save_current_config,settings_inventory,subscription_inventory,signal_title
 from .db_view import DbPage
 
 COLORS = {"UNBOUND":"#64748b","UNKNOWN":"#94a3b8","STALE":"#f59e0b","ERROR":"#fb7185",
@@ -237,6 +238,31 @@ class BindingDialog(QDialog):
             new.validate();self.result_binding=new;self.accept()
         except Exception as exc:QMessageBox.warning(self,"설정 확인",str(exc))
 
+class CurrentBindingDialog(QDialog):
+    def __init__(self,binding,parent):
+        super().__init__(parent);self.binding=binding;self.result_binding=None
+        self.setWindowTitle('현재 공정 신호 연결');self.resize(610,480)
+        outer=QVBoxLayout(self);outer.addWidget(label(signal_title(binding),'section'));outer.addWidget(label(binding.id,'muted'))
+        outer.addWidget(label('실제로 사용하는 토픽·필드·QoS만 설정합니다. 공정 의미는 로봇 명령/응답 규격으로 해석합니다.','muted'))
+        form=QFormLayout();form.setSpacing(12);outer.addLayout(form)
+        self.topic=QLineEdit(binding.topic);self.typ=QLineEdit(binding.message_type);self.field=QLineEdit(binding.field)
+        self.reliability=QComboBox();self.reliability.addItems(['best_effort','reliable']);self.reliability.setCurrentText(binding.reliability)
+        self.durability=QComboBox();self.durability.addItems(['volatile','transient_local']);self.durability.setCurrentText(binding.durability)
+        self.depth=QSpinBox();self.depth.setRange(1,1000);self.depth.setValue(binding.depth)
+        self.enabled=QCheckBox('이 공정 신호 사용');self.enabled.setChecked(binding.enabled)
+        for title,widget in (('토픽',self.topic),('메시지 타입',self.typ),('메시지 내 필드',self.field),('QoS 신뢰성',self.reliability),('QoS 지속성',self.durability),('QoS 큐 크기',self.depth)):
+            form.addRow(title,widget)
+        outer.addWidget(self.enabled);outer.addStretch()
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept_values);buttons.rejected.connect(self.reject);outer.addWidget(buttons)
+    def accept_values(self):
+        try:
+            b=replace(self.binding,topic=self.topic.text().strip(),message_type=self.typ.text().strip(),field=self.field.text().strip(),
+                      reliability=self.reliability.currentText(),durability=self.durability.currentText(),depth=self.depth.value(),enabled=self.enabled.isChecked(),
+                      mode='text',filters={},value_map={},json_payload=False,latch=False)
+            b.validate();self.result_binding=b;self.accept()
+        except ValueError as exc:QMessageBox.warning(self,'신호 설정 확인',str(exc))
+
 class MainWindow(QMainWindow):
     def __init__(self,config_path,*,auto_connect=True,db_url=None):
         os.environ.setdefault('ROS_DOMAIN_ID',os.getenv('CN7_ROS_DOMAIN','177'))
@@ -246,7 +272,7 @@ class MainWindow(QMainWindow):
         self.topic_stats={};self.subscription_status={};self.dropped=0;self.total_received=0
         self.connection="DISCONNECTED";self.connection_text="ROS2 연결 전"
         self.local_metrics={};self.last_event_count=0;self.last_signal_filter=""
-        self.bindings=load_config(self.config_path)
+        self.bindings=load_current_config(self.config_path,migrate=True)
         self.store=Store(self.bindings);self.shared_store=Store(self.bindings);self.fleet=Fleet(self.bindings);self.rail_observer=RailObserver(self.bindings);self.cell_progress=CellProgress(self.bindings);self.logging_path=None
         self.setWindowTitle("CN7 중앙 시스템 모니터");self.setMinimumSize(1120,820)
         screen=QApplication.primaryScreen()
@@ -269,7 +295,10 @@ class MainWindow(QMainWindow):
         self.tabs=QTabWidget();layout.addWidget(self.tabs,1)
         self.build_overview();self.build_explorer();self.build_system();self.db_page=DbPage(db_url);self.tabs.addTab(self.db_page,"DB 조회");self.build_settings()
         self.actuator_page=ActuatorPage(self);self.tabs.insertTab(1,self.actuator_page,'액추에이터 분석')
+        self.actuator_page.set_db_url(self.db_page.url_edit.text())
+        self.db_page.url_edit.textChanged.connect(self.actuator_page.set_db_url)
         self.cell_progress=self.make_cell_progress(self.bindings)
+        self.refresh_settings()
         self.actuator_page.reconnectRequested.connect(self.reconnect_actuator)
         self.footer=label("","muted");layout.addWidget(self.footer)
         self.system_worker=SystemWorker();self.system_worker.metrics.connect(self.on_metrics);self.system_worker.start()
@@ -397,37 +426,78 @@ class MainWindow(QMainWindow):
         save_as=QPushButton("다른 이름으로 저장");save_as.clicked.connect(self.save_as)
         apply=QPushButton("저장하고 ROS2 재연결");apply.setObjectName("primary");apply.clicked.connect(self.apply_config)
         row.addWidget(open_button);row.addWidget(save_as);row.addStretch();row.addWidget(apply);v.addLayout(row)
+        files=QHBoxLayout()
         map_settings=QPushButton('지도 위치 설정 파일 열기')
-        def open_map_settings():
+        analysis_settings=QPushButton('로봇 수집 설정 파일 열기')
+        def open_file(path):
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.map_config_path)))
-        map_settings.clicked.connect(open_map_settings);v.addWidget(map_settings)
-        self.config_label=label(str(self.config_path),"muted");v.addWidget(self.config_label)
-        v.addWidget(label("행을 더블클릭하면 토픽·타입·필드·수신 조건·QoS를 편집합니다. 저장 후 재연결하면 이전 관측 상태를 초기화합니다.","muted"))
-        self.settings_table=table(["그룹","신호 ID","표시 이름","토픽","타입","필드","QoS"])
-        for col,width in [(0,95),(1,160),(2,225),(3,220),(4,180),(5,100)]:self.settings_table.setColumnWidth(col,width)
-        self.settings_table.cellDoubleClicked.connect(lambda r,c:self.edit_binding(self.bindings[r].id))
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        map_settings.clicked.connect(lambda:open_file(self.map_config_path))
+        analysis_settings.clicked.connect(lambda:open_file(self.actuator_page.config_path))
+        files.addWidget(analysis_settings);files.addWidget(map_settings);files.addStretch();v.addLayout(files)
+        self.config_label=label(str(self.config_path),'muted');v.addWidget(self.config_label)
+        self.collection_config_label=label('','muted');self.collection_config_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse);v.addWidget(self.collection_config_label)
+        self.settings_summary=label('','section');v.addWidget(self.settings_summary)
+        v.addWidget(label('공정 신호: 더블클릭해서 편집 / 위치·관절·이벤트: 수집 설정 파일에서 편집. 저장·재연결하면 두 설정을 함께 다시 읽습니다.','muted'))
+        self.settings_table=table(['사용처','신호 이름','토픽','메시지 타입','읽는 내용','적용 QoS','설정 원본'])
+        for col,width in [(0,170),(1,210),(2,260),(3,210),(4,180),(5,200),(6,190)]:self.settings_table.setColumnWidth(col,width)
+        self.settings_table.verticalHeader().setDefaultSectionSize(54)
+        self.settings_table.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.settings_table.setStyleSheet('QTableWidget::item{padding:3px;} QHeaderView::section{padding:6px;}')
+        self.settings_table.cellDoubleClicked.connect(self.edit_current_setting)
         v.addWidget(self.settings_table);self.refresh_settings()
-        v.addWidget(label("공정 단계는 중앙에서 수신한 값만 표시합니다. 단계 코드와 작업 상태 코드는 실행 안내를 확인하세요. 실제 값은 값 변환으로 연결할 수 있습니다.","muted"))
-        self.settings_page=page;self.tabs.addTab(page,"연결 설정")
+        v.addWidget(label('목록은 불러온 설정을 기준으로 한 다음 연결의 구독 목록입니다. 파일을 수정한 후에는 저장·재연결해야 실제 수신에 적용됩니다. 옛 구역 1·2·3 및 다중 차량용 신호는 제외했습니다.','muted'))
+        self.settings_page=page;self.tabs.addTab(page,'연결 설정')
+
+    def current_subscription_inputs(self):
+        page=getattr(self,'actuator_page',None)
+        if page is not None:analysis=page.bindings()
+        else:
+            from .actuator_web.live import subscriptions,default_config
+            analysis=subscriptions(default_config())
+        positions=self.cell_progress.position_tracker.bindings
+        return positions,analysis
 
     def refresh_settings(self):
-        self.settings_table.setRowCount(len(self.bindings))
-        for row,b in enumerate(self.bindings):
-            set_row(self.settings_table,row,[b.group,b.id,b.label,b.topic or "미연결",b.message_type or "—",b.field,
-                                             f"{b.reliability} / {b.durability}"])
+        positions,analysis=self.current_subscription_inputs()
+        self.settings_rows=settings_inventory(self.bindings,positions,analysis)
+        effective=subscription_inventory(self.bindings,positions,analysis)
+        self.settings_summary.setText(f'현재 공정 신호 17개 · 위치·분석 포함 구독 {len(effective)}개 (중복 제외)')
+        self.collection_config_label.setText('로봇 수집: '+str(config_root()/'actuator_topics.json')+'\n지도 기준 좌표: '+str(config_root()/'rail_map.json'))
+        self.settings_table.setRowCount(len(self.settings_rows))
+        for row,item in enumerate(self.settings_rows):
+            b=item['binding'];field=b.field
+            if b.id.startswith('map.'):
+                actor=b.id[4:];field='data → JSON '+self.cell_progress.position_tracker.config['actors'][actor]['offset_field']
+            elif b.topic.endswith('/joint_states'):field='name / position / velocity / effort'
+            source='bindings.json' if item['edit_id'] else 'actuator_topics.json'
+            if item['edit_id'] and '액추에이터 수집' in item['sources']:source+=' + 수집 설정'
+            title=signal_title(b)+('\n'+b.id if item['edit_id'] else '')
+            set_row(self.settings_table,row,['\n'.join(item['sources'])+(' (사용 안 함)' if not item['active'] else ''),title,b.topic or '미연결',b.message_type or '미설정',field,
+                f'{b.reliability} / {b.durability}\ndepth {b.depth}',source])
+            for col in range(7):self.settings_table.item(row,col).setToolTip(self.settings_table.item(row,col).text())
+
+    def edit_current_setting(self,row,column):
+        item=self.settings_rows[row]
+        if item['edit_id']:return self.edit_binding(item['edit_id'])
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.actuator_page.config_path)))
 
     def connect_ros(self):
         if self.test_mode:return
         if self.worker and self.worker.isRunning():return
         self.reset_fleet(self.bindings)
+        self.refresh_settings()
         self.latest_payloads={};self.graph_data={"topics":[],"nodes":[]};self.topic_stats={}
         self.subscription_status={};self.total_received=0;self.dropped=0
         try:self.actuator_page.begin_connection()
         except Exception as exc:
             self.on_health('ERROR','분석 수집 준비 오류: '+str(exc));return
-        self.worker=RosWorker(self.bindings+self.cell_progress.position_tracker.bindings+self.actuator_page.bindings());self.worker.health.connect(self.on_health)
+        positions,analysis=self.current_subscription_inputs()
+        effective=subscription_inventory(self.bindings,positions,analysis)
+        self.worker=RosWorker([item['binding'] for item in effective]);self.worker.health.connect(self.on_health)
         self.worker.graph.connect(self.on_graph);self.worker.interface.connect(self.on_interface)
         self.worker.finished.connect(self.worker_finished);self.worker.start()
         self.connect_button.setEnabled(False);self.disconnect_button.setEnabled(True)
@@ -483,7 +553,7 @@ class MainWindow(QMainWindow):
         def finish():
             if self.worker and self.worker.isRunning():QTimer.singleShot(100,finish);return
             self._lab_reconnecting=False
-            try:self.actuator_page.reload_config();self.connect_ros()
+            try:self.actuator_page.reload_config();self.refresh_settings();self.connect_ros()
             except Exception as exc:QMessageBox.warning(self,'수집 설정 오류',str(exc))
         QTimer.singleShot(100,finish)
 
@@ -516,7 +586,7 @@ class MainWindow(QMainWindow):
         if self.test_mode:
             QMessageBox.information(self,'로컬 테스트','테스트 중에는 가상 신호 연결을 사용합니다. 실제 설정을 바꾸려면 테스트를 종료하세요.');return
         b=next(b for b in self.bindings if b.id==key)
-        dialog=BindingDialog(b,self)
+        dialog=CurrentBindingDialog(b,self) if key.startswith('wire.') else BindingDialog(b,self)
         if dialog.exec():
             self.bindings=[dialog.result_binding if x.id==key else x for x in self.bindings]
             self.refresh_settings()
@@ -524,7 +594,7 @@ class MainWindow(QMainWindow):
 
     def apply_config(self):
         if self.test_mode:return
-        try:save_config(self.config_path,self.bindings)
+        try:self.actuator_page.read_config();save_current_config(self.config_path,self.bindings)
         except Exception as exc:QMessageBox.warning(self,"설정 저장 실패",str(exc));return
         if getattr(self, '_reconnecting', False):return
         if self.worker and self.worker.isRunning():
@@ -533,15 +603,20 @@ class MainWindow(QMainWindow):
             self._restart_timer=QTimer(self);self._restart_timer.setInterval(100)
             def restart():
                 if not self.worker.isRunning():
-                    self._restart_timer.stop();self._reconnecting=False;self.connect_ros()
+                    self._restart_timer.stop();self._reconnecting=False;self.apply_current_sources()
             self._restart_timer.timeout.connect(restart);self._restart_timer.start()
-        else:self.connect_ros()
+        else:
+            self.apply_current_sources()
         self.config_label.setText(str(self.config_path))
+
+    def apply_current_sources(self):
+        try:self.actuator_page.reload_config();self.connect_ros()
+        except Exception as exc:QMessageBox.warning(self,'연결 설정 적용 실패',str(exc))
 
     def open_config(self):
         path,_=QFileDialog.getOpenFileName(self,"연결 설정 열기",str(self.config_path.parent),"JSON (*.json)")
         if not path:return
-        try:bindings=load_config(path)
+        try:bindings=load_current_config(path)
         except Exception as exc:QMessageBox.warning(self,"설정 오류",str(exc));return
         self.bindings=bindings;self.config_path=Path(path);self.refresh_settings()
         self.config_label.setText(str(self.config_path)+" · 저장/재연결 필요")
@@ -549,7 +624,7 @@ class MainWindow(QMainWindow):
     def save_as(self):
         path,_=QFileDialog.getSaveFileName(self,"설정 사본 저장",str(self.config_path),"JSON (*.json)")
         if not path:return
-        try:save_config(path,self.bindings);self.config_path=Path(path);self.config_label.setText(path)
+        try:save_current_config(path,self.bindings);self.config_path=Path(path);self.config_label.setText(path)
         except Exception as exc:QMessageBox.warning(self,"설정 저장 실패",str(exc))
 
     def export_snapshot(self):

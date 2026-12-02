@@ -10,6 +10,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,QMessageBox
 from .actuator_web.server import Store,handler
 from .actuator_web.live import LiveHub,default_config,validate_config,subscriptions
+from .remote_isaac.client import RemoteExperiments
 
 def config_root():
     if os.name=='nt':return Path(os.getenv('APPDATA') or Path.home()/'AppData'/'Roaming')/'cn7_system_monitor'
@@ -19,12 +20,13 @@ class ActuatorPage(QWidget):
     reconnectRequested=Signal()
 
     def __init__(self,parent=None):
-        super().__init__(parent);self.browser=None;self.profile=None;self.server=None;self.server_thread=None;self.hub=None
+        super().__init__(parent);self.browser=None;self.profile=None;self.server=None;self.server_thread=None;self.hub=None;self.experiments=None
+        self.db_context={'url':os.getenv('CELL_DB_URL','')}
         self.config_path=config_root()/'actuator_topics.json'
         self.config_path.parent.mkdir(parents=True,exist_ok=True)
         if not self.config_path.exists():self.config_path.write_text(json.dumps(default_config(),ensure_ascii=False,indent=2),encoding='utf-8')
         layout=QVBoxLayout(self);layout.setContentsMargins(0,4,0,0);tools=QHBoxLayout()
-        self.note=QLabel('ROS2 실시간 관측 · MCAP 파일 분석 · 설정 초안은 로봇에 전송하지 않습니다.');self.note.setWordWrap(True)
+        self.note=QLabel('공정 시간 분석 · 관절 시간 비교 · 관절 부하 분석 · 원격 파라미터 실험');self.note.setWordWrap(True)
         tools.addWidget(self.note,1)
         edit=QPushButton('수집 설정 열기');edit.clicked.connect(lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.config_path))))
         edit.setToolTip(str(self.config_path));tools.addWidget(edit)
@@ -35,7 +37,8 @@ class ActuatorPage(QWidget):
             cfg=self.read_config()
             data_dir=Path(os.getenv('CN7_LAB_DATA_DIR') or Path.home()/'.cn7-actuator-lab')
             self.store=Store(data_dir/'lab.sqlite3');self.hub=LiveHub(self.store,cfg);self.hub.start()
-            self.server=ThreadingHTTPServer(('127.0.0.1',0),handler(self.store,self.hub));self.server.daemon_threads=True
+            self.experiments=RemoteExperiments(self.store,config_root()/'remote_isaac.json',cfg)
+            self.server=ThreadingHTTPServer(('127.0.0.1',0),handler(self.store,self.hub,self.db_context,self.experiments));self.server.daemon_threads=True
             self.url=f'http://127.0.0.1:{self.server.server_port}/?embedded=1'
             self.server_thread=threading.Thread(target=self.server.serve_forever,name='actuator-web',daemon=True);self.server_thread.start()
         except Exception as e:
@@ -43,6 +46,8 @@ class ActuatorPage(QWidget):
 
     def read_config(self):
         return validate_config(json.loads(self.config_path.read_text(encoding='utf-8-sig')))
+
+    def set_db_url(self,url):self.db_context['url']=url.strip()
 
     def reload_config(self):
         cfg=self.read_config()
@@ -53,6 +58,7 @@ class ActuatorPage(QWidget):
             self.hub.config=cfg
             self.hub.topics={s['base_topic']+'/'+suffix:(slot,suffix) for slot,s in cfg['slots'].items()
                              for suffix in ('joint_states','feedback','cmd','state')}
+        if self.experiments:self.experiments.collection_config=cfg
 
     def bindings(self):return subscriptions(self.hub.config) if self.hub else []
 
@@ -99,6 +105,7 @@ class ActuatorPage(QWidget):
         p=Path(path);request.setDownloadDirectory(str(p.parent));request.setDownloadFileName(p.name);request.accept()
 
     def shutdown(self):
+        if self.experiments:self.experiments.close()
         if self.hub:self.hub.health('DISCONNECTED','중앙 모니터 종료');self.hub.close()
         if self.browser:
             self.browser.stop();self.browser.setUrl(QUrl('about:blank'));self.browser.close()
