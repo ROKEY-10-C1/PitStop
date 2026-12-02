@@ -289,3 +289,19 @@ def test_near_axis_and_creep():
     assert S.judge(fence, BODY, (.002, .002), .25, "near")[0] == "clear"  # 정밀 도킹: 고리 0.2 m 밖
     assert S.judge([(1.8 + .15, 0.)], BODY, (.002, .002), .25, "near")[0] == "stop"
     assert S.judge([(0., .44 + .3)], BODY, (.036, .3), .25, "near")[0] == "stop"   # 앞 사람은 그대로 정지
+
+
+def test_full_creep_axis_at_lane_end():
+    """full: 통로 끝 기어가기(옆 보정)에서 보호 구역이 비스듬해져 끝벽에 걸리지 않게 몸체 주축으로(2026-12-02 gui_102b).
+
+    동쪽 복귀 통로 목표 x 13.10 앞 35 mm(13.065, y -0.015)에서 판정 속도 (0.034, 0.015): 24° 기운 구역이 차 앞 대각선의
+    끝벽(x 16.48)을 잡아 정지, 같은 명령이 이어져 47 s 뒤 미션 시간 제한으로 fault."""
+    from cell_runtime import safety as S
+    rect = (-2.355, 2.355, -.984, .984)
+    x0, y0 = 13.065, -.015
+    wall = [(16.48 - x0, y - y0) for y in (-1.2, -1.0, -.8, -.7, -.5, .5, .7, .9)]
+    pillar = [(16.34 - x0, .05 - y0)]                                   # 끝 기둥: 차 앞 0.92 m(로그 0.91)
+    assert S.judge(wall + pillar, rect, (.034, .015), .25, "full")[0] == "slow"
+    assert S.judge(wall + pillar, rect, (.3, 0.), .25, "full")[0] == "slow"          # 곧게 오면 원래도 slow
+    assert S.judge([(2.355 + .2, 0.)], rect, (.034, .015), .25, "full")[0] == "stop"  # 바로 앞 물체는 그대로 정지
+    assert S.judge(wall, rect, (.6, .3), .25, "full")[0] in ("stop", "slow")          # 빠를 때는 속도 방향 그대로

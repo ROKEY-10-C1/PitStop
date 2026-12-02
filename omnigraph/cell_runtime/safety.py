@@ -47,6 +47,11 @@ MIN_SPEED = 1e-3                 # 이보다 느리면 제자리 동작으로 �
 # 제멋대로라 같은 펜스로 65 s 멈췄다. 그래서 near에서는 진행 방향을 몸체 주축으로 맞추고, 정밀 도킹 속도 이하는 제자리 고리로 본다.
 NEAR_CREEP = .03                 # near에서 이 속도 이하(정밀 도킹 최고 0.02 m/s)는 RING으로 판정 m/s
 NEAR_AXIS = .25                  # near에서 옆 성분이 주성분의 이 비율 이하면 주축 방향으로 본다
+# full·near·cell 모두: 이 속도 이하로 기어갈 때(통로 끝 정차 보정)는 옆 비율과 상관없이 큰 성분의 몸체 축으로 본다.
+# 2026-12-02 동쪽 복귀 통로 끝(목표 앞 35 mm)에서 (0.034, 0.015) m/s 옆 보정에 full 구역이 24° 기울어 차 앞 대각선의
+# 끝벽을 잡아 멈췄고, 같은 명령이 이어져 미션 시간 제한으로 fault. 0.1 m/s 보호 길이(0.33 m) 동안 옆으로 움직이는 양은
+# SIDE_MARGIN(0.2 m) 안이다.
+CREEP_AXIS = .10
 FIELDS = ("full", "near", "cell", "idle")
 SCALE = {"clear": 1., "slow": SLOW_SCALE, "stop": 0.}
 
@@ -109,7 +114,12 @@ def judge(points, rect, vel, accel, field):
     vx, vy = vel
     speed = math.hypot(vx, vy)
     moving = speed >= (NEAR_CREEP if field == "near" else MIN_SPEED)
-    if moving and field in ("near", "cell"):
+    if moving and speed <= CREEP_AXIS:
+        if abs(vx) >= abs(vy):
+            vx, vy = math.copysign(speed, vx), 0.
+        else:
+            vx, vy = 0., math.copysign(speed, vy)
+    elif moving and field in ("near", "cell"):
         if abs(vy) <= NEAR_AXIS * abs(vx):
             vx, vy = math.copysign(speed, vx), 0.
         elif abs(vx) <= NEAR_AXIS * abs(vy):
