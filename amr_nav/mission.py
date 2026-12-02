@@ -531,6 +531,26 @@ class Mission(Node):
         self.dock_pose_pub.publish(self.goal(x, y, yaw))    # 'docked'보다 먼저: 셀이 바퀴 위치를 보정
         return d, eyaw
 
+    def fine_stop(self, target):
+        """차 밑 정차(입고·출고 칸): 레인 정차 뒤 fine_dock으로 mm 맞춤. 한계를 넘으면 경고만 하고 이어 간다
+        (차는 행거 핀 틈 ±5 mm 안으로 밀려 실리고, 남은 어긋남은 셀이 측정해 반영한다)."""
+        if self.marker_pose(self.pose()) is None:
+            self.warn('   정차점 마커 없음: 정밀 맞춤 생략')
+            return
+
+        def send(vx, vy, wz):
+            cmd = Twist()
+            cmd.linear.x, cmd.linear.y, cmd.angular.z = vx, vy, wz
+            self.cmd_pub.publish(cmd)
+
+        self.limit_time(5 * 31.0)
+        self.feedback('dock')
+        fd = FineDock(self.pose, send, self.now, self.wait, self.info, self.dock_goal, self.dock_goal_yaw)
+        ok, (ex, ey, eyaw), _ = fd.run(target)
+        self.deadline = None
+        msg = f'   차 밑 정밀 정차: {1000 * math.hypot(ex, ey):.2f} mm, {math.degrees(eyaw):+.3f}°'
+        (self.info if ok else self.warn)(msg)
+
     def do(self, action):
         kind, arg = action.split(':')
         if kind == 'lift':
@@ -686,6 +706,8 @@ class Mission(Node):
                     self.limit_time(self.expected_time(target, speed))
                     self.follow(s['name'], target, speed, self.lane_tol)
                     self.relocalize()                  # 정차점 마커로 AMCL을 다시 맞춤
+                    if s.get('fine'):
+                        self.fine_stop(target)         # 차 밑 정차: 마커로 mm 맞춤(차가 AMR 위에서 어긋나지 않게)
                 self.deadline = None
                 for a in s['post']:
                     self.do(a)

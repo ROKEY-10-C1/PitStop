@@ -43,8 +43,10 @@ def make_plan(r):
             # 받침대가 없으니 내리면서 바로 출발(work → carry는 다음 이동 중에 마저)
             step("언도크", stops["B"], "carry", report="undocked", field="near",
                  lift_tol=lift_gap(r, "work", "carry", 0.))]
+    # fine=True: 차 밑 정차는 마커 정밀 맞춤(0.5 mm)으로 끝낸다. 레인 정차(±20 mm)로 들면 차가 AMR 위에서
+    # 그만큼 어긋난다(2026-12-02 사용자: 어긋남이 생기는 걸 먼저 막아야 함)
     full = [
-        step("입고 칸 진입", slot, "entry", field="near"),
+        step("입고 칸 진입", slot, "entry", field="near", fine=True),
         step("차 집기", slot, "stand", report="picked", field="near"),
         # 차가 받침대 위로 2 cm 넘게 뜨면 출발(나머지는 이동하면서 올림, 2026-11-30)
         step("이송 높이", slot, "carry", field="near", lift_tol=lift_gap(r, "carry", "stand", .02)),
@@ -56,7 +58,7 @@ def make_plan(r):
         step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),
         step("출고 통로", out_aisle, "carry"),
         step("출고 통로 회전", out_turn, "carry"),
-        step("출고 칸 진입", out_slot, "carry", field="near"),
+        step("출고 칸 진입", out_slot, "carry", field="near", fine=True),
         step("차 내려놓기", out_slot, "stand", report="placed", field="near"),
         # 행거가 차 밑에서 3 cm 내려가면 빠져나간다(나머지는 이동하면서 내림)
         step("행거 내림", out_slot, "entry", field="near", lift_tol=lift_gap(r, "stand", "entry", .03)),
