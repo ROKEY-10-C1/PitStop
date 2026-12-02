@@ -9,6 +9,18 @@ from wheel_fasten_sim import config as cfg
 from wheel_fasten_sim.pose_estimator import pattern_angle
 
 
+def camera_intrinsics(width, height, focal_length, horizontal_aperture):
+    """Pinhole K of a square-pixel Isaac Sim render in the OpenCV pixel-center convention.
+
+    OpenCV puts pixel centers on integer coordinates, so the optical center of a W x H image
+    is ((W-1)/2, (H-1)/2). W/2 shifts every ray by 0.5 px: on the 960 x 720 D455 at 260 mm it
+    biased the stud center by -0.23/-0.23 mm (standard hub path, 2026-12-02; the D405 mount
+    camera measured -0.34/-0.34 mm at 0.3 m on 2026-11-30).
+    """
+    f = width * focal_length / horizontal_aperture
+    return np.array([[f, 0., (width - 1) / 2], [0., f, (height - 1) / 2], [0., 0., 1.]])
+
+
 def to_world(result, rotation, translation):
     if not result.valid:
         return result

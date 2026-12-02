@@ -304,8 +304,9 @@ class VisionFasten:
         camera = UsdGeom.Camera.Get(task.stage, path)
         lens = task.get_world_pose(path, UsdGeom.XformCache())      # link_6 PhysX 자세 기준
         rotation = lens.rotation @ np.diag([1., -1., -1.])          # USD 카메라(-Z 시선) → 광학 좌표(+Z 시선)
-        fx = width * camera.GetFocalLengthAttr().Get() / camera.GetHorizontalApertureAttr().Get()
-        k = np.array([[fx, 0., width / 2], [0., fx, height / 2], [0., 0., 1.]])
+        from wheel_fasten_sim.vision_geometry import camera_intrinsics
+        k = camera_intrinsics(width, height, camera.GetFocalLengthAttr().Get(),
+                              camera.GetHorizontalApertureAttr().Get())
         return rgb[..., :3], depth.reshape(height, width), k, rotation, lens.xyz
 
     def _estimate(self, rgb, depth, k, rotation, xyz):
