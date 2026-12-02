@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>개발자 공통 탭</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1116}
+a{color:#6CA8F0}a:hover{color:#9CC4F5}
+.num{font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans KR', sans-serif; color: #E6EAF0; background: #0E1116; min-height: 1200px; box-sizing: border-box; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; justify-content: space-between">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <h1 style="margin: 0; font-size: 20px; font-weight: 700">CN7 셀 관제</h1>
+      <span style="font-size: 13px; color: #9AA4B2">실행 <span class="num">44</span> · 장착과 체결이 함께 보는 것</span>
+      <span style="font-size: 11px; font-weight: 600; border: 1px solid #8A94A3; color: #9AA4B2; border-radius: 4px; padding: 2px 8px">예시 값</span>
+    </div>
+    <nav style="display: flex; gap: 4px; background: #161B22; border: 1px solid #2A323C; border-radius: 8px; padding: 4px" aria-label="보기 전환">
+      <a href="Main.dc.html" style="padding: 8px 16px; border-radius: 6px; color: #9AA4B2; text-decoration: none; font-size: 14px">관리자</a>
+      <a href="Developer.dc.html" style="padding: 8px 16px; border-radius: 6px; background: #2A323C; color: #E6EAF0; text-decoration: none; font-size: 14px; font-weight: 600">개발자</a>
+      <a href="Log.dc.html" style="padding: 8px 16px; border-radius: 6px; color: #9AA4B2; text-decoration: none; font-size: 14px">로그</a>
+    </nav>
+  </header>
+
+  <nav aria-label="개발자 탭" style="display: flex; flex-wrap: wrap; border-bottom: 1px solid #2A323C">
+    <a href="Developer.dc.html" style="padding: 10px 18px; font-size: 14px; color: #9AA4B2; text-decoration: none; border-bottom: 2px solid transparent">개요</a>
+    <a href="DevMount.dc.html" style="padding: 10px 18px; font-size: 14px; color: #9AA4B2; text-decoration: none; border-bottom: 2px solid transparent">장착</a>
+    <a href="DevFasten.dc.html" style="padding: 10px 18px; font-size: 14px; color: #9AA4B2; text-decoration: none; border-bottom: 2px solid transparent">체결</a>
+    <a href="DevCommon.dc.html" style="padding: 10px 18px; font-size: 14px; color: #E6EAF0; font-weight: 600; text-decoration: none; border-bottom: 2px solid #6CA8F0">공통</a>
+  </nav>
+
+  <section aria-label="넘겨받는 자리" style="background: #161B22; border: 1px solid #6CA8F0; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px">
+      <h2 style="margin: 0; font-size: 15px; font-weight: 600">넘겨받는 자리 · 장착 종료 자세 → 체결 입력</h2>
+      <span style="font-size: 12px; color: #9AA4B2">두 파트의 책임 경계. 장착이 허용 안이면 체결 문제, 밖이면 장착 문제.</span>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px">
+      <div style="flex: 999 1 640px; min-width: 0; overflow-x: auto">
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px">
+          <thead>
+            <tr style="color: #9AA4B2; text-align: left">
+              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C">바퀴</th>
+              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">장착 gap</th>
+              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">장착 tilt</th>
+              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">장착 위상</th>
+              <th style="padding: 8px 4px; border-bottom: 1px solid #2A323C; color: #6E7B8B">→</th>
+              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">체결 비전 위상</th>
+              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">안착 오차</th>
+              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C">책임</th>
+            </tr>
+          </thead>
+          <tbody>
+            <sc-for list="{{ handover }}" as="h" hint-placeholder-count="4">
+              <tr>
+                <td style="padding: 8px 10px; border-bottom: 1px solid #1D242D; font-weight: 600">{{ h.wheel }}</td>
+                <td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">{{ h.gap }}</td>
+                <td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">{{ h.tilt }}</td>
+                <td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">{{ h.mphase }}</td>
+                <td style="padding: 8px 4px; border-bottom: 1px solid #1D242D; color: #6E7B8B">→</td>
+                <td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">{{ h.vphase }}</td>
+                <td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">{{ h.seat }}</td>
+                <td style="padding: 8px 10px; border-bottom: 1px solid #1D242D; color: {{ h.color }}">{{ h.owner }}</td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; color: #9AA4B2">여러 실행 · 장착 tilt(가로) ↔ 체결 안착 오차(세로)</span>
+        <svg viewBox="0 0 300 180" style="width: 100%; height: 180px; background: #12171E; border-radius: 6px" role="img" aria-label="장착 tilt와 체결 안착 오차의 관계 예시 산점도">
+          <rect x="0" y="0" width="150" height="180" fill="#151C24"></rect>
+          <line x1="150" y1="0" x2="150" y2="180" stroke="#2A323C" stroke-dasharray="4 4"></line>
+          <circle cx="40" cy="150" r="4" fill="#8FBFA8"></circle><circle cx="62" cy="142" r="4" fill="#8FBFA8"></circle>
+          <circle cx="80" cy="146" r="4" fill="#8FBFA8"></circle><circle cx="104" cy="136" r="4" fill="#8FBFA8"></circle>
+          <circle cx="120" cy="128" r="4" fill="#8FBFA8"></circle><circle cx="96" cy="60" r="4" fill="#F06A6A"></circle>
+          <circle cx="182" cy="96" r="4" fill="#F0A04B"></circle><circle cx="214" cy="70" r="4" fill="#F0A04B"></circle>
+          <circle cx="250" cy="40" r="4" fill="#F06A6A"></circle>
+          <text x="8" y="16" fill="#9AA4B2" font-size="11">장착 허용 안</text>
+          <text x="158" y="16" fill="#9AA4B2" font-size="11">장착 허용 밖</text>
+        </svg>
+        <span style="font-size: 12px; color: #9AA4B2">왼쪽 위 빨간 점 = 체결이 볼 일, 오른쪽 = 장착이 볼 일</span>
+      </div>
+    </div>
+  </section>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
+    <section aria-label="대기와 인터록" style="flex: 999 1 640px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">대기와 인터록 · 누가 누구를</h2>
+        <span style="font-size: 12px; color: #8A94A3">시퀀서 상태 토픽이 생기면 추정 → 측정</span>
+      </div>
+      <sc-for list="{{ waits }}" as="w" hint-placeholder-count="4">
+        <div style="display: flex; align-items: center; gap: 12px; font-size: 13px; padding: 8px 10px; background: #1D242D; border-radius: 8px">
+          <span style="flex: 0 0 150px; color: #C3CAD4">{{ w.who }}</span>
+          <span style="color: #6E7B8B">기다림 →</span>
+          <span style="flex: 1 1 auto">{{ w.what }}</span>
+          <span class="num" style="color: {{ w.color }}">{{ w.time }}</span>
+        </div>
+      </sc-for>
+      <p style="margin: 0; font-size: 12px; color: #9AA4B2">캐리지 이동 조건: 그 쪽 두 로봇이 쉬고 팔이 차 옆을 벗어남. 조건이 막은 시간을 인터록 대기로 따로 센다.</p>
+    </section>
+
+    <section aria-label="재현 정보" style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">재현 정보</h2>
+      <sc-for list="{{ repro }}" as="r" hint-placeholder-count="6">
+        <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D">
+          <span style="color: #9AA4B2">{{ r.k }}</span><span class="num">{{ r.v }}</span>
+        </div>
+      </sc-for>
+      <a href="#" style="font-size: 13px; margin-top: 4px">이 실행 MCAP 녹화 ▸</a>
+    </section>
+  </div>
+
+  <section aria-label="실패와 재시도" style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px">
+    <h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 600">실패·재시도 · 최근 실행 전체</h2>
+    <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px">
+      <sc-for list="{{ fails }}" as="f" hint-placeholder-count="5">
+        <div style="background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px">
+          <span class="num" style="font-size: 13px; color: #C3CAD4">{{ f.code }}</span>
+          <span class="num" style="font-size: 22px">{{ f.count }}</span>
+          <span style="font-size: 12px; color: #9AA4B2">{{ f.layer }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const ok = '#8FBFA8', warn = '#F0A04B', none = '#8A94A3', muted = '#9AA4B2';
+    const h = (wheel, gap, tilt, mphase, vphase, seat, owner, color) => ({ wheel, gap, tilt, mphase, vphase, seat, owner, color });
+    return {
+      handover: [
+        h('FL', '[mm]', '[°]', '[°]', '[°]', '0.09 mm', '정상', ok),
+        h('FR', '[mm]', '[°]', '[°]', '[°]', '[mm]', '정상', ok),
+        h('RL', '[mm]', '[°]', '[°]', '[°]', '[mm]', '정상', ok),
+        h('RR', '[mm]', '[°]', '[°]', '[°]', '[mm]', '판정 기준 필요', none)
+      ],
+      waits: [
+        { who: '체결 캐리지 좌', what: '장착 로봇 좌 PARK (전륜 가조립 후퇴)', time: '[s]', color: muted },
+        { who: '장착 캐리지', what: '두 장착 로봇 쉼 · 팔 차 옆 밖', time: '[s]', color: muted },
+        { who: '좌측 체결', what: '체결 캐리지 R 도착', time: '[s]', color: warn },
+        { who: 'AMR 1', what: '네 바퀴 체결 완료 → 출차 허가', time: '[s]', color: muted }
+      ],
+      repro: [
+        { k: '커밋', v: '730ada2' },
+        { k: '시드', v: '1350363886' },
+        { k: '허브 초기 위상', v: '[0–72°]' },
+        { k: '타이어 회전각', v: '[°]' },
+        { k: 'PhysX 스텝 · 실시간 배율', v: '[Hz] · [×]' },
+        { k: '호스트 · 도메인', v: '[host] · 102' }
+      ],
+      fails: [
+        { code: 'fail:vision', count: '[n]', layer: '비전 · 장착/체결' },
+        { code: 'fail:not_at_pick', count: '[n]', layer: '공급 · 장착' },
+        { code: 'fail:not_mounted', count: '[n]', layer: '순서 · 체결' },
+        { code: 'fail:not_ready', count: '[n]', layer: '인터록' },
+        { code: 'aborted(사유 없음)', count: '[n]', layer: '미분류' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

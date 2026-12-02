@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CN7 셀 관제 · UI 시안</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong>CN7 셀 관제</strong></div>
+      <nav aria-label="관제 화면">
+        <a href="#operator">관리자</a>
+        <a href="#developer">개발자</a>
+        <a href="#events">로그</a>
+      </nav>
+      <span class="sample-label"><span aria-hidden="true"></span>샘플 데이터</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section data-view="operator" aria-labelledby="operator-title">
+      <div class="page-heading">
+        <div>
+          <h1 id="operator-title">운영 현황</h1>
+          <p>진행 중인 공정과 확인이 필요한 장치를 한 화면에서 봅니다.</p>
+        </div>
+        <label class="filter">샘플 상황
+          <select id="scenario">
+            <option value="stalled">레일 정체</option>
+            <option value="running">정상 진행</option>
+            <option value="offline">ROS 미수신</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="cell-status" class="status-banner" aria-live="polite"></div>
+
+      <div class="grid operator-grid">
+        <section class="panel map-panel" aria-labelledby="map-title">
+          <header class="panel-head">
+            <div><h2 id="map-title">셀 배치</h2><p id="map-caption">B 도킹 · 공정 구역</p></div>
+            <span class="map-orientation">전방 출차 <span aria-hidden="true">→</span></span>
+          </header>
+          <div class="map-scroll" tabindex="0" role="region" aria-label="셀 배치 도식">
+            <div class="map" id="map">
+              <div class="map-lane" aria-hidden="true"></div>
+              <div class="rail north" aria-hidden="true"></div>
+              <div class="rail south" aria-hidden="true"></div>
+              <span class="rail-label north">좌측 레일</span>
+              <span class="rail-label south">우측 레일</span>
+              <div class="map-bays inbound" id="inbound" aria-label="입고 및 충전"></div>
+              <div class="map-bays outbound" id="outbound" aria-label="출고"></div>
+              <div class="map-car"><span>AMR 1</span><strong>B 도킹</strong><i></i><i></i><i></i><i></i></div>
+              <div class="mount-marker north marker" title="좌측 장착 캐리지, P0 −0.33 m">장착 P0</div>
+              <div class="mount-marker south marker" title="우측 장착 캐리지, P0 −0.33 m">장착 P0</div>
+              <div class="target-marker north marker" title="좌측 체결 캐리지 목표, R 2.27 m">목표 R</div>
+              <div class="fasten-marker north marker" id="left-carriage"></div>
+              <div class="rear-marker south marker" title="우측 체결 캐리지, R 2.27 m">체결 R</div>
+              <div class="map-axis" aria-hidden="true">World X <span>+X →</span></div>
+            </div>
+          </div>
+          <div class="map-legend"><span>● 캐리지</span><span><i class="target-key"></i> 목표 위치</span><span>캐리지 X 위치는 샘플값</span></div>
+        </section>
+
+        <aside class="panel alerts" aria-labelledby="alert-title">
+          <header class="panel-head"><h2 id="alert-title">경보</h2><span id="alert-count" class="count"></span></header>
+          <div id="alert-list"></div>
+          <div class="connection">
+            <h3>연결 상태</h3>
+            <div><span>ROS 2 · 도메인 102</span><span id="connection-status"></span></div>
+            <div><span>관측 노드</span><strong id="node-count" class="numeric"></strong></div>
+            <div><span>시뮬레이션 시각</span><strong id="sim-clock" class="numeric"></strong></div>
+          </div>
+        </aside>
+      </div>
+
+      <section class="kpi-section" aria-labelledby="kpi-title">
+        <div class="section-heading"><h2 id="kpi-title">오늘의 공정 지표</h2><span>12월 2일 · KST</span></div>
+        <div class="kpis" id="kpis"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="device-title">
+        <header class="panel-head"><h2 id="device-title">장치 상태</h2><a class="text-link" href="#events">이벤트 로그 →</a></header>
+        <div class="table-scroll"><table><thead><tr><th>장치</th><th>상태</th><th>작업</th><th>시뮬레이션 경과</th></tr></thead><tbody id="devices"></tbody></table></div>
+      </section>
+    </section>
+
+    <section data-view="developer" aria-labelledby="developer-title" hidden>
+      <div class="page-heading">
+        <div><h1 id="developer-title">실행 분석</h1><p>실행을 선택해 단계별 소요 시간과 중단 사유를 확인합니다.</p></div>
+        <div class="source-label">샘플 실행 기록 · 12월 2일</div>
+      </div>
+      <div class="grid developer-grid">
+        <section class="panel run-panel" aria-labelledby="run-title">
+          <header class="panel-head"><h2 id="run-title">실행 목록</h2><span class="count" id="run-count"></span></header>
+          <div id="run-list" class="run-list" role="group" aria-label="실행 선택"></div>
+        </section>
+        <section class="panel timeline-panel" aria-labelledby="timeline-title">
+          <header class="panel-head"><div><h2 id="timeline-title">단계 타임라인</h2><p id="timeline-caption"></p></div><span id="run-status"></span></header>
+          <div id="run-detail" aria-live="polite"></div>
+        </section>
+        <section class="panel comparison-panel" aria-labelledby="compare-title">
+          <header class="panel-head"><div><h2 id="compare-title">실행 비교</h2><p>완료 또는 중단까지 걸린 시뮬레이션 시간</p></div></header>
+          <div id="comparison"></div>
+        </section>
+        <section class="panel" aria-labelledby="joint-title">
+          <header class="panel-head"><div><h2 id="joint-title">관절 분석</h2><p id="joint-caption">5축 스핀들 · 샘플 기록</p></div></header>
+          <div id="joint-summary"></div>
+        </section>
+      </div>
+    </section>
+
+    <section data-view="events" aria-labelledby="events-title" hidden>
+      <div class="page-heading">
+        <div><h1 id="events-title">이벤트 로그</h1><p id="events-caption"></p></div>
+        <a class="button" href="#operator">← 운영 현황</a>
+      </div>
+      <section class="panel" aria-labelledby="event-table-title">
+        <header class="panel-head event-filters">
+          <h2 id="event-table-title">최근 이벤트</h2>
+          <label class="filter">장치 <select id="event-device"></select></label>
+          <label class="filter">심각도 <select id="event-level"><option value="all">전체</option><option value="info">정보</option><option value="warn">경고</option><option value="fault">고장</option></select></label>
+        </header>
+        <div class="table-scroll"><table class="events-table"><thead><tr><th>시뮬레이션 시각</th><th>장치</th><th>심각도</th><th>이벤트</th></tr></thead><tbody id="event-rows"></tbody></table></div>
+      </section>
+    </section>
+  </main>
+  <footer class="shell footer">CN7 셀 관제 UI 시안 <span>고정된 샘플 데이터로 동작합니다.</span></footer>
+</body>
+</html>
