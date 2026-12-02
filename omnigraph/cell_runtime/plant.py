@@ -134,8 +134,7 @@ class CellPlant:
             home = self.rail_cfg.get("home", "P0")
             # 시드는 Play마다 무작위(2026-12-01): 벨트 위 타이어 회전각(cell.Cell: Random(seed).uniform(-180, 180))과
             # 허브 공차가 매번 달라진다(로그에 남긴다)
-            import secrets
-            seed = secrets.randbits(31)
+            seed = self._sample_seed()
             carb.log_warn("[CellGraph] 설비 시드 %d (타이어 회전각·허브 공차)" % seed)
             self.env = MC.CellEnv(None, seed, stage=self.stage, car_dynamic=True,
                                   out=out, mount_dx=float(self.rail_cfg["positions"][home]))
@@ -164,6 +163,14 @@ class CellPlant:
         self.state = "built"
         carb.log_warn("[CellGraph] 물리 설비 생성 (장착 로봇 %d, 스테이션 %d)"
                       % (len(self.env.cell.mount_arms), len(self.env.cell.stations)))
+
+    @staticmethod
+    def _sample_seed():
+        import secrets
+
+        # 비교 시험의 재현용 시드. 일반 Play는 계속 새 시드를 사용한다.
+        fixed = os.environ.get("CN7_TEST_CELL_SEED")
+        return secrets.randbits(31) if fixed is None else int(fixed)
 
     def _mount_on_carriages(self):
         """장착 로봇 root_joint(World 고정)를 캐리지에 붙인다. 물리 파싱 전(만든 직후)에 한다.

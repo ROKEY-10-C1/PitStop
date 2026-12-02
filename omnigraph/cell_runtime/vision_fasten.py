@@ -262,6 +262,10 @@ class VisionFasten:
         if target is not None:
             self.trace["status"] = "agreed"
             self.release()
+            if os.environ.get("CN7_VISION_SAVE_RECOVERED") == "1":
+                used = self.attempt_trace["consensus"]["used_frames"]
+                if any(row["recovered_studs"] for row in self.attempt_trace["frames"] if row["frame"] in used):
+                    self._dump("vision_recovered")
             self.kept.clear()
             carb.log_warn("[CellGraph] 체결 %s 비전 시도 %d 합의: 프레임 %s, 판정 %s"
                           % (f.task.corner, self.attempt, self.log, self.attempt_trace["consensus"]))
@@ -277,14 +281,14 @@ class VisionFasten:
         elif self.frames >= MAX_OBSERVATION_FRAMES:
             self._recenter()
 
-    def _dump(self):
-        """비전 합의 실패 시 모든 관측 프레임과 카메라 자세를 남긴다."""
+    def _dump(self, category="vision_fail"):
+        """모든 관측 프레임과 카메라 자세를 진단용으로 남긴다."""
         kept = self.kept
         if not kept:
             return
         try:
             out_dir = os.environ.get("CN7_OUT_DIR")
-            dump_dir = os.path.join(out_dir, "vision_fail") if out_dir else FAIL_DIR
+            dump_dir = os.path.join(out_dir, category) if out_dir else FAIL_DIR
             os.makedirs(dump_dir, exist_ok=True)
             timestamp = datetime.now().strftime("%m%d_%H%M%S_%f")
             path = os.path.join(dump_dir, f"{timestamp}_{self.f.task.corner}.npz")
@@ -295,10 +299,10 @@ class VisionFasten:
                                 lens_world_xyz_m=np.stack([x[6] for x in kept]),
                                 trace_json=np.array(json.dumps(self.trace, ensure_ascii=False)))
             self.trace["rgbd_dump"] = path
-            carb.log_warn("[CellGraph] 체결 %s 비전 실패 프레임 저장: %s" % (self.f.task.corner, path))
+            carb.log_warn("[CellGraph] 체결 %s 비전 프레임 저장: %s" % (self.f.task.corner, path))
         except Exception as error:
             self.trace["rgbd_dump_error"] = str(error)
-            carb.log_warn("[CellGraph] 비전 실패 프레임 저장 못 함: %s" % error)
+            carb.log_warn("[CellGraph] 비전 프레임 저장 못 함: %s" % error)
         kept.clear()
 
     # ---- 카메라 ----
