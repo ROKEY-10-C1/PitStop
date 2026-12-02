@@ -205,6 +205,13 @@ def _corner(label):
     return px_cam, px_laser, y
 
 
+def grid():
+    """로봇팔 창 2×2 자리: (카메라 열 x, 레이저 열 x, 위 줄 y, 창 폭, 창 높이). 배출구 타이어 판별 창도 같은 자리에 띄운다
+    (tire_anomaly/inspection/monitor.py, 2026-12-02 사용자). 판별은 장착 집기 전에 끝나 로봇팔 창과 거의 겹치지 않는다."""
+    px_cam, px_laser, y_top = _corner("Left")
+    return px_cam, px_laser, y_top, WIN_W, WIN_H
+
+
 def place(key):
     """창 key('cam:L'·'laser:R')의 지금 앱 창 기준 2×2 자리 (x, y). 재생은 녹화 때 위치 대신 이것을 쓴다:
     2026-12-02 사용자: 리플레이에서 카메라 창이 뜰 때마다 화면을 가리고 이상하게 보임 → 12/01 녹화는 옛 가운데

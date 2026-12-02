@@ -25,7 +25,7 @@ from .outlet_station import CAMERA_PATH, OutletStation
 WHEEL_ASSET_PRIM = "/Wheel_205_55R16/Visuals"
 WHEEL_PROTO = "/AssetLibrary/Wheel_16"         # wheel_cell 맵 빌드의 R16 휠 원형
 ORDER = ("FL", "FR", "RL", "RR")
-CLOSE_AFTER_S = 10.0     # 이 차 타이어가 모두 통과한 뒤 판별 창을 더 보이는 시간(물리 s), 그 뒤 닫는다
+CLOSE_AFTER_S = 5.0      # 이 차 타이어가 모두 통과한 뒤 판별 창을 더 보이는 시간(물리 s), 그 뒤 닫는다(12/02 사용자: 10 → 5 s)
 
 
 class LiveOutletInspection:

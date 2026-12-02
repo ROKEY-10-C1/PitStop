@@ -112,10 +112,23 @@ class InspectionMonitor:
                 except Exception:
                     pass
         self.viewport = None
+        # 자리: 로봇팔 카메라·레이저 창과 같은 2×2 칸(omnigraph/cell_runtime/sensors.grid). 카메라 창은 카메라 열 위 칸,
+        # 패널은 레이저 열 두 칸 높이. 셀 밖(단독 실행)에서는 예전처럼 자리를 정하지 않는다.
+        grid = None
+        try:
+            from cell_runtime.sensors import grid as _grid
+            grid = _grid()
+        except Exception:
+            pass
+        if grid is not None:
+            px_cam, px_panel, y_top, w, h = grid
+            size = (w, h)
+            self.TEXT_SIZE = (w - 20, self.TEXT_SIZE[1])
         try:
             from omni.kit.viewport.utility import create_viewport_window
+            kw = {} if grid is None else {"position_x": px_cam, "position_y": y_top}
             self.viewport = create_viewport_window(CAMERA_WINDOW, width=size[0], height=size[1],
-                                                   camera_path=camera_path)
+                                                   camera_path=camera_path, **kw)
         except Exception as error:      # 뷰포트 확장이 없으면 패널만
             print(f"[tire_inspection] 카메라 창을 못 만듦: {error}")
         self.font_path = korean_font()
@@ -124,6 +137,9 @@ class InspectionMonitor:
         self.provider = ui.ByteImageProvider()
         self.text_provider = ui.ByteImageProvider()
         self.window = ui.Window(PANEL_WINDOW, width=610, height=640)
+        if grid is not None:
+            self.window.position_x, self.window.position_y = px_panel, y_top
+            self.window.width, self.window.height = w, 2 * h + 8
         with self.window.frame:
             with ui.VStack(spacing=4):
                 # 마지막 불량 사진(+ 문제 부분 빨간 박스)을 가운데에 둔다
