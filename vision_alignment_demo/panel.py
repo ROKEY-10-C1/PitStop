@@ -14,7 +14,8 @@ from vision_alignment_demo import settings as cfg
 class Panel:
     def __init__(self, mode):
         self.requested_mode = mode
-        self.window = ui.Window("Vision ALIGN", width=890, height=266, padding_x=10, padding_y=8)
+        self.record_requested = False
+        self.window = ui.Window("Vision ALIGN", width=890, height=310, padding_x=10, padding_y=8)
         self.window.deferred_dock_in("Content", ui.DockPolicy.CURRENT_WINDOW_IS_ACTIVE)
         self.providers = (ui.ByteImageProvider(), ui.ByteImageProvider())
         with self.window.frame:
@@ -28,12 +29,17 @@ class Panel:
                     with ui.HStack(height=28, spacing=6):
                         ui.Button("Track hub", clicked_fn=lambda: self.request("hub"))
                         ui.Button("Track wheel", clicked_fn=lambda: self.request("wheel"))
+                    self.record_button = ui.Button("Record 15s", height=28, clicked_fn=self.request_record)
+                    self.record_state = ui.Label("", height=20)
                     self.state = ui.Label("", height=22)
                     self.position = ui.Label("", height=18)
                     self.orientation = ui.Label("", height=18)
                     self.errors = ui.Label("", height=18)
                     self.distance = ui.Label("", height=18)
         self.clear("Waiting for D455")
+
+    def request_record(self):
+        self.record_requested = True
 
     def request(self, mode):
         self.requested_mode = mode

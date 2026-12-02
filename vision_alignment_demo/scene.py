@@ -29,7 +29,7 @@ def socket_phase_offset(stage):
     return float(np.arctan2(radial[1], radial[0]))
 
 
-def attach_camera(stage):
+def attach_camera(stage, resolution):
     flange = stage.GetPrimAtPath(cfg.FLANGE)
     rotation = phase_zero_rotation(1)
     mount = UsdGeom.Xform.Define(stage, cfg.FLANGE + "/WristD455Mount")
@@ -62,7 +62,7 @@ def attach_camera(stage):
     proxy.AddScaleOp().Set(Gf.Vec3f(box.GetSize()))
     proxy.MakeInvisible()
     UsdPhysics.CollisionAPI.Apply(proxy.GetPrim())
-    width, height = cfg.RESOLUTION
+    width, height = resolution
     camera.GetVerticalApertureAttr().Set(camera.GetHorizontalApertureAttr().Get() * height / width)
     camera.GetClippingRangeAttr().Set(Gf.Vec2f(.015, 20.))
     return camera, point
@@ -127,7 +127,7 @@ def set_mode(stage, mode):
         visibility.Set(UsdGeom.Tokens.inherited if name == mode else UsdGeom.Tokens.invisible)
 
 
-def build(stage, mode):
+def build(stage, mode, resolution):
     copy_fixture(stage)
     for name, height in (("hub", HUB_TO_STUD_CENTER[2]), ("wheel", OFFSET + WEB_THICKNESS)):
         place_target(stage.GetPrimAtPath(cfg.TARGETS[name]), height)
@@ -135,7 +135,7 @@ def build(stage, mode):
 
     arm = Arm(ARM_URDF)
     socket_phase = socket_phase_offset(stage)
-    camera, view_point = attach_camera(stage)
+    camera, view_point = attach_camera(stage, resolution)
     base_matrix = UsdGeom.XformCache().GetLocalToWorldTransform(stage.GetPrimAtPath(cfg.ROBOT + "/base_link"))
     base = Pose(np.array(base_matrix.ExtractTranslation()), FastenTask._rotation_matrix(base_matrix))
     rotation = phase_zero_rotation(1)
@@ -156,3 +156,34 @@ def build(stage, mode):
 
     UsdLux.DomeLight.Define(stage, "/World/Lighting").CreateIntensityAttr(700.)
     return arm, base, camera, socket_phase, view_point
+
+
+def reset_hub(stage):
+    # Restore the original gizmo transform even if the user added transform ops.
+    hub = stage.GetPrimAtPath(cfg.TARGETS["hub"])
+    transform = UsdGeom.Xformable(hub)
+    transform.ClearXformOpOrder()
+    for prop in hub.GetAuthoredProperties():
+        if prop.GetName().startswith("xformOp:"):
+            hub.RemoveProperty(prop.GetName())
+    place_target(hub, HUB_TO_STUD_CENTER[2])
+
+
+def hub_ground_truth(stage):
+    cache = UsdGeom.XformCache()
+    path = cfg.TARGETS["hub"]
+    hub = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(path))
+    points = []
+    for index in range(COUNT):
+        shank = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(f"{path}/Stud_{index}/Shank"))
+        local = hub.GetInverse().Transform(shank.ExtractTranslation())
+        points.append(list(hub.Transform(Gf.Vec3d(local[0], local[1], HUB_TO_STUD_CENTER[2]))))
+    return np.array(hub.ExtractTranslation()), FastenTask._rotation_matrix(hub), points
+
+
+def set_hub_pose(stage, pose):
+    # The replay stage has an identity /World transform.
+    translate, orient = UsdGeom.Xformable(stage.GetPrimAtPath(cfg.TARGETS["hub"])).GetOrderedXformOps()
+    translate.Set(Gf.Vec3d(*pose["xyz_m"]))
+    x, y, z, w = pose["quaternion_xyzw"]
+    orient.Set(Gf.Quatd(w, x, y, z))

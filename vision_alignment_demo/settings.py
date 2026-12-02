@@ -10,7 +10,6 @@ TARGETS = {"hub": "/World/HubAssembly", "wheel": "/World/TireAssembly"}
 # Both targets start with their observed feature planes at this World point.
 START_CENTER = (3.30, .88, .94)
 START_SEED_DEG = (-42., 39., -72., 69., 45., -79.)
-RESOLUTION = (768, 576)
 PHYSICS_STEPS_PER_FRAME = 8
 RENDER_SUBFRAMES = 1
 
