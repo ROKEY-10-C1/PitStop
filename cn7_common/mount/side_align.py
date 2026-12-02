@@ -323,7 +323,8 @@ class AlignSteps:
             n_h /= np.linalg.norm(n_h)
             gap = float(np.median(diag["hub_gap_mm"]))/1000
             shot = yield from wrist.capture_frames(RG, oG, hold=self.command)
-            return self._save_hub_shot(shot, e, n_h, gap, tag=tag), RG@n_h
+            meas = yield from self._save_hub_shot(shot, e, n_h, gap, tag=tag)
+            return meas, RG@n_h
         meas, axis_w = yield from shoot("s0")
         n_shots = 1
         searched = 0.
@@ -373,7 +374,8 @@ class AlignSteps:
         return R_t, o, p_G
 
     def _save_hub_shot(self, shot, e=None, n_h=None, gap=None, tag=""):
-        """허브 앞 D405 영상 → 스터드 위상(측정값) 반환. 평가용으로 실제 스터드 끝 자리를 영상에 찍어 둔다(정답은 그림·기록에만)."""
+        """허브 앞 D405 영상 → 스터드 위상(측정값) 반환(generator: 계산은 비전 서비스, 기다리는 동안 제자리).
+        평가용으로 실제 스터드 끝 자리를 영상에 찍어 둔다(정답은 그림·기록에만)."""
         st = self.station
         if shot is None:
             self.event("hub_shot", ok=False)
@@ -418,11 +420,17 @@ class AlignSteps:
                 seen.append([round(float(d[v, u])*1000, 1), round(z*1000, 1)])
         meas, sdiag = None, {}
         if e is not None:
-            import stud_phase
+            from cn7_common.vision_service import client as vision
             RG, oG = self.grip_frame()
             studs = [self._stud_local(st, i) for i in range(5)]          # 설계 스터드 패턴(허브 프레임)
-            meas, sdiag = stud_phase.measure(depth, k, R_cam, p_cam, RG, oG, self.wheel_RG, self.wheel_pG,
-                                             e, n_h, gap, studs)
+            arrays = dict(depth=depth, k=k, R_cam=R_cam, p_cam=p_cam, RG=RG, oG=oG, R_GW=self.wheel_RG,
+                          p_GW=self.wheel_pG, e_G=e, n_G=n_h, studs=np.asarray(studs, float))
+            req = vision.call("mount_stud", arrays, {"gap": float(gap)}, robot="mount_%s" % self.label)
+            try:
+                out = yield from vision.wait(req, hold=self.command)
+                meas, sdiag = out["meas"], out["diag"]
+            except RuntimeError as error:                                 # 계산 실패 = 스터드를 못 본 것과 같게
+                meas, sdiag = None, {"vision_error": str(error)}
         true = float(self.phase_error())                                  # 평가용 정답
         self.event("hub_shot", ok=True, image=base+"_marked.png", depth_range_mm=[round(lo*1000), round(hi*1000)],
                    stud_depth_vs_true_mm=seen, phase_meas_deg=None if meas is None else round(meas, 3),

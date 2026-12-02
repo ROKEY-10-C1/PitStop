@@ -287,6 +287,22 @@ def measure(cam, RG, oG, save=None):
     return estimate_shot(cam.grab(RG, oG), save)
 
 
+def save_shot(shot, save):
+    """확인용: 찍은 영상(시야·손가락 가림)을 save_rgb.png·save_depth.png로. 비전 노드로 계산을 보내도 그림은 셀 PC에 남긴다."""
+    if shot is None:
+        return
+    rgb, depth = shot[0], shot[1]
+    try:
+        import cv2
+        os.makedirs(os.path.dirname(save), exist_ok=True)
+        cv2.imwrite(save + "_rgb.png", np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]))
+        d = np.nan_to_num(np.asarray(depth, np.float32), nan=.6, posinf=.6)
+        u8 = (255 * (1 - np.clip((d - .15) / .45, 0, 1))).astype(np.uint8)
+        cv2.imwrite(save + "_depth.png", cv2.applyColorMap(u8, cv2.COLORMAP_JET))
+    except Exception as error:
+        print("WRIST png", error, flush=True)
+
+
 def estimate_shot(shot, save=None):
     """찍은 RGB-D 한 장(grab/capture_frames 반환) → WHEEL_MODE로 잰 World 휠 원점·회전각(°)과 PoseResult. 실패면 (None, None, result)."""
     from scipy.spatial.transform import Rotation
@@ -294,16 +310,8 @@ def estimate_shot(shot, save=None):
     if shot is None:
         return None, None, None
     rgb, depth, k, R_cam, p_cam = shot
-    if save is not None:                               # 확인용: 찍은 영상(시야·손가락 가림)
-        try:
-            import cv2
-            os.makedirs(os.path.dirname(save), exist_ok=True)
-            cv2.imwrite(save + "_rgb.png", np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]))
-            d = np.nan_to_num(np.asarray(depth, np.float32), nan=.6, posinf=.6)
-            u8 = (255 * (1 - np.clip((d - .15) / .45, 0, 1))).astype(np.uint8)
-            cv2.imwrite(save + "_depth.png", cv2.applyColorMap(u8, cv2.COLORMAP_JET))
-        except Exception as error:
-            print("WRIST png", error, flush=True)
+    if save is not None:
+        save_shot(shot, save)
     if getattr(rgb, "ndim", 0) != 3 or getattr(depth, "ndim", 0) != 2:
         return None, None, None
     R = R_cam @ USD_FROM_OPTICAL                       # 광학 → World

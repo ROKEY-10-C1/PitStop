@@ -73,7 +73,7 @@
 | 성공률·소요 시간 정량 측정, 실패 원인·한계 분석 | 35에 포함 | 헤드리스 검증 모드 반복 실행 + 기록 writer |
 | `git clone`과 README만으로 재현, 절대 경로 없음 | 20 | 헤드리스 런처 한 줄 실행, 상대 경로 |
 | 챌린지 (데이터 분석, ML, 성능 개선 리포트) | 5 | 반복 실행 + DB 분석 |
-| AI 비전 (감지 결과가 동작에 반영) | 10 | ⑦ 비전 노드. **미정.** 현재 장착은 고정 셀·비전 없음 기준이라 따로 계획해야 한다 |
+| AI 비전 (감지 결과가 동작에 반영) | 10 | ⑦ 비전 노드(2026-12-02): 인식 PC(10.10.0.4)에서 타이어 판별(`tire_anomaly/inspection/run_judge.sh`)과 손목 카메라 비전(`cn7_common/vision_service/run_vision.sh`, 체결 D455 스터드·장착 D405 휠/스터드 위상)을 띄운다. Isaac은 찍을 때만 RGB-D를 보내고 결과로 로봇을 움직인다. 검증 모드는 `CN7_VISION_REMOTE=0`(같은 계산을 Isaac 안에서) |
 | 최종 영상 | 발표 | Standalone `--record` (`wheel_cell/launch.py`) |
 
 정량 기준은 [장착 목표](../wheel_mount_sim/docs/GOALS.md)의 지표(바퀴 1개 ≤ 25 s, 첫 시도 성공률 등)를 그대로 쓴다.

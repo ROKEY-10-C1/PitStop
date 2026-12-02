@@ -39,12 +39,27 @@ class PickSteps:
         _, _, hub_deg = self.hub_design()
         wrist = getattr(self.env, "wrist", {}).get(self.label)
         if wrist is not None:
-            from gripper_camera import estimate_shot
+            from types import SimpleNamespace
+            from gripper_camera import save_shot
+            from cn7_common.vision_service import client as vision
             RG, oG = self.grip_frame()
             shot = yield from wrist.capture_frames(RG, oG, hold=self.command)
-            ov, sv, res = estimate_shot(shot, save=str(self.env.out/f"wrist_{st.name}"))
+            save_shot(shot, str(self.env.out/f"wrist_{st.name}"))
+            if shot is None:
+                self.event("vision_failed", reason="no frame")
+                raise StopSide("wheel vision failed", "vision")
+            # 휠 원점·회전각 계산은 비전 서비스(통합 모드: 인식 PC 노드). 기다리는 동안 로봇은 제자리
+            req = vision.call("mount_wheel", dict(zip(("rgb", "depth", "k", "R_cam", "p_cam"), shot)),
+                              robot="mount_%s" % self.label)
+            try:
+                out = yield from vision.wait(req, hold=self.command)
+            except RuntimeError as error:
+                self.event("vision_failed", reason=str(error))
+                raise StopSide("wheel vision failed", "vision")
+            ov = None if out["origin"] is None else np.asarray(out["origin"], float)
+            sv, res = out["spin_deg"], SimpleNamespace(**out)
             if ov is None:
-                self.event("vision_failed", reason=getattr(res, "failure_reason", "no frame"))
+                self.event("vision_failed", reason=res.failure_reason)
                 raise StopSide("wheel vision failed", "vision")
             Rw, ow_true = self.pose(st.wheel)                  # 평가용 정답(기록만, 제어에 안 씀)
             d_spin = (sv - degrees(atan2(Rw[1, 0], Rw[0, 0])) + 36.) % 72. - 36.

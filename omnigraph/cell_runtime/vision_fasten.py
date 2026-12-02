@@ -53,6 +53,12 @@ def author_wrist_camera(stage, robot, side, scene_dir):
         raise RuntimeError("D455 ColorOptics 없음: %s" % camera)
 
 
+def pending_elapsed(pending):
+    """요청부터 응답 확인까지 벽시계 s(전송+계산)."""
+    import time
+    return time.monotonic() - pending.sent
+
+
 def find_camera(task):
     """체결 로봇 link_6 아래 손목 RGB 카메라(UsdGeom.Camera) 경로. 이름에 Color가 있는 것을 먼저 고른다.
     맵에 손목 카메라가 항상 있다(2026-12-01). 없으면 체결을 실패로 끝낸다(참값으로 넘어가지 않음)."""
@@ -132,6 +138,7 @@ class VisionFasten:
         self.annotators = []
         self.trace = {}
         self.kept = []
+        self.pending = None     # 비전 노드에 보낸 프레임(cn7_common.vision_service), 응답 오면 _apply
 
     @staticmethod
     def wants(f):
@@ -155,7 +162,7 @@ class VisionFasten:
         self.camera = find_camera(task)
         task.wrist_boxes = wrist_boxes(task, self.camera)   # 재장전 뒤 새 FastenTask에도 넣는다
         self.position, self.rotation = observation_pose(task, self.camera)
-        self.attempt, self.correction, self.samples = 1, None, []
+        self.attempt, self.correction, self.samples, self.pending = 1, None, [], None
         base = task.get_world_pose(task.robot + "/base_link", UsdGeom.XformCache())
         robot = SimpleNamespace(base=base)
         # 재장전 뒤(매거진 쪽 자세)에서는 지금 가지의 IK가 없을 수 있다 → 체결 접근처럼 다른 가지도 허용(2026-12-01 RL·RR)
@@ -209,6 +216,7 @@ class VisionFasten:
             except Exception:
                 pass
         self.product, self.annotators = None, []
+        self.pending = None
         if _CAMERA["owner"] is self:
             _CAMERA["owner"] = None
 
@@ -249,16 +257,26 @@ class VisionFasten:
             self._attach()                                  # 안에서 release가 소유를 비우므로 붙인 뒤에 잡는다
             _CAMERA["owner"] = self
             return
-        if self.state != "CAPTURE" or self.time < ARRIVE_WAIT_S or self.time - self.last_read < READ_PERIOD_S:
+        if self.state != "CAPTURE":
             return
-        self.last_read = self.time
-        frame = self._read()
-        if frame is None:
-            if self.time > ARRIVE_WAIT_S + FRAME_WAIT_S:
-                raise RuntimeError("no RGB-D frame from %s (last %s)" % (self.camera, self.last_seen))
+        if self.pending is not None:                    # 보낸 프레임의 계산 결과를 기다린다(로봇은 관측 자세 그대로)
+            if not self.pending.done():
+                return
+            pending, self.pending = self.pending, None
+            target = self._apply(pending)
+            self.last_read = self.time                  # 다음 프레임은 응답을 받은 뒤 READ_PERIOD
+        else:
+            if self.time < ARRIVE_WAIT_S or self.time - self.last_read < READ_PERIOD_S:
+                return
+            self.last_read = self.time
+            frame = self._read()
+            if frame is None:
+                if self.time > ARRIVE_WAIT_S + FRAME_WAIT_S:
+                    raise RuntimeError("no RGB-D frame from %s (last %s)" % (self.camera, self.last_seen))
+                return
+            self.frames += 1
+            self.pending = self._estimate(*frame)
             return
-        self.frames += 1
-        target = self._estimate(*frame)
         if target is not None:
             self.trace["status"] = "agreed"
             self.release()
@@ -339,37 +357,52 @@ class VisionFasten:
         return rgb[..., :3], depth.reshape(height, width), k, rotation, lens.xyz
 
     def _estimate(self, rgb, depth, k, rotation, xyz):
-        from scipy.spatial.transform import Rotation
-        from wheel_fasten_sim import config
-        from wheel_fasten_sim.pose_estimator import estimate
-        from wheel_fasten_sim.vision import observation_consensus, reliable_hub_center
-        from wheel_fasten_sim.vision_geometry import to_world
-        result = estimate(config.ObservationMode.FASTEN, rgb, depth, k, int(self.time * 1e9))
+        """프레임을 비전 서비스로 보낸다(통합 모드: 인식 PC 노드, CN7_VISION_REMOTE=0: 여기서 같은 함수). 결과는 _apply."""
+        from cn7_common.vision_service import client
+        self.kept.append((self.attempt, rgb.copy(), depth.copy(), k, None, rotation, xyz))
+        self.k, self.optical_rotation = k, rotation
+        f = self.f
+        arrays = {"rgb": rgb, "depth": depth, "k": k, "rotation": rotation, "xyz": xyz}
+        if self.samples:
+            arrays.update(samples_idx=np.array([i for i, _, _ in self.samples]),
+                          samples_pts=np.stack([p for _, p, _ in self.samples]),
+                          samples_rot=np.stack([r for _, _, r in self.samples]))
+        meta = {"time_ns": int(self.time * 1e9), "frame": self.frames,
+                "limits": [f.config.entry_error, f.config.axis_error_deg, f.config.pattern_error_deg]}
+        pending = client.call("fasten_frame", arrays, meta, robot="fasten_%s" % f.task.corner)
+        pending.frame, pending.capture_s = self.frames, round(self.time, 4)
+        return pending
+
+    def _apply(self, pending):
+        """비전 결과 → 프레임 기록·허브 중심·표본, 합의되면 (허브 Pose, 스터드 끝) 반환."""
+        from fastening import Pose
+        out = pending.value()
+        rec = out["record"]
         frame_record = {
-            "frame": self.frames, "quality": result.quality, "initial_studs": result.initial_stud_count,
-            "recovered_studs": result.recovered_stud_count,
-            "matched_studs": result.detected_feature_count if result.valid else 0,
-            "capture_s": round(self.time, 4),
-            "processing_ms": round(result.processing_time * 1000, 3),
-            "failure_reason": result.failure_reason, "diagnostics": result.diagnostics,
+            "frame": pending.frame, "quality": rec["quality"], "initial_studs": rec["initial_studs"],
+            "recovered_studs": rec["recovered_studs"], "matched_studs": rec["matched_studs"],
+            "capture_s": pending.capture_s, "processing_ms": rec["processing_ms"],
+            "failure_reason": rec["failure_reason"], "diagnostics": rec["diagnostics"],
+            "remote_ms": None if pending.rid is None else round((pending_elapsed(pending)) * 1000, 1),
         }
         self.attempt_trace["frames"].append(frame_record)
-        counts = f"초기 {result.initial_stud_count}, 복구 {result.recovered_stud_count}"
-        reason = result.failure_reason or result.diagnostics
-        self.log.append(f"{result.quality}/{result.detected_feature_count}/{counts} · {reason[:60]}")
-        self.kept.append((self.attempt, rgb.copy(), depth.copy(), k, self.log[-1], rotation, xyz))
-        center = reliable_hub_center(result)
-        if center is not None:
-            self.centers.append(center)
-        self.k, self.optical_rotation = k, rotation
-        if result.quality != "FULL":
+        counts = f"초기 {rec['initial_studs']}, 복구 {rec['recovered_studs']}"
+        reason = rec["failure_reason"] or rec["diagnostics"]
+        self.log.append(f"{rec['quality']}/{rec['detected']}/{counts} · {str(reason)[:60]}")
+        if self.kept:
+            last = self.kept[-1]
+            self.kept[-1] = last[:4] + (self.log[-1],) + last[5:]
+        if out["center"] is not None:
+            self.centers.append(np.asarray(out["center"], float))
+        if out["sample"] is None:
             return None
-        result = to_world(result, rotation, xyz)
-        orientation = Rotation.from_quat(result.orientation_quaternion).as_matrix()
-        self.samples.append((self.frames, result.fitted_feature_points, orientation))
-        target, diagnostic = observation_consensus(self.samples, self.f.config)
-        self.attempt_trace["consensus"] = {**diagnostic, "agreed": target is not None}
-        return target
+        self.samples.append((pending.frame, np.asarray(out["sample"]["pts"], float),
+                             np.asarray(out["sample"]["rot"], float)))
+        self.attempt_trace["consensus"] = out["consensus"]
+        t = out["target"]
+        if t is None:
+            return None
+        return Pose(np.asarray(t["hub_xyz"], float), np.asarray(t["hub_rot"], float)), np.asarray(t["tips"], float)
 
     def _recenter(self):
         """합의 실패: 허브 중심이 믿을 만하면 관측 자세를 카메라 평면에서 옮겨 다시 찍는다(단독 시험과 같은 규칙)."""

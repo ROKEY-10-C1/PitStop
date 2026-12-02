@@ -22,8 +22,11 @@ def match_studs(points, reference):
                key=lambda candidate: np.max(np.linalg.norm(candidate - reference, axis=1)))
 
 
-def observation_consensus(samples, settings):
-    from fastening import Pose
+def observation_consensus(samples, settings, pose_type=None):
+    """pose_type: 허브 자세를 담을 (xyz, rotation) 형. 없으면 fastening.Pose(pxr 필요). 비전 노드는 같은 모양의 형을 넘긴다."""
+    Pose = pose_type
+    if Pose is None:
+        from fastening import Pose
 
     limits = (settings.entry_error, settings.axis_error_deg, settings.pattern_error_deg)
     diagnostic = {

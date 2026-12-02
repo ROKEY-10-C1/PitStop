@@ -14,5 +14,28 @@ module.exports = {
     stop_exit_codes: [3],              // 관제 PC(10.10.0.4)가 아니라서 스스로 끝냄(collectors/guard.py): 다시 켜지 않음
     kill_timeout: 15000,               // SIGINT 뒤 진행 중 실행을 aborted로 쓰고 남은 녹화를 올릴 시간(collector.py Uploader.close 10 s)
     time: true,                        // 로그에 시각
+  }, {
+    // 카메라 노드(2026-12-02): 인식 PC(10.10.0.4)에 상시. 대기 중엔 계산하지 않는다(요청·영상이 올 때만)
+    name: "cn7-vision",                // 손목 카메라 비전(체결 D455·장착 D405) /cn7_vision/request → result
+    script: "cn7_common/vision_service/run_vision.sh",
+    interpreter: "bash",
+    cwd: require("path").resolve(__dirname, ".."),
+    env: { ROS_DOMAIN_ID: "102" },
+    autorestart: true,
+    exp_backoff_restart_delay: 1000,
+    min_uptime: "10s",
+    kill_timeout: 5000,
+    time: true,
+  }, {
+    name: "tire-judge",                // 배출구 타이어 판별(YOLO) /tire_inspection/image → verdict
+    script: "tire_anomaly/inspection/run_judge.sh",
+    interpreter: "bash",
+    cwd: require("path").resolve(__dirname, ".."),
+    env: { ROS_DOMAIN_ID: "102" },
+    autorestart: true,
+    exp_backoff_restart_delay: 1000,
+    min_uptime: "10s",
+    kill_timeout: 5000,
+    time: true,
   }],
 };
