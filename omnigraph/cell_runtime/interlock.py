@@ -28,10 +28,21 @@ def fasten_need(wheel, step):
     return "R" if step == "reload" or wheel.startswith("R") else "F"
 
 
-def wheel_released(has_result, station_name, wheel, last, arm_y):
-    """장착 로봇이 그 바퀴를 놓았고(판정 결과가 있거나 놓기 뒤 단계) 팔이 차 통과 영역 밖인가."""
-    if has_result:
-        return True
+MOUNTED = "mounted"                  # 장착 판정 결과 중 체결해도 되는 값(cn7_common/mount/side.py judge)
+
+
+def mount_failed(result):
+    """그 바퀴의 장착 결과가 이미 나왔는데 장착이 아닌가(stopped: …, not_mounted). 결과가 없으면 아직 모른다."""
+    return result is not None and result != MOUNTED
+
+
+def wheel_released(result, station_name, wheel, last, arm_y):
+    """장착 로봇이 그 바퀴를 놓았고(장착 판정 통과 또는 놓기 뒤 단계) 팔이 차 통과 영역 밖인가.
+
+    result: 그 바퀴의 장착 결과(없으면 None). 장착이 실패해도 결과는 남으므로 결과가 있다는 것만으로
+    놓았다고 보지 않는다: 집기 실패 뒤 휠 없는 허브를 체결하던 문제(2026-12-02 opt_check3 FL·FR)."""
+    if result is not None:
+        return result == MOUNTED
     if station_name != wheel or last not in MOUNT_RELEASED:
         return False
     return arm_y() >= CAR_CLEAR_Y

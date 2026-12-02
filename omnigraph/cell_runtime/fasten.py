@@ -10,6 +10,8 @@ import carb
 
 from cn7_common.contract import FASTEN_STEPS
 
+from . import interlock
+
 PENDING_S = 120.                   # s: 체결 명령이 바퀴 놓기·체결 캐리지 도착을 기다리는 최대 시간
 
 from .robots import RobotSlot
@@ -58,12 +60,22 @@ class FastenRobot(RobotSlot):
             return self.finish("fail:not_ready")
         if plant.fault:
             return self.finish("fail:fault")
+        if self._mount_failed(wheel, step):
+            return self.finish("fail:not_mounted")
         if not plant.hub_ready("fasten", wheel, step):
             # 미리 받아 둔다: 장착 로봇이 그 바퀴를 놓고 체결 캐리지가 그 자리에 가면 바로 시작(update, 최대 PENDING_S)
             self.pending = (wheel, step, 0.)
             plant.fasten_prepare(self.side, wheel, step)
             return None
         return self._request(wheel, step)
+
+    def _mount_failed(self, wheel, step):
+        """그 바퀴 장착이 실패로 끝났으면 기다리지 않고 체결을 거절한다(재장전은 바퀴와 무관)."""
+        result = self.plant.result(wheel)
+        if step == "reload" or not interlock.mount_failed(result):
+            return False
+        carb.log_error("[CellGraph] %s %s:%s 거절: 장착 결과 %s" % (self.name, wheel, step, result))
+        return True
 
     def _request(self, wheel, step):
         plant, robot = self.plant, self.controller
@@ -88,6 +100,9 @@ class FastenRobot(RobotSlot):
             if self.held:
                 return None                              # 외부 일시정지: 기다린 시간도 세지 않고, 캐리지도 옮기지 않는다
             wheel, step, waited = self.pending
+            if self._mount_failed(wheel, step):
+                self.pending = None
+                return self.finish("fail:not_mounted")
             self.plant.fasten_prepare(self.side, wheel, step)
             if not self.plant.hub_ready("fasten", wheel, step):
                 if waited + dt > PENDING_S:
