@@ -1,7 +1,7 @@
 """셀 수집기: 도메인 177 레일 셀 토픽 → derive → 중앙 PostgreSQL에 바로 쓴다.
 
     source /opt/ros/jazzy/setup.bash; set -a; . ./.env; set +a     # CELL_DB_URL
-    ROS_DOMAIN_ID=177 python3 -m collectors.collector [--host 10.10.0.2]
+    ROS_DOMAIN_ID=102 python3 -m collectors.collector [--host 10.10.0.2]
 
 DB와 같은 PC(10.10.0.4)에서 돈다. DB 연결이 끊기면 종료한다(pm2가 다시 켠다: collectors/ecosystem.config.js, 그 사이 실행은 기록 없음).
 장착·체결 로봇 단계마다 원본 토픽을 MCAP으로 남겨 MinIO에 올린다(collectors/recorder.py, CN7_REC=0이면 끔).

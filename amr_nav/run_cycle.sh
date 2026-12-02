@@ -3,7 +3,7 @@
 # → amr_task.py auto (bring → discharge). 로그는 $CN7_AMR_LOG(기본 ~/cn7_amr_logs/cycle_<시각>/).
 #   amr_nav/run_cycle.sh [--no-build] [--t-max 600]
 #   amr_nav/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서만 띄우고 한 사이클
-# 도메인: CN7_ROS_DOMAIN(기본 102, 운영 셀·collector와 같음). 혼자 시험할 땐 다른 값(예 178).
+# 도메인: CN7_ROS_DOMAIN(기본 102). 셀·시퀀서·판별·비전·collector·모니터 모두 102로 통일(2026-12-02).
 # Isaac은 내장 Jazzy(omnigraph/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
