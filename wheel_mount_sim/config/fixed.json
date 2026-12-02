@@ -1,1 +1,1 @@
-{"tolerance": {"pilot_diameter_mm": [0.0, 0.0], "stud_position_mm": 0.0, "pcd_mm": 0.0}}
+{"tolerance": {"pilot_diameter_mm": [0.0, 0.0], "stud_position_mm": 0.0, "pcd_mm": 0.0}, "hub": {"stud_at_top": false}}

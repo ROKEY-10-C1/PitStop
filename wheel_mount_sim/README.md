@@ -88,7 +88,7 @@ Isaac Sim에서 **File → Open**으로 열어 형상·충돌체·관절·재질
 | `ros2_nodes/mount_sequencer.py` | ROS 2 순서 노드(시스템 Jazzy): `/Parking`을 받으면 바퀴마다 단계를 명령하고 `/Mount`로 결과를 냄 |
 | `ros2_config.py` | 토픽 이름·메시지 형식(임시, 한 곳에 모음) |
 | `docs/STUD_SPEC.md` | 허브 스터드·너트 규격, 장착 쪽과 체결 쪽 형상 비교 |
-| `config/fixed.json`, `teach/cell_fixed.json` | 고정 셀(`MOUNT_FIXED=1`: 허브 공차 0, 레이저 정렬)과 옛 티칭값(`MOUNT_PERCEPTION=teach`일 때만, 기본은 매번 측정: 타이어 회전각 무작위) |
+| `config/fixed.json`, `teach/cell_fixed.json` | 고정 셀(`MOUNT_FIXED=1`: 허브 공차 0, 허브 회전각 Play마다 무작위(2026-12-02), 레이저 정렬)과 옛 티칭값(`MOUNT_PERCEPTION=teach`일 때만, 기본은 매번 측정: 타이어 회전각 무작위) |
 | `cell_layout.py`, `tools/extend_belt_end.py` | 벨트 끝 적재식 공급(연장 벨트, V 끝 스토퍼: `scene/overrides/factory.usda`) |
 | `docs/GOALS.md` | **목표와 합격 기준** (공정 시간, 단계별 수치 범위와 근거) |
 
