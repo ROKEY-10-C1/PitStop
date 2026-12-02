@@ -12,7 +12,9 @@
 맵의 체결 로봇 link_6 아래 손목 카메라(UsdGeom.Camera)를 찾아 쓴다. 없으면 그 체결은 fail:vision.
 CN7_FASTEN_VISION=0이면 끄고 예전처럼 장면 참값으로 체결한다.
 """
+import json
 import os
+from datetime import datetime
 
 import carb
 import numpy as np
@@ -128,6 +130,8 @@ class VisionFasten:
         self.time = 0.
         self.product = None
         self.annotators = []
+        self.trace = {}
+        self.kept = []
 
     @staticmethod
     def wants(f):
@@ -143,6 +147,8 @@ class VisionFasten:
 
     # ---- 시작·끝 ----
     def begin(self):
+        self.trace = {"corner": self.f.task.corner, "status": "observing", "attempts": []}
+        self.kept.clear()
         from types import SimpleNamespace
         from pxr import UsdGeom
         f, task = self.f, self.f.task
@@ -181,6 +187,10 @@ class VisionFasten:
     def fail(self, message):
         self.release()
         f = self.f
+        self.trace.update(failure=message, failure_stage=self.state)
+        if self.trace.get("status") != "agreed":
+            self.trace["status"] = "failed"
+            self._dump()
         f.speed(np.zeros(5))
         f.message = "VISION: " + message
         f.enter("FAILED")
@@ -212,7 +222,7 @@ class VisionFasten:
             self.fail(str(error))
 
     def _step(self, dt):
-        from wheel_fasten_sim.config import MAX_OBSERVATION_FRAMES
+        from wheel_fasten_sim.config import MAX_OBSERVATION_FRAMES, MIN_AGREEING_FRAMES
         f = self.f
         self.time += dt
         if self.state == "OBSERVE_MOVE":
@@ -230,8 +240,12 @@ class VisionFasten:
             self.enter("CAPTURE")
             self.frames, self.centers, self.last_read, self.last_seen = 0, [], -1., None
             self.log = []
-            if self.attempt == 1:
-                self.kept = []                              # 실패 기록용: (시도, rgb, depth, k, 진단)
+            self.attempt_trace = {
+                "attempt": self.attempt, "correction": self.correction, "frames": [],
+                "consensus": {"full_frames": 0, "required_frames": MIN_AGREEING_FRAMES,
+                              "reason": "FULL 프레임 부족", "agreed": False},
+            }
+            self.trace["attempts"].append(self.attempt_trace)
             self._attach()                                  # 안에서 release가 소유를 비우므로 붙인 뒤에 잡는다
             _CAMERA["owner"] = self
             return
@@ -246,7 +260,11 @@ class VisionFasten:
         self.frames += 1
         target = self._estimate(*frame)
         if target is not None:
+            self.trace["status"] = "agreed"
             self.release()
+            self.kept.clear()
+            carb.log_warn("[CellGraph] 체결 %s 비전 시도 %d 합의: 프레임 %s, 판정 %s"
+                          % (f.task.corner, self.attempt, self.log, self.attempt_trace["consensus"]))
             from wheel_fasten_sim.vision import start_fastening
             turn = start_fastening(f, target)
             f.metrics["vision"] = {"attempts": self.attempt, "frames": self.frames, "selected_turn_deg": turn,
@@ -260,21 +278,28 @@ class VisionFasten:
             self._recenter()
 
     def _dump(self):
-        """최종 합의 실패: 모든 시도의 프레임을 FAIL_DIR/<시각>_<바퀴>.npz로 남긴다(원인 분석용)."""
-        import time
-        kept = getattr(self, "kept", [])
+        """비전 합의 실패 시 모든 관측 프레임과 카메라 자세를 남긴다."""
+        kept = self.kept
         if not kept:
             return
         try:
-            os.makedirs(FAIL_DIR, exist_ok=True)
-            path = os.path.join(FAIL_DIR, "%s_%s.npz" % (time.strftime("%m%d_%H%M%S"), self.f.task.corner))
+            out_dir = os.environ.get("CN7_OUT_DIR")
+            dump_dir = os.path.join(out_dir, "vision_fail") if out_dir else FAIL_DIR
+            os.makedirs(dump_dir, exist_ok=True)
+            timestamp = datetime.now().strftime("%m%d_%H%M%S_%f")
+            path = os.path.join(dump_dir, f"{timestamp}_{self.f.task.corner}.npz")
             np.savez_compressed(path, attempt=np.array([x[0] for x in kept]), rgb=np.stack([x[1] for x in kept]),
                                 depth=np.stack([x[2] for x in kept]), k=kept[0][3],
-                                log=np.array([x[4] for x in kept]))
+                                log=np.array([x[4] for x in kept]),
+                                optical_to_world_rotation=np.stack([x[5] for x in kept]),
+                                lens_world_xyz_m=np.stack([x[6] for x in kept]),
+                                trace_json=np.array(json.dumps(self.trace, ensure_ascii=False)))
+            self.trace["rgbd_dump"] = path
             carb.log_warn("[CellGraph] 체결 %s 비전 실패 프레임 저장: %s" % (self.f.task.corner, path))
         except Exception as error:
+            self.trace["rgbd_dump_error"] = str(error)
             carb.log_warn("[CellGraph] 비전 실패 프레임 저장 못 함: %s" % error)
-        self.kept = []
+        kept.clear()
 
     # ---- 카메라 ----
     def _attach(self):
@@ -316,9 +341,19 @@ class VisionFasten:
         from wheel_fasten_sim.vision import observation_consensus, reliable_hub_center
         from wheel_fasten_sim.vision_geometry import to_world
         result = estimate(config.ObservationMode.FASTEN, rgb, depth, k, int(self.time * 1e9))
-        self.log.append("%s/%s/%s" % (result.quality, result.detected_feature_count,
-                                      (result.failure_reason or result.diagnostics or "")[:60]))   # 품질/검출 수/사유·탈락
-        self.__dict__.setdefault("kept", []).append((self.attempt, rgb.copy(), depth.copy(), k, self.log[-1]))
+        frame_record = {
+            "frame": self.frames, "quality": result.quality, "initial_studs": result.initial_stud_count,
+            "recovered_studs": result.recovered_stud_count,
+            "matched_studs": result.detected_feature_count if result.valid else 0,
+            "capture_s": round(self.time, 4),
+            "processing_ms": round(result.processing_time * 1000, 3),
+            "failure_reason": result.failure_reason, "diagnostics": result.diagnostics,
+        }
+        self.attempt_trace["frames"].append(frame_record)
+        counts = f"초기 {result.initial_stud_count}, 복구 {result.recovered_stud_count}"
+        reason = result.failure_reason or result.diagnostics
+        self.log.append(f"{result.quality}/{result.detected_feature_count}/{counts} · {reason[:60]}")
+        self.kept.append((self.attempt, rgb.copy(), depth.copy(), k, self.log[-1], rotation, xyz))
         center = reliable_hub_center(result)
         if center is not None:
             self.centers.append(center)
@@ -328,7 +363,8 @@ class VisionFasten:
         result = to_world(result, rotation, xyz)
         orientation = Rotation.from_quat(result.orientation_quaternion).as_matrix()
         self.samples.append((self.frames, result.fitted_feature_points, orientation))
-        target, _ = observation_consensus(self.samples, self.f.config)
+        target, diagnostic = observation_consensus(self.samples, self.f.config)
+        self.attempt_trace["consensus"] = {**diagnostic, "agreed": target is not None}
         return target
 
     def _recenter(self):
@@ -338,10 +374,10 @@ class VisionFasten:
         from wheel_fasten_sim.config import MAX_OBSERVATION_RETRIES, OBSERVATION_MAX_SHIFT_M, OBSERVATION_MIN_SHIFT_M
         from wheel_fasten_sim.vision import observation_center
         self.release()
-        carb.log_warn("[CellGraph] 체결 %s 비전 시도 %d 합의 실패: 프레임 %s, 중심 %d개"
-                      % (self.f.task.corner, self.attempt, self.log, len(self.centers)))
+        carb.log_warn("[CellGraph] 체결 %s 비전 시도 %d 합의 실패: 프레임 %s, 중심 %d개, 판정 %s"
+                      % (self.f.task.corner, self.attempt, self.log, len(self.centers),
+                         self.attempt_trace["consensus"]))
         if self.attempt > MAX_OBSERVATION_RETRIES:
-            self._dump()
             raise RuntimeError("RGB-D agreement failed after %d attempts" % self.attempt)
         centering = observation_center(self.centers, self.k, self.optical_rotation)
         if centering is None:

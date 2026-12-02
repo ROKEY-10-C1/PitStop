@@ -256,6 +256,7 @@ def start_fastening(controller, target):
 
 
 def score(task, kind):
+    """Diagnose each nut in socket order at the current physics step, in millimetres."""
     obs = task.observe(truth=True)
     outward = obs.hub.rotation[:, 2]
     tips = obs.tips if kind == "entry" else obs.seats
@@ -265,11 +266,34 @@ def score(task, kind):
     tips = tips[indices]
     a, b = sockets - sockets.mean(axis=0), tips - tips.mean(axis=0)
     phase = np.degrees(np.arctan2(np.cross(a, b) @ outward, np.sum(a * b, axis=1)))
-    return {
-        "max_position_mm": float(1000 * np.max(np.linalg.norm(sockets - tips, axis=1))),
+    metrics = {
+        **_nut_position_metrics(sockets - tips, outward),
         "axis_deg": float(np.degrees(np.arccos(np.clip(-obs.tcp.rotation[:, 2] @ outward, -1., 1.)))),
         "max_phase_deg": float(np.max(np.abs(phase))),
     }
+    if task.vision_target is not None:
+        measured = task.observe()
+        vision_positions = measured.tips if kind == "entry" else measured.seats
+        distances = np.linalg.norm(sockets[:, None] - vision_positions[None, :], axis=2)
+        _, vision_indices = linear_sum_assignment(distances)
+        metrics.update({f"vision_{name}": value for name, value in
+                        _nut_position_metrics(sockets - vision_positions[vision_indices],
+                                              measured.hub.rotation[:, 2]).items()})
+    return metrics
+
+
+def _nut_position_metrics(delta, outward):
+    axial = 1000 * (delta @ outward)
+    lateral = np.linalg.norm(1000 * delta - axial[:, None] * outward, axis=1)
+    metrics = {
+        "max_position_mm": float(np.max(np.hypot(axial, lateral))),
+        "max_axial_mm": float(np.max(np.abs(axial))),
+        "max_lateral_mm": float(np.max(lateral)),
+    }
+    for i, (along, across) in enumerate(zip(axial, lateral), start=1):
+        metrics[f"nut_{i}_axial_mm"] = float(along)
+        metrics[f"nut_{i}_lateral_mm"] = float(across)
+    return metrics
 
 
 class VisionPublisher:

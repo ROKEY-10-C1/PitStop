@@ -70,6 +70,9 @@ class DetectionSettings:
     tracking_fast_distance: float = .008
     tracking_match_distance: float = .025
     common_plane_limit: float = .0015
+    recovery_search_radius_m: float = .011
+    recovery_plane_band_m: float = .0012
+    recovery_center_limit_m: float = .003
     refine_cap_centers: bool = True
     weight_cap_fit: bool = True
     cap_weight_floor: float = .35
