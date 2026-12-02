@@ -171,7 +171,8 @@ class Player:
         state = self.ui[self.index]
         for key, m in self.ui_meta.items():
             on, text = state.get(key, [False, ""])
-            sensors.window(key, m["title"], m["path"], on, m["px"], m["py"], text)
+            px, py = sensors.place(key)                     # 녹화 때 위치(옛 배치일 수 있음) 대신 지금 2×2 자리
+            sensors.window(key, m["title"], m["path"], on, px, py, text)
 
     def clear(self):
         """재생이 쓴 값을 지우고 원래 session 값으로 되돌린다(다음 Play가 원래 자세에서 시작하도록)."""

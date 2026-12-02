@@ -205,6 +205,15 @@ def _corner(label):
     return px_cam, px_laser, y
 
 
+def place(key):
+    """창 key('cam:L'·'laser:R')의 지금 앱 창 기준 2×2 자리 (x, y). 재생은 녹화 때 위치 대신 이것을 쓴다:
+    2026-12-02 사용자: 리플레이에서 카메라 창이 뜰 때마다 화면을 가리고 이상하게 보임 → 12/01 녹화는 옛 가운데
+    배치(x 304/850)를 담고 있어 창 4개가 메인 화면 한가운데를 덮었다."""
+    kind, _, side = key.partition(":")
+    px_cam, px_laser, py = _corner("Right" if side == "R" else "Left")
+    return (px_laser if kind == "laser" else px_cam), py
+
+
 # ---- 창(모듈 수준): 실행 중에는 MountSensors가, 녹화 재생(omnigraph/replay.py)에서는 Player가 같은 함수로 띄운다
 UI = {}                                     # key → dict(title, path, px, py, on, text): 녹화기가 매 프레임 읽는다
 _WINDOWS = {}
@@ -251,9 +260,9 @@ def window(key, title, path, on, px, py, text=""):
         import time
         now = time.monotonic()
         t0 = _WARM.setdefault(key, now)
-        if vp is not None:
-            if not vp.updates_enabled:
-                vp.updates_enabled = True
+        if vp is not None and not vp.updates_enabled:
+            vp.updates_enabled = True
+        if vp is not None and now == t0:                    # 해상도는 데우기 시작 때 한 번만(매 틱 넣으면 렌더 버퍼를 다시 잡음)
             try:
                 vp.resolution = (WIN_W, WIN_H)
             except Exception:
