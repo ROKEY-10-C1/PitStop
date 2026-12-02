@@ -18,6 +18,7 @@ R 후륜·재장전)가 따로 있고, 장착이 항상 -x 쪽이며 두 베이�
 
 AMR 교대: B 도킹 때 activate()로 보이는 AMR·차를 숨기고 물리 차를 보이고, 언도크 때 deactivate()로 되돌린다.
 """
+import json
 import os
 
 import carb
@@ -101,6 +102,8 @@ class CellPlant:
         self.freeze_pending = False
         self.inspection = None            # 배출구 판별(LiveOutletInspection), bind 직후(첫 차)나 activate에서 만든다
         self.inspect_car = 0
+        self.fasten_log = os.environ.get("CN7_FASTEN_LOG")
+        self.fasten_log_state = {}
 
     # ---- 만들기 (물리 스텝 밖) ----
     def schedule_build(self):
@@ -136,6 +139,7 @@ class CellPlant:
             # 허브 공차가 매번 달라진다(로그에 남긴다)
             seed = self._sample_seed()
             carb.log_warn("[CellGraph] 설비 시드 %d (타이어 회전각·허브 공차)" % seed)
+            self.record_fasten("plant", seed=seed)
             self.env = MC.CellEnv(None, seed, stage=self.stage, car_dynamic=True,
                                   out=out, mount_dx=float(self.rail_cfg["positions"][home]))
             self._mount_on_carriages()
@@ -868,6 +872,8 @@ class CellPlant:
                     self.premove[side] = False              # 재장전이 시작되면 컨트롤러가 이어받는다
         for side, f in self.fasten.items():
             v = self.vision.get(side) if hasattr(self, "vision") else None
+            if self.fasten_log:
+                self._record_fasten_state(side, f)
             if v is not None and (v.active or v.wants(f)):
                 # 접근 직전: 비전 칸이 관측·합의 뒤 vision_target을 넣고 APPROACH로 돌려준다
                 if v.active:
@@ -877,9 +883,36 @@ class CellPlant:
                         v.begin()
                     except Exception as error:
                         v.fail(str(error))
+                if self.fasten_log:
+                    self._record_fasten_state(side, f)
+                    if not v.active and v.trace.get("status") in ("agreed", "failed"):
+                        self.record_fasten("vision", side=side, corner=f.task.corner, trace=v.trace)
                 continue
             before = f.state
             f.update(self.env.DT)
+            if self.fasten_log:
+                self._record_fasten_state(side, f)
             if f.state != before and f.state in ("DONE", "FAILED"):
                 carb.log_warn("[CellGraph] 체결 %s %s %s %s" % (f.task.corner, f.operation, f.state, f.message))
+
+    def _record_fasten_state(self, side, controller):
+        key = (controller.task.corner, controller.operation, controller.state)
+        previous = self.fasten_log_state.get(side)
+        if key != previous:
+            self.fasten_log_state[side] = key
+            self.record_fasten("controller_state", side=side,
+                               previous_state=previous[2] if previous else None,
+                               controller=controller.result())
+
+    def record_fasten(self, event, **fields):
+        """Write optional evidence outside the control path's decisions."""
+        if not self.fasten_log:
+            return
+        try:
+            row = {"event": event, "sim_s": self.env.t if self.env is not None else None, **fields}
+            with open(self.fasten_log, "a", encoding="utf-8") as log:
+                log.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
+        except (OSError, TypeError, ValueError) as error:
+            carb.log_warn(f"[CellGraph] 체결 계측 기록 중단: {error}")
+            self.fasten_log = None
 

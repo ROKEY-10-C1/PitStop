@@ -51,6 +51,7 @@ class FastenRobot(RobotSlot):
         return self.plant.fasten.get(self.side) if self.plant and self.plant.ready else None
 
     def start(self, wheel, step):
+        self._record_job("job_requested", wheel, step)
         if wheel[-1] != self.side:
             return self.finish("fail:side")
         if step not in self.STEPS:
@@ -90,6 +91,17 @@ class FastenRobot(RobotSlot):
             return self.finish("fail:" + ("state" if isinstance(error, RuntimeError) else "side"))
         carb.log_warn("[CellGraph] %s %s:%s 시작" % (self.name, wheel, step))
         return None
+
+    def finish(self, result):
+        assert self.job is not None
+        wheel, step = self.job
+        self._record_job("job_result", wheel, step, result=result)
+        return super().finish(result)
+
+    def _record_job(self, event, wheel, step, **fields):
+        record = getattr(self.plant, "record_fasten", None)
+        if record is not None:
+            record(event, side=self.side, corner=wheel, step=step, **fields)
 
     def update(self, dt):
         """컨트롤러 갱신은 설비가 매 스텝 한다. 여기서는 끝났는지만 본다."""
