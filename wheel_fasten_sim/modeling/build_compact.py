@@ -10,6 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
 NUT_ASSET = "CompactFastenNut.usdc"
 HEAD_ASSET = "CompactFastenEndEffector.usdc"
+# Fastening-arm joint drives (acceleration type, degree units, all six joints). The RS080N.usdc
+# values (Kp 3500, Kd 130: wn 448 rad/s, zeta 8.3) lagged the commanded flange by ~2 mm, so the
+# nuts ran down 0.6 mm off their studs. Kp x4 with zeta 1.5 (wn 896 rad/s) settles a 5 deg step in
+# ~37 ms with 3% overshoot and cut the seat error to 0.09 mm in the fasten bench (2026-12-02).
+ARM_DRIVE_STIFFNESS = 14000.
+ARM_DRIVE_DAMPING = 46.89
 
 sys.path.insert(0, str(ROOT.parent / "wheel_cell"))
 from compact_geometry import NUT_ROTOR_OFFSET, ROTOR_Z, TOOL_LENGTH, nut, socket
@@ -99,6 +105,10 @@ def build_scene():
         # Block the historical housing material overs from the base layer.
         for i in range(5):
             stage.OverridePrim(f"{path}/link_6/Tool/Housing_{i}").SetActive(False)
+        for i in range(1, 7):
+            drive = UsdPhysics.DriveAPI.Apply(stage.OverridePrim(f"{path}/Joints/joint_{i}"), "angular")
+            drive.CreateStiffnessAttr().Set(ARM_DRIVE_STIFFNESS)
+            drive.CreateDampingAttr().Set(ARM_DRIVE_DAMPING)
         flange = path + "/link_6"
         prim = stage.GetPrimAtPath(flange)
         UsdPhysics.MassAPI(prim).GetMassAttr().Set(mass)

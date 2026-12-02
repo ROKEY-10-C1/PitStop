@@ -66,6 +66,57 @@ over "World"
             }
         }
 
+        over "Joints"
+        {
+            over "joint_1" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_2" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_3" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_4" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_5" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_6" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+        }
+
         over "Head"
         {
             over "Axis_0"
@@ -230,6 +281,57 @@ over "World"
             over "TCP"
             {
                 double3 xformOp:translate = (0, 0, 0.144)
+            }
+        }
+
+        over "Joints"
+        {
+            over "joint_1" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_2" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_3" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_4" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_5" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
+            }
+
+            over "joint_6" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 46.89
+                float drive:angular:physics:stiffness = 14000
             }
         }
 
