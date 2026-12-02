@@ -13,6 +13,7 @@ Isaac Sim에서 CN7 차체 이송, 휠 장착, 너트 체결을 개발하고 검
 | [`scene/`](scene/README.md) | 전체 조립 셀의 USD 시작 장면과 공장·재질·주문별 레이어 |
 | [`assets/`](assets/README.md) | 차체, 휠, AMR, 카메라 공용 USD 모델 (RS080N은 `wheel_fasten_sim/assets/`) |
 | [`docs/`](docs/PROGRESS.md) | 공정 검증 기록과 참고 이미지 |
+| [`EVIDENCE_STATUS.md`](EVIDENCE_STATUS.md) | 체결 발표용 로그, 정량 지표, 사진과 실행 메타데이터 위치 |
 | [`docs/RUNTIME_STRATEGY.md`](docs/RUNTIME_STRATEGY.md) | 시스템 아키텍처, 실행 모드, ROS2·데이터 수집 구조 |
 
 초기 체결 시험과 이전 비전 관측 시험은 [Git 커밋 `b5e5e373`](https://github.com/ROKEY-10-C1/cn7-map/tree/b5e5e373)의 `map_fasten/` 및 `visual_pose_sim/`에서 재현할 수 있다.
