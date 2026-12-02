@@ -25,6 +25,9 @@ AMR = "/World/RosAmr"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 from cn7_common.contract import WHEELS as CORNERS
 LIFT_OFFSET = .16
+# 행거 핀(로케이터 블록) 안쪽 면과 차 하부 커버 사이 틈: 앞뒤·좌우 각 5 mm(cn7_common/cell/cell.py 로케이터 ±0.585 m,
+# 커버 ±0.580 m, 끝 0.415/4.125 m vs 0.420/4.120 m, 2026-12-02 측정). 들어 올리면 핀 모따기가 차를 이 틈 안으로 밀어 넣는다
+PIN_GAP = .005
 LOG_PERIOD = 2.
 SCAN_NODES = ("ScanFL", "ScanRR")         # 그래프 LaserScan 읽기 노드 (build_cell_graph.scan_graph)
 DIAG_PERIOD = 2.                           # 설비 진단 로그 주기(물리 시간 s)
@@ -307,8 +310,13 @@ class Amr:
             for path, (cx, cy, cz, cyaw) in self.cars.items():
                 if math.hypot(cx - x, cy - y) < .10 and abs(wrap(cyaw - yaw)) < math.radians(2.):
                     cs, sn = math.cos(-yaw), math.sin(-yaw)
-                    self.carried = (path, cs * (cx - x) - sn * (cy - y),
-                                    sn * (cx - x) + cs * (cy - y), wrap(cyaw - yaw))
+                    # AMR 위 차 어긋남(AMR 기준)은 핀 틈 안으로 제한된다(2026-12-02 사용자: 핀으로 덜 틀어지게). 회전은 핀이
+                    # 거의 막지 않아(앞뒤 핀 폭 0.2 m) 그대로 둔다
+                    dx = clamp(cs * (cx - x) - sn * (cy - y), PIN_GAP)
+                    dy = clamp(sn * (cx - x) + cs * (cy - y), PIN_GAP)
+                    self.carried = (path, dx, dy, wrap(cyaw - yaw))
+                    carb.log_warn("[CellGraph] 차 들어 올림: AMR 위 어긋남 x %+.1f mm, y %+.1f mm, yaw %+.2f° (핀 틈 ±%.0f mm)"
+                                  % (dx * 1e3, dy * 1e3, math.degrees(self.carried[3]), PIN_GAP * 1e3))
                     break
         if self.carried is None:
             return
@@ -327,6 +335,13 @@ class Amr:
             prim = self.stage.GetPrimAtPath(path)
             if prim:
                 UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(token)
+
+    def release_car(self):
+        """셀 입구: 물리 차·허브를 AMR 위 실제 차 자리(B 기준 + 실린 어긋남)로 옮긴 뒤 물리를 켠다. 도킹 전후로 차가
+        같은 자리에 보이고, 장착·체결 로봇은 그 어긋남을 측정해 맞춘다(2026-12-02 사용자: 도킹 뒤에도 틀어지게)."""
+        if self.carried:
+            self.plant.seat_car(*self.carried[1:])
+        self.plant.release_car()
 
     def enter_plant(self):
         """B 도킹: 보이는 AMR·차 → 물리 설비."""
@@ -413,7 +428,7 @@ class Amr:
         if (not self.gate_passed and self.pose[0] >= self.route["gate_x"] - .05 and abs(self.pose[1]) < .2
                 and self.plant is not None and getattr(self.plant, "car_kinematic", None)):
             self.gate_passed = True
-            self.plant.release_car()
+            self.release_car()
             carb.log_warn("[CellGraph] 셀 입구: 물리 차·허브 물리 켬")
         x, y, yaw = self.pose
         cx, cy, _ = self.drive.cmd
@@ -471,7 +486,7 @@ class Amr:
         self.elapsed += dt
         if step["name"] == "게이트" and self.plant is not None and getattr(self.plant, "car_kinematic", None):
             # 셀 입구에 오면 물리 차·허브 물리를 켠다(물리는 셀 안에서만, 2026-11-30): 도킹 전에 차가 패드에 자리 잡는다
-            self.plant.release_car()
+            self.release_car()
             carb.log_warn("[CellGraph] 셀 입구: 물리 차·허브 물리 켬")
 
         if step.get("wait"):

@@ -339,12 +339,42 @@ class CellPlant:
         amr.Amr가 release_car로 원래 값을 되돌린다(도킹 때도 한 번 더 확인)."""
         from pxr import UsdPhysics
         self.car_kinematic = {}
+        self.car_seated = None                              # 다음 차: 셀 입구에서 그 차 어긋남으로 다시 놓는다
         with self.edit():
             for prim in self._car_bodies():
                 attr = UsdPhysics.RigidBodyAPI(prim).GetKinematicEnabledAttr()
                 self.car_kinematic[str(prim.GetPath())] = bool(attr.Get()) if attr else False
                 UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr(True)
         carb.log_warn("[CellGraph] 도킹 전: 물리 차·허브 %d개 키네마틱" % len(self.car_kinematic))
+
+    def seat_car(self, dx, dy, dyaw):
+        """키네마틱일 때(셀 입구 전): 물리 차·너클·허브를 B 공칭 자리에서 AMR 기준 (dx, dy, dyaw)만큼 강체로 옮긴다.
+        모두 같은 변환이라 서스펜션·베어링 조인트는 그대로 맞는다. 벨트 위 바퀴·타이어는 옮기지 않는다."""
+        import math
+
+        from pxr import Gf, UsdGeom
+        if getattr(self, "car_seated", None) is not None or not getattr(self, "car_kinematic", None):
+            return
+        nominal = self.__dict__.setdefault("_car_nominal", {})    # 처음 본 B 공칭 자세(다음 차도 여기서 옮긴다)
+        x0, y0, yaw0 = self.deck()
+        wx = math.cos(yaw0) * dx - math.sin(yaw0) * dy
+        wy = math.sin(yaw0) * dx + math.cos(yaw0) * dy
+        rot = Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(dyaw))
+        pivot = Gf.Vec3d(x0, y0, 0.)
+        with self.edit():
+            for prim in self._car_bodies():
+                ops = {op.GetOpName(): op for op in UsdGeom.Xformable(prim).GetOrderedXformOps()}
+                t, q = ops.get("xformOp:translate"), ops.get("xformOp:orient")
+                if t is None or q is None:
+                    continue
+                t0, qv = nominal.setdefault(str(prim.GetPath()), (t.Get(), q.Get()))
+                p = rot.TransformDir(Gf.Vec3d(t0) - pivot) + pivot + Gf.Vec3d(wx, wy, 0.)
+                t.Set(type(t0)(p))
+                new = rot.GetQuat() * Gf.Quatd(qv.GetReal(), Gf.Vec3d(qv.GetImaginary()))
+                q.Set(type(qv)(new.GetReal(), type(qv.GetImaginary())(*new.GetImaginary())))
+        self.car_seated = (dx, dy, dyaw)
+        carb.log_warn("[CellGraph] 물리 차 자리: B 기준 x %+.1f mm, y %+.1f mm, yaw %+.2f° (AMR 위 실제 어긋남)"
+                      % (dx * 1e3, dy * 1e3, math.degrees(dyaw)))
 
     def release_car(self):
         from pxr import UsdPhysics
