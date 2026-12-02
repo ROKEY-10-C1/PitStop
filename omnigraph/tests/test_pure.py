@@ -76,7 +76,7 @@ def test_lane_following():
 
 def test_plan_reports():
     plan = make_plan(ROUTE)
-    assert [s["report"] for s in plan if "report" in s] == ["docked", "undocked", "placed", "charging"]
+    assert [s["report"] for s in plan if "report" in s] == ["picked", "docked", "undocked", "placed", "charging"]
 
 
 def test_contract_names():
