@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
-    QScrollArea, QSizePolicy, QSpinBox, QSplitter, QTabWidget, QTableWidget,
+    QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .model import Binding, CONTEXT_IDS, PHASES, Observation, Store, defaults, leaves, load_config, save_config
@@ -280,53 +280,88 @@ class MainWindow(QMainWindow):
         self.resize(max(1120,min(1480,int(available.width())-32)),max(740,min(900,int(available.height())-56)))
         self.setStyleSheet(CSS)
         root=QWidget();self.setCentralWidget(root);layout=QVBoxLayout(root);layout.setContentsMargins(16,10,16,8);layout.setSpacing(6)
-        header=QHBoxLayout();left=QVBoxLayout()
+        self.header_widget=QWidget();header=QHBoxLayout(self.header_widget);header.setContentsMargins(0,0,0,0);left=QVBoxLayout()
         left.addWidget(label("CN7  /  OPERATIONS","eyebrow"));left.addWidget(label("중앙 시스템 모니터","title"))
         header.addLayout(left);header.addStretch()
+        self.developer_button=QPushButton("개발자 페이지")
+        self.developer_button.clicked.connect(self.toggle_developer_page)
+        header.addWidget(self.developer_button)
         self.connection_label=label("● 연결 전");header.addWidget(self.connection_label)
         self.connect_button=QPushButton("ROS2 연결");self.connect_button.setObjectName("primary")
         self.connect_button.clicked.connect(self.connect_ros);header.addWidget(self.connect_button)
         self.disconnect_button=QPushButton("연결 해제");self.disconnect_button.setEnabled(False)
         self.disconnect_button.clicked.connect(self.disconnect_ros);header.addWidget(self.disconnect_button)
         self.test_button=QPushButton("로컬 테스트 켜기");self.test_button.clicked.connect(self.toggle_test)
-        header.addWidget(self.test_button);layout.addLayout(header)
+        header.addWidget(self.test_button);layout.addWidget(self.header_widget)
         self.note=label("수신 모니터 · 공정/장치 명령은 발행하지 않습니다. 미수신 값을 정상·완료로 추정하지 않습니다.","muted")
-        layout.addWidget(self.note)
-        self.tabs=QTabWidget();layout.addWidget(self.tabs,1)
-        self.build_overview();self.build_explorer();self.build_system();self.db_page=DbPage(db_url);self.tabs.addTab(self.db_page,"DB 조회");self.build_settings()
-        self.actuator_page=ActuatorPage(self);self.tabs.insertTab(1,self.actuator_page,'액추에이터 분석')
+        self.note.hide()
+        self.tabs=QTabWidget()
+        self.page_stack=QStackedWidget();self.page_stack.addWidget(self.tabs)
+        layout.addWidget(self.page_stack,1)
+        self.build_overview();self.build_explorer();self.build_system()
+        self.db_page=DbPage(db_url);self.db_page.setParent(self);self.db_page.hide()
+        self.build_settings()
+        self.actuator_page=ActuatorPage(self);self.page_stack.addWidget(self.actuator_page)
         self.actuator_page.set_db_url(self.db_page.url_edit.text())
         self.db_page.url_edit.textChanged.connect(self.actuator_page.set_db_url)
         self.cell_progress=self.make_cell_progress(self.bindings)
         self.refresh_settings()
         self.actuator_page.reconnectRequested.connect(self.reconnect_actuator)
-        self.footer=label("","muted");layout.addWidget(self.footer)
+        self.actuator_page.adminRequested.connect(self.show_admin_page)
+        self.footer=label("","muted");self.footer.hide()
         self.system_worker=SystemWorker();self.system_worker.metrics.connect(self.on_metrics);self.system_worker.start()
         self.timer=QTimer(self);self.timer.timeout.connect(self.refresh);self.timer.start(200)
         if auto_connect:QTimer.singleShot(100,self.connect_ros)
 
+    def show_developer_page(self):
+        self.page_stack.setCurrentWidget(self.actuator_page)
+        self.developer_button.setText("관리자 페이지")
+        self.header_widget.hide()
+        self.centralWidget().layout().setContentsMargins(0,0,0,0)
+
+    def show_admin_page(self):
+        self.tabs.setCurrentWidget(self.overview_page)
+        self.page_stack.setCurrentWidget(self.tabs)
+        self.developer_button.setText("개발자 페이지")
+        self.header_widget.show()
+        self.centralWidget().layout().setContentsMargins(16,10,16,8)
+
+    def toggle_developer_page(self):
+        if self.page_stack.currentWidget() is self.actuator_page:
+            self.show_admin_page()
+        else:
+            self.show_developer_page()
+
     def build_overview(self):
         page=QWidget();outer=QVBoxLayout(page);outer.setContentsMargins(0,5,0,0);outer.setSpacing(7)
-        self.cell_identity=CompactLabel('단일 차량 · 도킹 전 전륜 파지 신호 대기');self.cell_identity.setStyleSheet('font-size:12px;color:#afc3df;');outer.addWidget(self.cell_identity)
+        self.cell_identity=CompactLabel('단일 차량 · 도킹 전 전륜 파지 신호 대기');self.cell_identity.setStyleSheet('font-size:12px;color:#afc3df;');self.cell_identity.hide()
         top=QHBoxLayout();top.setSpacing(8);self.side_widgets={}
         for side,side_title in (('left','좌측'),('right','우측')):
             card,box=panel(side_title+' 로봇 실시간 상태');box.setContentsMargins(12,10,12,10);box.setSpacing(7)
             for kind,title in (('mount','장착 로봇팔'),('fasten','체결 로봇팔')):
-                actor=kind+'_'+side;section=QFrame();section.setStyleSheet('QFrame{background:#101c2d;border:0;border-radius:7px;}')
-                v=QGridLayout(section);v.setContentsMargins(10,8,10,8);v.setHorizontalSpacing(14);v.setVerticalSpacing(5)
+                actor=kind+'_'+side;section=QFrame();section.setObjectName('robotStatusCard')
+                section.setStyleSheet('QFrame#robotStatusCard{background:#0e192a;border:1px solid #293d56;border-radius:10px;}')
+                v=QGridLayout(section);v.setContentsMargins(14,12,14,12);v.setHorizontalSpacing(10);v.setVerticalSpacing(8)
                 v.setColumnStretch(0,5);v.setColumnStretch(1,5)
                 def field(text,style,right=False):
                     widget=label(text);widget.setMinimumWidth(0);widget.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
                     widget.setStyleSheet(style);widget.setAlignment(Qt.AlignmentFlag.AlignVCenter|(Qt.AlignmentFlag.AlignRight if right else Qt.AlignmentFlag.AlignLeft));return widget
                 name=field(title,'font-size:14px;font-weight:700;')
                 ident=field(actor,'font-size:10px;color:#7d94b2;',True)
-                phase=field('작업 신호 대기','font-size:16px;font-weight:700;')
-                detail=field('명령·응답 수신 대기','font-size:11px;color:#adbed5;',True)
-                status=field('미수신','font-size:12px;')
+                ident.hide();section.setToolTip(actor)
+                phase=field('작업 신호 대기','font-size:24px;font-weight:700;color:#eff6ff;')
+                phase.setMaximumHeight(48)
+                detail=field('대상 미확인','font-size:12px;color:#9fb6d0;')
+                detail.setMaximumHeight(26)
+                status=field('미수신','font-size:11px;font-weight:700;')
+                status.setFixedSize(84,28);status.setAlignment(Qt.AlignmentFlag.AlignCenter);status.setWordWrap(False)
+                signal=field('● 신호 미수신','font-size:11px;color:#8299b9;')
                 age=field('마지막 수신 없음','font-size:10px;color:#8299b9;',True)
-                for row,left_field,right_field in ((0,name,ident),(1,phase,detail),(2,status,age)):
-                    v.addWidget(left_field,row,0);v.addWidget(right_field,row,1)
-                self.side_widgets[actor]=dict(phase=phase,status=status,detail=detail,age=age,name=name,ident=ident)
+                v.addWidget(name,0,0);v.addWidget(status,0,1,Qt.AlignmentFlag.AlignRight)
+                v.addWidget(phase,1,0,1,2);v.addWidget(detail,2,0,1,2)
+                v.addWidget(signal,3,0,Qt.AlignmentFlag.AlignBottom);v.addWidget(age,3,1,Qt.AlignmentFlag.AlignBottom)
+                v.setRowStretch(3,1)
+                self.side_widgets[actor]=dict(phase=phase,status=status,detail=detail,age=age,name=name,ident=ident,signal=signal)
                 box.addWidget(section,1)
             if side=='left':top.addWidget(card,1)
             else:right_card=card
@@ -336,7 +371,7 @@ class MainWindow(QMainWindow):
         top.addWidget(map_card);top.addWidget(right_card,1);outer.addLayout(top,1)
         card,box=panel();box.setContentsMargins(8,5,8,5);box.setSpacing(1)
         self.robot_flows=RobotFlows();box.addWidget(self.robot_flows);outer.addWidget(card)
-        self.cell_note=CompactLabel('한쪽 시작 → 작업 중 / 양쪽 완료 → 완료 · 도킹과 출고는 공통 신호');self.cell_note.setStyleSheet('font-size:11px;color:#8da6c6;');outer.addWidget(self.cell_note)
+        self.cell_note=CompactLabel('한쪽 시작 → 작업 중 / 양쪽 완료 → 완료 · 도킹과 출고는 공통 신호');self.cell_note.setStyleSheet('font-size:11px;color:#8da6c6;');self.cell_note.hide()
         self.overview_page=page;self.tabs.addTab(page,'공정 개요')
 
     def apply_observation(self,topic,typ,data,stamp):
@@ -380,32 +415,31 @@ class MainWindow(QMainWindow):
             fields['phase'].setText(TITLES.get(stage,'작업 신호 대기'))
             code=data['stages'][stage]['sides'][side] if stage else 'WAITING'
             text=STATUS_NAMES[code]
-            if d['status']=='COMPLETE' and code=='RUNNING':text='진행 중 · 다음 세부 동작 대기'
-            if data['conflict']:text='차량 식별 충돌 · 관측 중지';code='ERROR'
-            fields['status'].setStyleSheet('font-size:12px;font-weight:700;color:'+STATUS_COLORS[code]+';');fields['status'].setText(text)
+            if d['status']=='COMPLETE' and code=='RUNNING':text='다음 동작 대기'
+            if data['conflict']:text='식별 충돌';code='ERROR'
+            badge_bg={'WAITING':'#26354a','RUNNING':'#176b58','COMPLETE':'#194c42','BLOCKED':'#664f25','ERROR':'#6c3042'}[code]
+            fields['status'].setStyleSheet('font-size:11px;font-weight:700;color:#e6f2ff;background:'+badge_bg+';border-radius:7px;padding:3px;')
+            fields['status'].setText('진행 중' if text=='작업 중' else text)
             wheel={'FL':'좌측 전륜','RL':'좌측 후륜','FR':'우측 전륜','RR':'우측 후륜'}.get(d['wheel'],'대상 미확인')
-            fields['detail'].setText(wheel+' · '+d['detail'])
-            age='미수신' if d['last'] is None else f"{now-d['last']:.1f}초 전"
-            fields['age'].setText('마지막 신호 '+age+(' · 마지막 관측' if data['stale'] else ''))
+            fields['detail'].setText(wheel);fields['detail'].setToolTip(d['detail'])
+            observed=d['last'] is not None;fresh=observed and not data['stale']
+            fields['signal'].setText('● 신호 수신 중' if fresh else '● 마지막 관측' if observed else '● 신호 미수신')
+            fields['signal'].setStyleSheet('font-size:11px;color:'+('#5fd3b1' if fresh else '#8299b9')+';')
+            age='없음' if not observed else f"{max(0,now-d['last']):.1f}초 전"
+            fields['age'].setText('마지막 수신: '+age)
         self.factory_map.set_observation(data);self.robot_flows.set_observation(data)
         self.cell_note.setText(('식별 충돌 · ' if data['conflict'] else '')+data['note'])
 
     def build_explorer(self):
         page=QWidget();v=QVBoxLayout(page);v.setContentsMargins(0,16,0,0)
         row=QHBoxLayout();row.addWidget(label("ROS2 그래프에서 찾은 실제 토픽","section"));row.addStretch()
-        probe=QPushButton("선택 토픽 15초 관측");probe.clicked.connect(self.probe_topic);row.addWidget(probe)
         inspect=QPushButton("메시지 구조 조회");inspect.clicked.connect(self.inspect_topic);row.addWidget(inspect);v.addLayout(row)
-        splitter=QSplitter(Qt.Orientation.Vertical)
         self.topic_table=table(["토픽","메시지 타입","발행 노드 수","수신 메시지 수","마지막 수신"])
         self.topic_table.setColumnWidth(0,320);self.topic_table.setColumnWidth(1,320)
         self.topic_table.itemSelectionChanged.connect(self.show_topic)
-        splitter.addWidget(self.topic_table)
-        bottom=QSplitter();self.schema_view=QPlainTextEdit();self.schema_view.setReadOnly(True)
-        self.payload_view=QPlainTextEdit();self.payload_view.setReadOnly(True)
-        self.schema_view.setPlaceholderText("메시지 타입, 필드, 발행 노드, QoS를 확인합니다.")
-        self.payload_view.setPlaceholderText("실제로 받은 메시지만 표시합니다. 타입 기본값은 수신값으로 표시하지 않습니다.")
-        bottom.addWidget(self.schema_view);bottom.addWidget(self.payload_view);splitter.addWidget(bottom)
-        v.addWidget(splitter);v.addWidget(label("탐색 관측은 화면 검사 전용입니다. 신호 연결 설정에 저장해야 공정 화면에 반영됩니다. 이미지·점군은 연결하지 마세요.","muted"))
+        self.schema_view=QPlainTextEdit(self);self.schema_view.setReadOnly(True);self.schema_view.hide()
+        self.payload_view=QPlainTextEdit(self);self.payload_view.setReadOnly(True);self.payload_view.hide()
+        v.addWidget(self.topic_table,1)
         self.topic_keys=[];self.explorer_page=page;self.tabs.addTab(page,"토픽 탐색")
 
     def build_system(self):
@@ -422,11 +456,9 @@ class MainWindow(QMainWindow):
 
     def build_settings(self):
         page=QWidget();v=QVBoxLayout(page);v.setContentsMargins(0,16,0,0);v.setSpacing(12)
-        row=QHBoxLayout();open_button=QPushButton("설정 파일 열기");open_button.clicked.connect(self.open_config)
-        save_as=QPushButton("다른 이름으로 저장");save_as.clicked.connect(self.save_as)
+        row=QHBoxLayout();open_button=QPushButton("공정 신호 설정 파일 열기");open_button.clicked.connect(self.open_config)
         apply=QPushButton("저장하고 ROS2 재연결");apply.setObjectName("primary");apply.clicked.connect(self.apply_config)
-        row.addWidget(open_button);row.addWidget(save_as);row.addStretch();row.addWidget(apply);v.addLayout(row)
-        files=QHBoxLayout()
+        row.addWidget(open_button)
         map_settings=QPushButton('지도 위치 설정 파일 열기')
         analysis_settings=QPushButton('로봇 수집 설정 파일 열기')
         def open_file(path):
@@ -435,7 +467,7 @@ class MainWindow(QMainWindow):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         map_settings.clicked.connect(lambda:open_file(self.map_config_path))
         analysis_settings.clicked.connect(lambda:open_file(self.actuator_page.config_path))
-        files.addWidget(analysis_settings);files.addWidget(map_settings);files.addStretch();v.addLayout(files)
+        row.addWidget(analysis_settings);row.addWidget(map_settings);row.addStretch();row.addWidget(apply);v.addLayout(row)
         self.config_label=label(str(self.config_path),'muted');v.addWidget(self.config_label)
         self.collection_config_label=label('','muted');self.collection_config_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse);v.addWidget(self.collection_config_label)
         self.settings_summary=label('','section');v.addWidget(self.settings_summary)

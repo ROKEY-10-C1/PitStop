@@ -3,15 +3,9 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>CN7 액추에이터 개발 실험실</title><link rel="stylesheet" href="/style.css"></head>
 <body>
 <div class="app-shell">
-  <aside class="sidebar">
-    <a class="brand" href="/" aria-label="CN7 개발 실험실 홈"><span class="brand-mark">C<span>7</span></span><span>CN7 <b>DEV LAB</b><small>WHEEL ASSEMBLY</small></span></a>
-    <div class="nav-label">실행 기록 분석</div>
-    <nav id="main-nav" aria-label="주 메뉴"></nav>
-    <div class="sidebar-bottom"><span class="neutral-dot"></span><b>로컬 분석 모드</b><p>시뮬레이션에 명령을 보내지 않습니다.</p><div class="small-rule"></div><span class="version">CN7 ACTUATOR LAB <em>v0.1</em></span></div>
-  </aside>
   <main>
     <header class="topbar"><div class="breadcrumb">CN7 프로젝트 <span>/</span> 개발 실험실</div><div class="top-actions"><span class="local-badge">LOCAL ONLY</span><button class="button secondary small" id="import-top">기록 가져오기 <span>↗</span></button></div></header>
-    <div class="workspace"><div id="page-header"></div><div id="content" aria-live="polite"></div><footer class="page-footer"><span>실제 기록과 계산 예상을 구분합니다.</span><span id="commit-footer"></span></footer></div>
+    <div class="workspace"><div class="developer-heading-row"><div id="page-header"></div><nav id="main-nav" aria-label="분석 페이지 선택"></nav><a class="admin-return button secondary small" href="/__monitor_admin__">관리자 페이지</a></div><div id="content" aria-live="polite"></div><footer class="page-footer"><span>실제 기록과 계산 예상을 구분합니다.</span><span id="commit-footer"></span></footer></div>
   </main>
 </div>
 <dialog id="import-dialog"><form id="import-form"><div class="dialog-head"><div><span class="eyebrow">IMPORT RECORD</span><h2>실제 실행 기록 가져오기</h2></div><button type="button" class="icon-button" data-close="import-dialog" aria-label="닫기">×</button></div><p class="muted">ROS2 MCAP, 장착 기록 또는 체결 로그를 불러와 분석합니다. 원본 파일은 변경하지 않습니다.</p><label class="dropzone" id="dropzone"><span class="file-icon">↥</span><strong id="file-name">기록 파일을 선택하거나 여기에 놓으세요</strong><span>MCAP 최대 128 MB · JSON / JSONL / CSV / LOG / TXT 최대 8 MB</span><input id="import-file" type="file" accept=".mcap,.json,.jsonl,.csv,.log,.txt" required></label>

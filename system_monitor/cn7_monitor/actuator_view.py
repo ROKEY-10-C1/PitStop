@@ -18,6 +18,7 @@ def config_root():
 
 class ActuatorPage(QWidget):
     reconnectRequested=Signal()
+    adminRequested=Signal()
 
     def __init__(self,parent=None):
         super().__init__(parent);self.browser=None;self.profile=None;self.server=None;self.server_thread=None;self.hub=None;self.experiments=None
@@ -25,13 +26,14 @@ class ActuatorPage(QWidget):
         self.config_path=config_root()/'actuator_topics.json'
         self.config_path.parent.mkdir(parents=True,exist_ok=True)
         if not self.config_path.exists():self.config_path.write_text(json.dumps(default_config(),ensure_ascii=False,indent=2),encoding='utf-8')
-        layout=QVBoxLayout(self);layout.setContentsMargins(0,4,0,0);tools=QHBoxLayout()
+        layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(0);tools=QHBoxLayout()
         self.note=QLabel('공정 시간 분석 · 관절 시간 비교 · 관절 부하 분석 · 원격 파라미터 실험');self.note.setWordWrap(True)
-        tools.addWidget(self.note,1)
+        self.note.hide();tools.addStretch(1)
         edit=QPushButton('수집 설정 열기');edit.clicked.connect(lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.config_path))))
         edit.setToolTip(str(self.config_path));tools.addWidget(edit)
         reload=QPushButton('설정 적용 및 ROS2 재연결');reload.clicked.connect(self.reconnectRequested.emit);tools.addWidget(reload)
-        layout.addLayout(tools);self.content=QVBoxLayout();layout.addLayout(self.content,1)
+        self.tools_widget=QWidget(self);self.tools_widget.setLayout(tools);self.tools_widget.hide()
+        self.content=QVBoxLayout();self.content.setContentsMargins(0,0,0,0);self.content.setSpacing(0);layout.addLayout(self.content,1)
         self.error_label=QLabel('분석 화면을 준비하고 있습니다.');self.error_label.setWordWrap(True);self.content.addWidget(self.error_label)
         try:
             cfg=self.read_config()
@@ -84,6 +86,8 @@ class ActuatorPage(QWidget):
             owner=self
             class Page(QWebEnginePage):
                 def acceptNavigationRequest(self,url,kind,is_main):
+                    if url.host()=='127.0.0.1' and url.port()==owner.server.server_port and url.path()=='/__monitor_admin__':
+                        QTimer.singleShot(0,owner.adminRequested.emit);return False
                     if url.toString()=='about:blank':return True
                     if url.scheme() in ('http','https') and url.host()=='127.0.0.1' and url.port()==owner.server.server_port:return True
                     if kind==QWebEnginePage.NavigationType.NavigationTypeLinkClicked and url.scheme() in ('https','http'):

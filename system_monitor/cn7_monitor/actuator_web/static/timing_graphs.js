@@ -22,7 +22,7 @@ function timingProcessBlocks(d,actor='all'){
 function timingTimeline(d){
  const g=timingGraphState,parts=timingProcessBlocks(d,g.actor),span=parts.reduce((s,p)=>s+p.duration,0);
  const detail=g.segment==null?null:parts[g.segment];
- return `<section class="card timing-section"><div class="card-head"><div><h3>한 시뮬레이션의 작업 흐름</h3><p>공정별 시간을 색 구간 하나씩 옆으로 이어 표시합니다. 구간이 길수록 해당 공정에 오래 걸렸습니다.</p></div><select id="timing-actor" aria-label="작업 흐름 로봇">${Object.entries({all:'전체 로봇',...timingActors}).map(([k,v])=>`<option value="${k}" ${g.actor===k?'selected':''}>${v}</option>`).join('')}</select></div><div class="card-body">
+ return `<section class="card timing-section"><div class="card-head"><div><h3>한 시뮬레이션의 작업 흐름</h3></div><select id="timing-actor" aria-label="작업 흐름 로봇">${Object.entries({all:'전체 로봇',...timingActors}).map(([k,v])=>`<option value="${k}" ${g.actor===k?'selected':''}>${v}</option>`).join('')}</select></div><div class="card-body">
  ${!parts.length?'<p class="muted">선택한 로봇의 공정 시간 기록이 없습니다.</p>':`<div class="timing-timeline timing-single-bar" aria-label="공정별 단일 누적 시간 막대">${parts.map((p,i)=>p.duration>0?`<button class="timing-segment" data-timing-segment="${i}" style="flex:${p.duration};background:${timingColor(p.name)}" aria-label="${esc(p.name)} ${num(p.duration,3)}초" title="${esc(p.name)} · ${num(p.duration,3)}초"></button>`:'').join('')}</div><div class="timing-scale"><span>0초</span><span>공정 시간 합계 ${num(span,3)}초</span></div>`}
  <div class="timing-legend">${parts.map(p=>`<span><i style="background:${timingColor(p.name)}"></i>${esc(p.name)} · ${num(p.duration,3)}초</span>`).join('')}</div>
  <p class="muted">공정 시작 순서로 시간을 이어 붙인 누적 막대입니다. 병렬 공정도 옆으로 나열하므로 실제 실행 경과 시간과 다를 수 있습니다. 미기록 시간은 채우지 않습니다.</p>
@@ -61,7 +61,7 @@ function timingLineChart(reports,metric){
 }
 function timingGraphs(d){
  const g=timingGraphState,t=timingState;
- if(g.ids===null)g.ids=[];
+ if(g.ids===null)g.ids=recentAnalysisChoices(t.choices||[]).filter(c=>c.has_timing).slice(0,2).map(c=>c.id);
  queueMicrotask(ensureTimingComparison);
  queueMicrotask(()=>{const list=document.querySelector('.timing-run-checks');if(list)list.scrollTop=g.listScroll;});
  const waits=d.dependency?.intervals||[];

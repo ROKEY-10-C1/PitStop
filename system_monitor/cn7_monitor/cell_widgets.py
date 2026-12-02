@@ -16,7 +16,7 @@ class MapFrame(QFrame):
         self.setSizePolicy(QSizePolicy.Policy.Fixed,QSizePolicy.Policy.Expanding)
         self.setFixedWidth(340)
     def resizeEvent(self,event):
-        wanted=max(284,min(480,round((self.height()-64)*435/455+28)))
+        wanted=max(284,min(640,round((self.height()-64)*435/455+28)))
         if wanted!=self.width():self.setFixedWidth(wanted)
         super().resizeEvent(event)
 

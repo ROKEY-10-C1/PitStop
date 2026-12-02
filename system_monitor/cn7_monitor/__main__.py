@@ -33,7 +33,7 @@ def main():
     configure_fonts(app)
     window = MainWindow(args.config, auto_connect=not args.no_connect, db_url=args.db_url)
     window.show()
-    if args.analysis:window.tabs.setCurrentWidget(window.actuator_page)
+    if args.analysis:window.show_developer_page()
     raise SystemExit(app.exec())
 
 if __name__ == '__main__':

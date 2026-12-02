@@ -9,7 +9,7 @@ import re
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QSplitter,
-                               QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QCheckBox)
+                               QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QCheckBox, QHeaderView)
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 
@@ -142,17 +142,15 @@ def _fill(w, rows, status_col=None):
 
 
 class DbPage(QWidget):
-    """DB 조회 탭. 쓰기 질의는 하지 않는다."""
+    """Read-only connection check with a single execution summary table."""
 
     def __init__(self, url=None):
         super().__init__()
         self.workers = set()
         self.run_ids = []
-        self.daily_note = ""
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 12, 0, 0)
         v.setSpacing(8)
-
         row = QHBoxLayout()
         self.url_edit = QLineEdit(url or os.getenv("CELL_DB_URL", ""))
         self.url_edit.setEchoMode(QLineEdit.EchoMode.Password)
@@ -160,95 +158,61 @@ class DbPage(QWidget):
         show = QCheckBox("주소 보기")
         show.toggled.connect(lambda on: self.url_edit.setEchoMode(
             QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password))
-        self.limit = QSpinBox()
-        self.limit.setRange(1, 1000)
-        self.limit.setValue(50)
-        self.limit.setPrefix("최근 ")
-        self.limit.setSuffix(" 회")
-        self.failed_only = QCheckBox("실패만")
         self.query_button = QPushButton("조회")
         self.query_button.setObjectName("primary")
         self.query_button.clicked.connect(self.query_runs)
         row.addWidget(QLabel("DB"))
         row.addWidget(self.url_edit, 1)
         row.addWidget(show)
-        row.addWidget(self.limit)
-        row.addWidget(self.failed_only)
         row.addWidget(self.query_button)
         v.addLayout(row)
-
-        self.status = QLabel("읽기 전용 조회 · 조회를 누르세요.")
+        self.status = QLabel("조회 대기")
         self.status.setObjectName("muted")
         self.status.setWordWrap(True)
         v.addWidget(self.status)
-
-        split = QSplitter(Qt.Orientation.Vertical)
-        self.runs = _table(["실행 ID", "호스트", "시작", "끝", "결과", "총 s", "완전"])
-        self.runs.itemSelectionChanged.connect(self.query_detail)
-        split.addWidget(self.runs)
-        self.detail = QTabWidget()
-        self.steps = _table(["차량", "주체", "바퀴", "단계", "시도", "시작 s", "소요 s", "결과", "실패 코드"])
-        self.wheels = _table(["차량", "바퀴", "장착", "체결", "재시도", "총 s"])
-        self.events = _table(["순번", "sim s", "출처", "코드", "내용"])
-        self.stats = _table(["주체", "단계", "횟수", "실패", "평균 s", "최소 s", "최대 s"])
-        self.daily = _table(["날짜", "실행", "성공", "fault", "미완료·중단", "성공 중 4바퀴 체결", "성공 평균 s", "성공 최단 s"])
-        self.detail.addTab(self.daily, "일별 성공(최근 14일)")
-        self.detail.addTab(self.steps, "단계")
-        self.detail.addTab(self.wheels, "바퀴")
-        self.detail.addTab(self.events, "이벤트")
-        self.detail.addTab(self.stats, "단계 통계(최근 N회)")
-        split.addWidget(self.detail)
-        split.setSizes([300, 400])
-        v.addWidget(split, 1)
+        self.runs = _table(["ID", "시작", "끝", "결과", "총 걸린 시간 (초)"])
+        self.runs.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        v.addWidget(self.runs, 1)
 
     def _start(self, kind, job, *args):
         url = self.url_edit.text().strip()
         if not url:
-            self.status.setText("DB 주소가 없습니다. CELL_DB_URL을 설정하거나 위 칸에 입력하세요.")
+            self.status.setText("DB 주소를 입력하세요.")
             return
         w = DbWorker(url, kind, job, *args)
         w.done.connect(self.on_done)
         w.failed.connect(self.on_failed)
         w.finished.connect(lambda: self.workers.discard(w))
         self.workers.add(w)
-        self.status.setText(f"조회 중… ({mask_url(url)})")
+        self.query_button.setEnabled(False)
+        self.status.setText("DB 조회 중…")
         w.start()
 
     def query_runs(self):
-        n = self.limit.value()
-        self._start("runs", fetch_runs, n, self.failed_only.isChecked())
-        self._start("stats", fetch_step_stats, n)
-        self._start("daily", fetch_daily, 14)
-
-    def query_detail(self):
-        rows = self.runs.selectionModel().selectedRows()
-        if rows and rows[0].row() < len(self.run_ids):
-            self._start("detail", fetch_run_detail, self.run_ids[rows[0].row()])
+        self.runs.setRowCount(0)
+        self.run_ids = []
+        self._start("runs", fetch_runs, 50, False)
 
     def on_done(self, kind, result):
-        if kind == "runs":
-            self.run_ids = [r[0] for r in result]
-            _fill(self.runs, [[str(r[0])[:8]] + r[1:] for r in result], status_col=4)
-            for t in (self.steps, self.wheels, self.events):
-                t.setRowCount(0)
-            self.status.setText(f"실행 {len(result)}개 · 행을 고르면 단계·바퀴·이벤트를 봅니다." + self.daily_note)
-        elif kind == "detail":
-            _fill(self.steps, result["steps"], status_col=7)
-            _fill(self.wheels, result["wheels"])
-            _fill(self.events, result["events"], status_col=3)
-            self.status.setText(f"단계 {len(result['steps'])} · 바퀴 {len(result['wheels'])} · "
-                                f"이벤트 {len(result['events'])}")
-        elif kind == "stats":
-            _fill(self.stats, result)
-        elif kind == "daily":
-            _fill(self.daily, result)
-            today = result[0] if result else None
-            self.daily_note = f" · 최근 하루({today[0]}) 성공 {today[2]}/{today[1]}회" if today else ""
-            if self.daily_note and self.daily_note not in self.status.text():
-                self.status.setText(self.status.text() + self.daily_note)
+        if kind != "runs":
+            return
+        self.query_button.setEnabled(True)
+        self.run_ids = [r[0] for r in result]
+        rows = []
+        for r in result:
+            values = [r[0], r[2], r[3], r[4], r[5]]
+            rows.append(["—" if value is None else
+                         value.strftime("%Y-%m-%d %H:%M:%S") if hasattr(value, "strftime") else
+                         value for value in values])
+        _fill(self.runs, rows, status_col=3)
+        self.status.setText(f"DB 조회 성공 · 최근 실행 {len(result)}개" if result else
+                            "DB 조회 성공 · 저장된 실행 기록이 없습니다.")
 
     def on_failed(self, kind, message):
-        self.status.setText(f"DB 조회 실패({kind}): {message}")
+        self.query_button.setEnabled(True)
+        self.runs.setRowCount(0)
+        self.run_ids = []
+        self.status.setText(f"DB 조회 실패: {message}")
 
     def shutdown(self):
         for w in list(self.workers):
