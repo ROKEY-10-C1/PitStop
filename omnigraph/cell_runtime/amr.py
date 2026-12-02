@@ -50,6 +50,7 @@ class Amr:
         self.lidars = None
         self.body_rect = self.car_rects = None
         self._twin = None                      # B 물리 쌍둥이 외형(twin_rects, 처음 판정 때 한 번 잰다)
+        self._map = None                       # 맵 고정 구조물 외형(map_rects, 처음 판정 때 한 번 잰다)
         cfg = route.get("safety")
         if cfg:
             from .lidar import Lidars
@@ -81,6 +82,7 @@ class Amr:
     def reset(self):
         self._twin = None                      # 새 Play: 물리 설비를 다시 만든다
         self._stands = None
+        self._map = None
         self._posts = []
         self.pose = list(self.route["start"])
         self.lift = 0.
@@ -186,6 +188,31 @@ class Amr:
             self.structure_rects()
         return self._posts
 
+    def map_rects(self):
+        """맵 고정 구조물(/World/Factory 아래 벽·기둥·펜스·설비, 레일·너트 매거진)의 World 외형 (x0, x1, y0, y1, 키 큼).
+        라이다가 봐도 멈추지 않게 판정에서 뺀다(safety.map_rect). 공장 쪽 차(…Vehicle_*)와 받침대(structure_rects)는 빼지
+        않는다. Play 뒤 한 번 잰다(고정 구조물은 움직이지 않는다)."""
+        if self._map is None:
+            cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render,
+                                                                UsdGeom.Tokens.proxy])
+            self._map = []
+            roots = [p for p in self.stage.GetPrimAtPath("/World").GetChildren()
+                     if p.GetName() == "Factory" or p.GetName().startswith("Rail") or p.GetName().endswith("NutMagazine")]
+            for root in roots:
+                for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies()):
+                    path = str(prim.GetPath())
+                    if "/Vehicle_" in path or "VehicleBuffer" in path or not prim.IsA(UsdGeom.Gprim):
+                        continue
+                    r = cache.ComputeWorldBound(prim).ComputeAlignedRange()
+                    if r.IsEmpty():
+                        continue
+                    rect = safety.map_rect(r.GetMin(), r.GetMax())
+                    if rect is not None:
+                        self._map.append(rect)
+            carb.log_warn("[CellGraph] 라이다 판정에서 뺄 맵 고정 구조물 %d개(그중 접촉 정지 대상 %d개)"
+                          % (len(self._map), sum(1 for r in self._map if r[4])))
+        return self._map
+
     def guard(self, dt, step, want):
         """안전 라이다·외부 정지로 이번 스텝 속도 배율을 정한다. want: 가려는 속도 (vx, vy) World."""
         field = step.get("field", "full")
@@ -205,10 +232,12 @@ class Amr:
             body_v = (c * want[0] - s * want[1], s * want[0] + c * want[1])
             target = step["target"]
             body_v = safety.brake_speed(body_v, math.hypot(target[0] - x, target[1] - y), accel)
-            pts = safety.drop_inside_world(self.lidars.read(), self.pose, self.twin_rects() + self.structure_rects())
+            fixed = safety.near_rects(self.map_rects(), self.pose)
+            pts = safety.drop_inside_world(self.lidars.read(), self.pose,
+                                           self.twin_rects() + self.structure_rects() + [r[:4] for r in fixed])
             raw, near = safety.judge(pts, self.footprint(), body_v, accel, field)
-            if safety.footprint_hits(self.footprint(), self.pose, self.post_rects()):
-                raw = "stop"                                # 뺀 기둥에 차가 실제로 닿을 만큼 어긋남
+            if safety.footprint_hits(self.footprint(), self.pose, self.post_rects() + [r[:4] for r in fixed if r[4]]):
+                raw = "stop"                                # 뺀 기둥·벽에 차가 실제로 닿을 만큼 어긋남
             raw = safety.fail_safe(raw, self.lidars.healthy)   # 센서 이상이면 보호 정지
             if self.safety.observe(raw, near):
                 carb.log_warn("[CellGraph] 안전 %s @ %s (구역 %s, 가장 가까운 점 %s m, 정지 누적 %.1f s, 판정 속도 %.3f, %.3f)"

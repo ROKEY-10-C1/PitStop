@@ -305,3 +305,26 @@ def test_full_creep_axis_at_lane_end():
     assert S.judge(wall + pillar, rect, (.3, 0.), .25, "full")[0] == "slow"          # 곧게 오면 원래도 slow
     assert S.judge([(2.355 + .2, 0.)], rect, (.034, .015), .25, "full")[0] == "stop"  # 바로 앞 물체는 그대로 정지
     assert S.judge(wall, rect, (.6, .3), .25, "full")[0] in ("stop", "slow")          # 빠를 때는 속도 방향 그대로
+
+
+def test_map_structures_ignored_but_people_and_contact_kept():
+    """맵 고정 구조물은 라이다가 봐도 멈추지 않고, 지도에 없는 것(사람)과 구조물에 닿기 직전은 그대로 정지(2026-12-02)."""
+    from cell_runtime import safety as S
+    assert S.map_rect((16.34, -.04, 0.), (16.5, .14, 4.9)) == (16.34, 16.5, -.04, .14, True)    # 끝 기둥
+    assert S.map_rect((0., 0., 0.), (20., 10., .02)) is None                                  # 바닥: 스캔면 아래
+    assert S.map_rect((0., 0., .1), (5., 5., .8)) is None                                     # 넓은 판(사람이 묻힘)
+    assert S.map_rect((0., 0., 2.5), (1., .1, 3.)) is None                                    # 스캔면 위(브리지)
+    assert S.map_rect((0., 0., 0.), (.4, .4, .3))[4] is False                                 # 낮은 설비: 접촉 정지 제외
+    rect = (-2.355, 2.355, -.984, .984)
+    pose = (13.065, -.015, 0.)
+    walls = [(16.34, 16.5, -.04, .14), (16.48, 16.6, -6.28, .04), (16.48, 16.6, .06, 6.38)]
+    seen = [(16.34 - 13.065, .05), (16.48 - 13.065, -.7), (16.48 - 13.065, .9)]
+    rects = S.near_rects([w + (True,) for w in walls], pose)
+    kept = S.drop_inside_world(seen, pose, [r[:4] for r in rects])
+    assert kept == [] and S.judge(kept, rect, (.6, .3), .25, "full")[0] == "clear"
+    person = (15.345 + .25 - 13.065, 0.)                                                       # 차 앞 0.25 m 사람
+    kept = S.drop_inside_world(seen + [person], pose, [r[:4] for r in rects])
+    assert kept == [person] and S.judge(kept, rect, (.3, 0.), .25, "full")[0] == "stop"
+    assert not S.footprint_hits(rect, pose, [r[:4] for r in rects if r[4]])
+    assert S.footprint_hits(rect, (16.34 - 2.355 - .01, 0., 0.), [r[:4] for r in rects if r[4]])  # 끝 기둥에 닿기 직전
+    assert S.near_rects([(100., 101., 0., 1., True)], pose) == []

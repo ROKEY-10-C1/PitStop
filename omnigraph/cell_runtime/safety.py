@@ -174,6 +174,32 @@ def drop_inside_world(points, pose, rects, pad=SELF_EPS):
 
 POST_CONTACT_PAD = .02           # 차 외형이 출구 기둥에 이만큼 가까워지면(실제 닿기 직전) 보호 정지 m
 
+# 맵 고정 구조물(벽·기둥·펜스·레일·설비 다리)은 라이다가 봐도 멈추지 않는다(2026-12-02 사용자: "맵에 있는 것들은 인식해도
+# 안 멈추게"). 지도에 있는 물체라 AMR 경로는 이미 그것을 피하게 짜여 있고, 멈춰야 할 것은 지도에 없는 사람·차·물체다.
+# 대신 차 외형이 구조물에 실제로 닿기 직전(POST_CONTACT_PAD)이면 보호 정지한다(map_contact_rects).
+LIDAR_Z = (.10, .35)             # 라이다 스캔면(높이 0.2 m) 근처를 지나는 물체만 m
+MAP_THIN = 1.0                   # 감싼 직사각형의 짧은 변이 이 이하(벽·기둥·펜스)거나
+MAP_AREA = 4.0                   # 넓이가 이 이하인 것만 뺀다 m². 바닥·경사로처럼 큰 판의 감싼 직사각형에 사람이 묻히지 않게
+MAP_TALL = 1.0                   # 이보다 높은 구조물(벽·기둥)만 접촉 정지 대상(받침대처럼 차가 위로 지나는 것은 제외) m
+MAP_RADIUS = 8.0                 # 판정 때 AMR에서 이 거리 안의 구조물만 본다 m
+
+
+def map_rect(lo, hi):
+    """맵 물체 하나의 World 감싼 상자(lo, hi: (x, y, z))로 라이다 판정에서 뺄 직사각형 (x0, x1, y0, y1, 키 큼)을 돌려준다.
+    스캔면을 지나지 않거나 넓은 판이면 None."""
+    if hi[2] < LIDAR_Z[0] or lo[2] > LIDAR_Z[1]:
+        return None
+    w, h = hi[0] - lo[0], hi[1] - lo[1]
+    if min(w, h) > MAP_THIN and w * h > MAP_AREA:
+        return None
+    return (lo[0], hi[0], lo[1], hi[1], hi[2] - lo[2] > MAP_TALL)
+
+
+def near_rects(rects, pose, radius=MAP_RADIUS):
+    """pose(World x, y) 가까이의 직사각형만(판정 비용을 줄인다)."""
+    x, y = pose[0], pose[1]
+    return [r for r in rects if r[0] - radius < x < r[1] + radius and r[2] - radius < y < r[3] + radius]
+
 
 def footprint_hits(rect, pose, rects, pad=POST_CONTACT_PAD):
     """AMR 기준 외형 rect(x0, x1, y0, y1)를 pose(World x, y, yaw)에 놓았을 때 World 직사각형(rects)과 pad 안으로 겹치나.
