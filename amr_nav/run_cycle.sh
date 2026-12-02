@@ -36,6 +36,7 @@ ros ros2 launch "$REPO/amr_nav/launch/localization.launch.py" > "$LOG/nav2.log" 
 ros python3 "$REPO/amr_nav/mission.py" --ros-args -p use_sim_time:=true -p reset_state:=true > "$LOG/mission.log" 2>&1 & pids+=($!)
 ros "$REPO/omnigraph/tools/cell_sequencer.sh" > "$LOG/sequencer.log" 2>&1 & pids+=($!)
 ros ros2 topic echo /amr/state std_msgs/msg/String > "$LOG/amr_state.log" 2>&1 & pids+=($!)
+ros python3 "$REPO/amr_nav/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args -p use_sim_time:=true > "$LOG/lane_trace.log" 2>&1 & pids+=($!)   # 레인 이탈 실측(정답 vs AMCL)
 echo "action 서버 대기..."
 for _ in $(seq 1 120); do grep -q "action 서버 준비" "$LOG/mission.log" 2>/dev/null && break; sleep 2; done
 ros python3 "$REPO/amr_nav/amr_task.py" auto --in-slot 1 2>&1 | tee "$LOG/task.log"
@@ -45,3 +46,4 @@ if [ -n "$ISAAC" ]; then
     grep "^RESULT" "$LOG/isaac.log" || echo "RESULT 없음"
 fi
 grep -o "data: .*" "$LOG/amr_state.log" | tr '\n' ' '; echo
+python3 "$REPO/amr_nav/lane_trace.py" report "$LOG/lane_trace.jsonl" | tee "$LOG/lane_trace.txt" || true
