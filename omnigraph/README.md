@@ -75,7 +75,7 @@ amr_nav/run_cycle.sh --nodes-only
 | `CN7_SCENE_DIR` / `CN7_OMNIGRAPH_DIR` | `scene/` / `/tmp/cn7_build/omnigraph` | 빌드·실행 | 장면 폴더 / 빌더 코드만 Isaac에 보낼 때(`__file__`을 못 쓸 때) 저장소의 omnigraph 폴더 |
 | `CN7_CELL_ONLY_PHYSICS` | 끔 | 실행 | 셀 입구 전 물리 차·허브 키네마틱 |
 | `CN7_VIS_DIAG` | `0` | 실행 | >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그 |
-| `CN7_FASTEN_LOG` | 미설정 | 실행 | 지정한 JSONL 경로에 설비 시드, 체결 요청·결과, 상태 전환과 비전 시도 기록을 추가한다. 부모 폴더는 실행 전에 만든다. |
+| `CN7_FASTEN_LOG` | 미설정 | 실행 | 지정한 JSONL 경로에 시드, B 도킹, 체결 상태·결과, 비전 시도, 5축 스핀들 명령·누적 회전량·이송 오차를 기록한다. 부모 폴더는 실행 전에 만든다. |
 | `CN7_TEST_CELL_SEED` | 없음(Play마다 새 시드) | 실행 | 비교 시험 재현용 설비 시드(허브 위상·타이어 회전각이 그 시드로 고정) |
 | `CN7_VISION_SAVE_RECOVERED` | 끔 | 실행 | `1`: 깊이 재검출한 스터드가 합의에 쓰이면 그 RGB-D를 `CN7_OUT_DIR/vision_recovered/`에 남김(재검출은 기본 끔, `pose_estimator.DEPTH_RECOVERY`) |
 | `CN7_FABRIC` | 끔 | 실행 | PhysX → Fabric, USD 쓰기 끔 |

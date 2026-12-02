@@ -55,8 +55,11 @@
 
 - 이후 통합 실행의 원본은 `raw/08_current_integrated/<실행>/`에 둔다. `meta.json`에 기준 커밋과 설정, `instrumentation.patch`에 실행 전 계측 변경, `mount-config.json`과 `cell-runtime.json`에 설정 사본을 남긴다.
 - `fasten.jsonl`의 `plant`, `job_requested`, `controller_state`, `vision`, `job_result`에서 시드·로봇·코너별 시도·성공/실패를 확인한다. `sim_s`는 설비가 시작한 뒤의 물리 시간이다. `isaac.log`와 `result.json`은 전체 실행의 종료 판정과 함께 확인한다.
+- 5축 동시 구동은 `fasten.jsonl`의 `spindle_sample`에서 코너별 `phase_s`, `command_deg_s`, `turns`, `axial_feed_error_mm`를 확인한다. 배열은 스핀들 0–4 순서다. `turns`는 관측 회전량이며 속도 명령은 `command_deg_s`다. `cell_phase`에 B 도킹 시점을 기록하고, `timeline_s`는 전체 실행의 `RESULT.sim_s`와 같은 Isaac 타임라인을 사용한다.
 - `20261202-193020-5iVp0x` (`730ada2`, 시드 `1350363886`): AMR은 B 도킹까지 완료했다. `sequencer.log`의 FL 집기 `fail:vision` 이후 출고 대기가 시간 초과됐다. `fasten.jsonl`에는 설비 시드와 체결 로봇의 초기 상태 두 건이 있다. 체결 요청과 Isaac 최종 `RESULT`는 기록되지 않았다.
 - `20261202-195834-GHT3eT` (`e67008f`, 같은 시드): 별도 작업 트리에 로컬 RS080N 장착 자산이 없어 설비 생성 중 종료됐다. 실패 원인과 초기 기록은 해당 실행 폴더의 `result.json`, `isaac.log`, `fasten.jsonl`에 있다.
+- `20261202-204451-rcdOXt` (`f14ee3c`, 같은 시드): 새 `bring` 요청이 기존 `discharge` 시간 초과 상태 때문에 거절됐다. `task.log`에 거절 사유, `fasten.jsonl`에 초기 상태와 체결 요청 두 건만 기록됐다.
+- `20261202-210349-uR90Qd` (`f14ee3c` + 계측 패치, 시드 `1350363886`): 새 ROS 도메인 197에서 시작했다. 종료 판정과 원본 파일 목록은 실행 종료 뒤 `result.json`과 상위 인덱스에서 확인한다.
 
 ## 다음 작업 우선순위
 

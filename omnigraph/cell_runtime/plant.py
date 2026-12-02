@@ -229,8 +229,11 @@ class CellPlant:
             self.units[side].command()
         for side in ("L", "R"):
             # 전륜 체결 뒤에도 PARK로 돌아간다: 그 다음이 캐리지 이동(P+ → P0)이라 팔이 차 옆에 남으면 안 된다
-            self.fasten[side] = F.FastenController(F.FastenTask(self.stage, "F" + side), autostart=False,
-                                                   return_to_park=True)
+            controller = F.FastenController(F.FastenTask(self.stage, "F" + side), autostart=False,
+                                            return_to_park=True)
+            self.fasten[side] = controller
+            if self.fasten_log:
+                controller.run_down_evidence = self._spindle_recorder(side, controller)
         from .vision_fasten import VisionFasten           # 손목 D455 비전 체결(CN7_FASTEN_VISION=0이면 참값)
         self.vision = {side: VisionFasten(f, self.env.DT) for side, f in self.fasten.items()}
         self.stations = {s.name: s for s in env.cell.stations}
@@ -419,6 +422,7 @@ class CellPlant:
         self._show(True)
         self.active = True
         self.phase = STATION
+        self.record_fasten("cell_phase", phase=STATION)
         carb.log_warn("[CellGraph] B 도킹: 물리 설비로 교대")
         if self.inspection is None:                         # 첫 차는 Play 직후(bind) 이미 시작했다
             self._start_inspection()
@@ -904,12 +908,22 @@ class CellPlant:
                                previous_state=previous[2] if previous else None,
                                controller=controller.result())
 
+    def _spindle_recorder(self, side, controller):
+        def record(phase_s, command, turns, feed_error):
+            self.record_fasten(
+                "spindle_sample", side=side, corner=controller.task.corner, phase_s=phase_s,
+                command_deg_s=command.tolist(), turns=turns.tolist(),
+                axial_feed_error_mm=(feed_error * 1000).tolist(),
+            )
+        return record
+
     def record_fasten(self, event, **fields):
         """Write optional evidence outside the control path's decisions."""
         if not self.fasten_log:
             return
         try:
-            row = {"event": event, "sim_s": self.env.t if self.env is not None else None, **fields}
+            row = {"event": event, "sim_s": self.env.t if self.env is not None else None,
+                   "timeline_s": self._now(), **fields}
             with open(self.fasten_log, "a", encoding="utf-8") as log:
                 log.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
         except (OSError, TypeError, ValueError) as error:
