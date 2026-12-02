@@ -75,6 +75,7 @@ class Sequencer(Node):
         self.loop = loop                       # GUI용: 끝나거나 실패해도 종료하지 않고 다음 Play를 기다림
         self.last_t = 0.
         self.pubs, self.queues, self.waiting = {}, {}, {}
+        self.hold_until, self.held = {}, set()        # name -> 다시 보낼 수 있는 시각, 기다림을 알린 명령
         for name in ROBOTS + RAILS:
             kind, side = name.split("_")
             base = f"/rail/{side}" if kind == "rail" else f"/{kind}_robot/{side}"
@@ -160,6 +161,15 @@ class Sequencer(Node):
             self.waiting[name] = None
             self.queues[name].appendleft(waiting[0])
             return
+        if ":".join(parts[2:]) == "fail:not_at_pick" and parts[1] in ("prepare", "wait_tire", "pick"):
+            # 배출구 판별을 통과(불량은 교체 통과)하기 전에는 장착 로봇이 집지 않는다: 1 s 뒤 다시 보낸다
+            if waiting[0] not in self.held:
+                self.held.add(waiting[0])
+                self.say("%s 타이어 판별 통과 대기 → 1 s마다 다시 보냄" % waiting[0])
+            self.waiting[name] = None
+            self.queues[name].appendleft(waiting[0])
+            self.hold_until[name] = self.now() + 1.0
+            return
         self.say("%s %s %s (%.1f s)" % (name, waiting[0], ":".join(parts[2:]), self.now() - waiting[1]))
         self.waiting[name] = None
         if result == "done":
@@ -174,6 +184,8 @@ class Sequencer(Node):
     def pump(self):
         for name, queue in self.queues.items():
             if self.waiting[name] is None and queue:
+                if self.now() < self.hold_until.get(name, 0.0):
+                    continue
                 pub = self.pubs[name]
                 if pub.get_subscription_count() == 0:
                     continue                   # 그래프 구독 노드와 아직 연결 전
