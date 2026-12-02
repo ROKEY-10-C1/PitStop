@@ -1,7 +1,6 @@
 """Mount control in the team cell, shared by phase 1 and phase 2.
 
-Phase 1 ran it standalone (mount_bench.py, removed 2026-12-01). The control is split
-in two parts so the phase-2 ROS 2 run (cell_mount_ros2.py) can drive it step by step:
+The OmniGraph rail cell (omnigraph/cell_runtime) drives it step by step (standalone runners removed 2026-12-02):
 
 - CellEnv: the rail cell map with the flat belt and mount robots, the car docked once at B (it does not move),
   cameras/recording, PhysX stepping at 240 Hz. This is the "robot controller and
@@ -12,8 +11,7 @@ in two parts so the phase-2 ROS 2 run (cell_mount_ros2.py) can drive it step by 
   run_cycle() chains them exactly as phase 1 does.
 
 Split from phase 1 with identical events (seed 42, TS-22); since then it carries the 11/28 fixes (pick wrist family,
-grip check, jam retry backs off the pilot, pilot-zone lateral rate). Run alone:
-    ~/isaacsim/python.sh wheel_mount_sim/mount_control.py [--seed N] [--side both|left|right] [--no-video] [--out DIR]
+grip check, jam retry backs off the pilot, pilot-zone lateral rate).
 
 2026-11-30: 한 파일(1822줄)을 나눴다. 이 모듈은 예전 이름을 그대로 내보낸다(`MC.MountSide`, `MC.CellEnv`, `MC.process` …):
     control_base  설정 상수, Profile, StopSide, _late_imports

@@ -80,7 +80,7 @@ amr_nav/run_cycle.sh --nodes-only
 | `CN7_RECORD` / `CN7_RECORD_MAX_S` / `CN7_REPLAY_DIR` / `CN7_REPLAY_SPEED` | 끔 / 400 / `docs/replay` / 1.0 | 실행 | 녹화 후 재생(GUI) |
 | `CN7_PHYSX_PROFILE` / `CN7_KIT_PROFILE` / `CN7_PROFILE_STOP_S` | 끔 | 실행 | 속도 측정(`docs/troubleshooting/performance.md`) |
 
-- `run.sh`가 `MOUNT_FIXED=1`, `CELL_CONFIG=wheel_mount_sim/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘).
+- `run.sh`가 `CELL_CONFIG=wheel_mount_sim/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘). 장착은 항상 고정 셀(레이저 정렬)이다.
 - 설비 시드는 Play마다 무작위(로그 `설비 시드 N`): 벨트 위 타이어 회전각이 매번 다르고, 장착 로봇은 집기(손목 카메라 모델)·정렬(측정 + 레이저)을 매번 잰다(2026-12-01, 예전 고정 셀은 36° 고정 + 티칭).
 - GUI에서 장착 로봇 그리퍼에 레이저 프로파일러 2대·D405 외형이 붙고, 레이저 빔은 정렬 중, 'Wrist RGB 왼쪽/오른쪽' 창(320×200)은 카메라가 켜진 동안만 보인다(`cell_runtime/sensors.py`).
 - 헤드리스는 AMR 경로 끝(충전 칸 주차, 성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다. `--until-placed`면 출고 칸에 내려놓을 때 끝낸다(빈 AMR 충전 칸 이동 생략). 시퀀서는 `charging`을 받으면 성공으로 끝난다.

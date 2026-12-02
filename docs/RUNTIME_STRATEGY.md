@@ -54,7 +54,7 @@
 | ⑨ 중앙 DB | 모든 Isaac PC의 기록을 한곳에 보관, 대시보드·분석의 원본 | 제어에 끼어들기 |
 
 ### 인터페이스 규칙
-- 토픽 이름과 메시지 형식은 한 곳에서 정의한다. 지금은 `wheel_mount_sim/ros2_config.py`(장착)와 `omnigraph/README.md`(셀)로 나뉘어 있다. 셀 전체 계약 파일 하나로 합치고, Isaac 쪽과 ROS2 노드가 같이 읽는다.
+- 토픽 이름과 메시지 형식은 한 곳에서 정의한다. `cn7_common/contract.py`(셀 전체 계약)를 Isaac 쪽과 ROS2 노드가 같이 읽는다(장착 단독 `ros2_config.py`는 2026-12-02에 지웠다).
 - 로봇 단계 명령은 지금 형식(`<wheel>:<step>` → `<wheel>:<step>:done|fail:<r>|busy`)을 유지한다. 형식이 굳으면 ROS2 action(목표·피드백·취소)으로 옮기는 것을 검토한다.
 - 단계가 끝날 때 ②가 `/cell/step_result`(JSON: `run_id`, `seed`, `sim_time`, actor, wheel, step, attempt, result, fail_code, metrics)를 1번 발행한다. 상태 토픽(done/fail)은 제어용, step_result는 기록용으로 나눈다.
 - 시간은 모두 `/clock` 기준 sim time. DB의 `started_at`만 벽시계 시간이다.

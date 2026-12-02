@@ -8,8 +8,6 @@
     /fasten_robot/<side>/...   같은 형식, step = tighten | reload
     /rail/<side>/cmd           "<P+|P0>:move"
     /rail/<side>/state         "<pos>:move:done" | "<pos>:move:fail:<reason>" | "<pos>:move:busy"
-
-wheel_mount_sim/ros2_config.py는 장착 단독 ROS 2 실행용이다(/Parking 한 번: 차 B 도킹, 로봇 P+에서 전륜).
 """
 
 WHEELS = ("FL", "FR", "RL", "RR")

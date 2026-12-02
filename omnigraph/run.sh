@@ -15,7 +15,6 @@ export LD_LIBRARY_PATH="$LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export PYTHONUNBUFFERED=1
 # 장착 셀은 검증된 고정 셀(티칭 + 레이저)로 돈다. wheel_cell 모듈이 import될 때 읽으므로 시작 전에 정한다.
 REPO="$(dirname "$HERE")"
-export MOUNT_FIXED="${MOUNT_FIXED:-1}"
 export CELL_CONFIG="${CELL_CONFIG:-$REPO/wheel_mount_sim/config/fixed.json}"
 if [ "${1:-}" = "--isaac" ]; then
     shift

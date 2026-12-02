@@ -22,13 +22,10 @@ Isaac Sim에서 CN7 차체 이송, 휠 장착, 너트 체결을 개발하고 검
 저장소 루트에서 실행한다. Isaac Sim 설치 경로가 다르면 해당 설치의 `python.sh`를 사용한다.
 
 ```bash
-# 전체 조립 셀
-./wheel_cell/run.sh
-
-# 좌전륜 장착 단독 시험 (실행 방법은 wheel_mount_sim/README.md)
-
-# 좌전륜 D455 비전 체결 시험
-isaac_python -B wheel_fasten_sim/main.py
+# 통합 셀(장착·체결·AMR): Isaac 내장 ROS
+./omnigraph/run.sh --build --gui --play
+# 다른 터미널(시스템 ROS): 지도·mission·셀 시퀀서
+amr_nav/run_cycle.sh --nodes-only
 ```
 
 ## 커밋 메시지

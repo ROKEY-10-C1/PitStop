@@ -19,7 +19,7 @@ import numpy as np
 _VISION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                        "wheel_mount_sim", "vision")
 CAMERA_PHASES = ("approach", "descend")
-APPROACH_MM = float(os.environ.get("MOUNT_APPROACH_GAP_MM", "34"))   # 스터드 위상 확인 거리(control_base.APPROACH_GAP과 같은 값)
+APPROACH_MM = 34.0   # 스터드 위상 확인 거리(control_base.APPROACH_GAP과 같은 값)
 PICK_CENTER_MM = 1.                         # 집기 창: 그리퍼 중심–타이어 중심(D405) 수평 어긋남 완료 기준
 HOLD_S = 1.5                                # 카메라 구간이 끝난 뒤에도 창을 더 보이는 시간(물리 s)
 LASER_PHASES = ("align",)                   # 빨간 빔(측정)은 정렬 동안만
@@ -34,7 +34,7 @@ PILOT_CLEAR_MM = .08                        # 파일럿–보어 반경 여유(p
 
 class MountSensors:
     def __init__(self, stage, units, gui, cams=None, lasers=None):
-        """cams·lasers: 이미 만든 측정 센서(단독 시험 셀 wheel_mount_sim/mount_test.py가 넘김). 없으면 여기서 만든다."""
+        """cams·lasers: 이미 만든 측정 센서(넘기면 그대로 씀). 없으면 여기서 만든다."""
         if _VISION not in sys.path:
             sys.path.insert(0, _VISION)
         from gripper_camera import D405Rig, GripperCamera

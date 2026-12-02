@@ -179,7 +179,7 @@ class GripperCamera:
     def capture_frames(self, RG, oG, hold=None, max_steps=120):
         """비동기 촬영(통합 셀, 2026-12-01): 카메라를 그리퍼 자세에 두고 켠 뒤 물리 스텝을 넘기며(로봇은 hold()로 제자리) 새 렌더
         프레임을 기다린다. OmniGraph 안에서는 렌더를 직접 돌릴 수 없어서다. generator, 반환은 grab()과 같다.
-        단독 실행(시험 셀 wheel_mount_sim/mount_test.py, app 있음)은 그 자리에서 렌더해 찍는다(grab)."""
+        app이 있으면 그 자리에서 렌더해 찍는다(grab)."""
         if self.app is not None:
             shot = self.grab(RG, oG)
             if hold is not None:

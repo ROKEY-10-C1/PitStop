@@ -38,7 +38,7 @@ class CellEnv:
             mount_dx = 0. if self.attached else process.WHEELBASE   # standalone: carriage at P+ (front wheels)
         # car body dynamic on the lift pads (AMR deck and lift kinematic = held by the locked dock clamps,
         # assets/README.md 2026-11-28); default kinematic as phase 1
-        self.car_dynamic = (os.environ.get("MOUNT_CAR_DYNAMIC", "0") == "1") if car_dynamic is None else car_dynamic
+        self.car_dynamic = bool(car_dynamic)
 
         if not self.attached:
             ctx = omni.usd.get_context()
@@ -49,10 +49,6 @@ class CellEnv:
                 app.update()
             stage = ctx.get_stage()
             stage.SetEditTarget(stage.GetSessionLayer())
-            if os.environ.get("MOUNT_FLAT_BELT", "0") == "1" and not L.flat_belt(stage):   # 장면에 이미 있으면 그대로
-                # 반복 벤치(wheel_mount_sim/bench): 레일 셀과 같은 일체형 평벨트(끝 센서로 전체 정지), 정지점은 이 고정
-                # 로봇 앞(레일 셀과 베이스 기준 같은 거리). 기본은 예전 롤러 + V 정지판(2026-11-30)
-                L.author_flat_belt(stage, L.MOUNT_BASE_X+mount_dx+L.PICK_DX)   # 장착 로봇 앞(캐리지 위치 반영)
             graph = stage.GetPrimAtPath("/World/CellGraph")
             if graph:
                 graph.SetActive(False)
@@ -66,7 +62,7 @@ class CellEnv:
             for prim in Usd.PrimRange(stage.GetPrimAtPath("/World/Live/MountSim")):
                 if prim.HasAPI(UsdPhysics.RigidBodyAPI) or prim.GetName().startswith(("link", "Tool", "Jaw")):
                     PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr(0.)
-        no_sleep = os.environ.get("MOUNT_NO_SLEEP", "0") == "1"
+        no_sleep = False
         if no_sleep:                       # mount arms never sleep (articulation root)
             for info in cell.mount_arms.values():
                 prim = stage.GetPrimAtPath(info["root"])
@@ -106,7 +102,7 @@ class CellEnv:
                 "hub_right": self._camera("/World/MountCams/HubRight", (hub_x+.9, -2.05, 1.25), (hub_x, -.79, .94), 24.)})
             # close-ups of the hub face, pilot and studs: low and in front of the tire, looking up into the gap
             # between the wheel pad and the hub face (MOUNT_ZOOM="dx,dy,dz,focal" to adjust)
-            zx, zy, zz, zf = (float(v) for v in os.environ.get("MOUNT_ZOOM", ".12,.52,.27,30").split(","))
+            zx, zy, zz, zf = .12, .52, .27, 30.
             for st in cell.stations:
                 if st.hub[0] <= 0:
                     continue
@@ -118,7 +114,7 @@ class CellEnv:
                 from pxr import UsdLux
                 lamp = UsdLux.SphereLight.Define(stage, f"/World/MountCams/{lab}_lamp")
                 lamp.CreateRadiusAttr(.05)
-                lamp.CreateIntensityAttr(float(os.environ.get("MOUNT_ZOOM_LAMP", "60000")))
+                lamp.CreateIntensityAttr(60000.0)
                 UsdGeom.Xformable(lamp).AddTranslateOp().Set(Gf.Vec3d(hub_x+zx+.05, hy+st.side*(zy-.08), process.HUB_Z+zz+.10))
         self.replay_mode = replay
         if gui:
@@ -128,10 +124,7 @@ class CellEnv:
         if video:
             import omni.replicator.core as rep
             self.rep = rep
-            only = [c for c in os.environ.get("MOUNT_CAMS", "").split(",") if c]
             for k, path in self.cams.items():
-                if only and k not in only:
-                    continue
                 rp = rep.create.render_product(path, (960, 540))
                 a = rep.AnnotatorRegistry.get_annotator("rgb")
                 a.attach(rp)

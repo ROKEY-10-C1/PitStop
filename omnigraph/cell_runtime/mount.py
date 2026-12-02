@@ -1,7 +1,7 @@
 """장착 로봇 칸 — mount_control.MountSide 단계를 ROS2 명령 하나씩 실행한다.
 
 토픽 계약은 cn7_common/contract.py: "<wheel>:<step>" → "<wheel>:<step>:done|fail:<reason>|busy".
-단계 매핑은 standalone ROS2 실행(wheel_mount_sim/cell_mount_ros2.py step_program)과 같다:
+단계:
     prepare, wait_tire, pick(측정+집기), transfer, align, insert, release(놓고 후퇴), home, judge
 허브 쪽 단계(transfer, align, insert, release)는 로봇이 그 바퀴 작업 위치에 있을 때만 받는다(plant.hub_ready):
 캐리지 P+(FL·FR)·P0(RL·RR).

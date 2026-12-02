@@ -107,7 +107,7 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         Rf, _ = self.pose(self.prefix+"/Arm/link6")
         g = np.array([0., 0., -9.81])
         loads = [(below+m_rcc)*float(g@Rf[:, 0]), below*float(g@Rf[:, 1])]
-        free = c.get("rcc_free", os.environ.get("MOUNT_RCC_FREE", "xy"))   # which slides float when released
+        free = c.get("rcc_free", "xy")   # which slides float when released
         for n, i in enumerate(self.rcc):
             k[0, i] = kl if (locked or "xy"[n] not in free) else ku
             self.rcc_target[n] = -loads[n]/k[0, i]

@@ -2,44 +2,24 @@
 
 ## 실행
 
-저장소 루트에서 실행한다.
+체결은 통합 셀에서만 돈다(2026-12-02, 단독 실행기 `main.py`·모니터 `monitor.py`·최적화 `optimization/`는 지웠다. 예전 실행은 커밋 `c5196dd` 이전에서 확인).
 
 ```bash
-isaac_python -B wheel_fasten_sim/main.py
+./omnigraph/run.sh --build --gui --play     # 셀(Isaac 내장 ROS)
+amr_nav/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서(시스템 ROS)
 ```
 
-단독 시험은 RS080N과 144 mm 5축 헤드에 장착한 손목 D455로 한 바퀴를 체결한다. 기본 대상은 좌전륜이다. `config.py`의 `VISION_CORNER`로 `FL`, `FR`, `RL`, `RR` 중 하나를 지정할 수 있다. 후륜 시험은 조립된 타이어를 해당 허브에 가조립한 장면에서 시작한다. GUI 없이 실행하려면 `--headless`를 붙인다. RGB-D 렌더에는 CUDA 지원 GPU가 필요하다.
-
-단독 비전 체결의 RUN_DOWN 설정은 960 RPM, 감속 계수 4800이다. 통합 셀은 공통 기본 설정인 240 RPM, 감속 계수 1800을 사용한다.
-
-GUI에서 관측 자세로 이동할 때 RGB·Depth 모니터가 자동으로 열린다. 모니터는 시스템 Python과 ROS 2 Jazzy를 사용하고 Isaac Sim과 같은 ROS 도메인·RMW·DDS 설정을 상속한다. 시스템 Jazzy 환경은 모니터 자식 프로세스에서 로드한다. 모니터를 닫거나 시작·발행에 실패해도 단독 체결은 계속된다. 이 자동 실행은 단독 비전 체결에만 적용한다. **Stop → Play**와 재관측은 기존 창을 재사용한다. 체결 완료 후에도 마지막 관측 영상과 결과가 남으며, Isaac Sim 종료 시 자동으로 열린 창도 닫힌다. `--headless` 실행은 모니터 창을 열지 않는다.
-
-별도 모니터가 필요한 경우 같은 ROS 도메인과 DDS 설정의 Bash에서 직접 실행할 수 있다.
-
-```bash
-ros_set
-/usr/bin/python3 -B wheel_fasten_sim/monitor.py
-```
-
-모니터는 `/vision/fasten/frame`에서 체결에 사용한 RGB·Depth, 검출점과 PCD 정합 좌표를 받고, `/vision/fasten/state`에서 체결 상태를 받는다. 노란 오각형은 최종 3프레임 합의가 나오면 체결 목표로 채택한 배열을 표시한다. 모니터는 포즈 추정을 다시 수행하지 않는다. GUI의 **Pause → Play**는 이어서 실행하고, **Stop → Play**는 새 장면과 장전 상태로 HOME에서 다시 시작한다.
-
-첫 관측 위치는 B 도킹의 설계 위치와 차축·윤거·허브 높이에서 계산한다. 실제 허브 위치는 RGB·Depth 관측으로 추정한다.
+첫 관측 위치는 B 도킹의 설계 위치와 차축·윤거·허브 높이에서 계산한다. 실제 허브 위치는 손목 D455 RGB·Depth 관측으로 추정한다.
 
 3프레임 합의에 실패하면 스터드가 3개 이상 검출되고 정합 오차가 작은 프레임들에서 허브 중심을 구한다. 두 프레임 이상에서 중심이 2 mm 이내로 일치할 때 카메라의 수평·수직 위치를 회당 최대 12 mm 보정한다. 보정량이 0.5 mm 미만이면 현재 위치에서 재촬영한다. 허브를 향한 수평 진입축, 축 방향 관측 거리와 0° 위상을 유지한다. IK·관절 한계·충돌 경로를 확인하고 정지한 뒤 최대 두 번 재촬영한다. 각 촬영 배치에서 새 RGB·Depth 세 프레임이 합의해야 체결을 시작한다.
 
-모니터는 고정된 두 영상 영역과 공정 단계, 검출·합의 횟수, 프레임 간 위치·축·위상 편차를 표시한다. 초록 점은 실측 검출점, 회색 점선은 개별 프레임 정합, 노란 실선은 최종 합의 목표다. 중앙 보정 중에는 이동 방향을 표시하고, 체결 중에는 마지막 관측을 정지 영상으로 남긴다. 최종 안착 오차의 시뮬 측정값은 비전 합의 편차와 별도로 표시한다.
-
-허브 World XYZ·쿼터니언, 정합 RMSE, 스터드별 오차 및 시도별 결과는 `VISION_RESULT`의 `observation_attempts`에서 확인한다. 한글 화면에 시스템 Pillow와 Noto Sans CJK 글꼴을 사용한다.
-
 ## 공정과 모듈
 
-좌우 체결 로봇은 차량 쪽을 향한 수평 진입축과 World +Z를 향한 소켓 1(`Axis_1`)을 공통 HOME 기준으로 사용한다. FK로 구한 기존 플랜지 위치를 기준으로 IK를 풀고, 물리 시작 전에 USD 관절 상태와 Drive 목표를 같은 각도로 기록한다. 최적화·통합 체결은 첫 접근 전에 기존 PARK를 경유한다. 손목 카메라 프리뷰는 HOME에서 0° 위상을 유지하며 관측점으로 이동한 뒤 검출한 스터드에 맞춰 접근한다. Isaac Sim GUI에서 통합 USD를 직접 열 경우 `./omnigraph/run.sh --build`로 장면을 갱신한다.
+좌우 체결 로봇은 차량 쪽을 향한 수평 진입축과 World +Z를 향한 소켓 1(`Axis_1`)을 공통 HOME 기준으로 사용한다. FK로 구한 기존 플랜지 위치를 기준으로 IK를 풀고, 물리 시작 전에 USD 관절 상태와 Drive 목표를 같은 각도로 기록한다. 통합 체결은 첫 접근 전에 기존 PARK를 경유한다. 손목 카메라는 HOME에서 0° 위상을 유지하며 관측점으로 이동한 뒤 검출한 스터드에 맞춰 접근한다. Isaac Sim GUI에서 통합 USD를 직접 열 경우 `./omnigraph/run.sh --build`로 장면을 갱신한다.
 
-단독·최적화 시험의 전륜 가조립은 임시 Fixed Joint로 유지하며 안착 시 기존 휠 고정 관절로 교체한다.
+`fastening.py`는 공통 상태 머신과 모션, `vision.py`는 촬영과 프레임 합의, `vision_session.py`는 손목 D455·브래킷 장착을 담당한다. 관측 거리는 `config.py`에서 0.26 m로 설정한다. `assets/`에는 로봇·헤드·D455 모델이 있고 `modeling/`에는 소형 헤드 모델 생성이 있다. 소형 헤드 USD는 기존 `wheel_fasten.usda`를 기반 레이어로 사용한다.
 
-`main.py`는 D455 단독 체결의 진입점, `fastening.py`는 공통 상태 머신과 모션, `vision.py`는 촬영과 프레임 합의·전송, `monitor.py`는 화면 표시를 담당한다. 관측 거리는 `config.py`에서 0.26 m로 설정한다. `assets/`에는 로봇·헤드·D455 모델이 있고 `modeling/`과 `optimization/`에는 모델 생성과 성능 시험이 있다. 소형 헤드 USD는 기존 `wheel_fasten.usda`를 기반 레이어로 사용한다.
-
-단독 시험에서는 `vision_session.py`가 World와 물리 루프를 관리한다. 통합 셀은 로봇별 컨트롤러의 `request_fasten(corner)`, `request_reload()`, `result()`를 사용한다. 초기 체결을 외부에서 시작하려면 `autostart=False`로 생성한다. 통합 셀도 손목 D455로 체결한다(`omnigraph/cell_runtime/vision_fasten.py`): 장면 생성(`omnigraph/build_cell_graph.py` → `author_wrist_camera`)이 단독 시험과 같은 손목 D455·브래킷을 체결 로봇 두 대에 달고, 런타임은 `link_6` 아래 손목 카메라(UsdGeom.Camera, 이름에 Color가 든 것 우선)를 찾아 쓰며, 관측 자세는 그 카메라의 실제 장착 위치에서 계산한다(광축이 체결 축과 1° 넘게 어긋나면 실패). 카메라가 없으면 참값으로 넘어가지 않고 `fail:vision`. 컨트롤러가 SETTLE에서 접근하기 직전에 공칭 허브(B 도킹) 앞 관측 자세로 옮겨 GUI가 그린 RGB-D 프레임으로 3프레임 합의한 뒤 `vision.start_fastening`으로 넘긴다. 합의 실패는 허브 중심 보정으로 최대 2회 재관측하고, 그래도 안 되면 그 체결을 `fail:vision`으로 끝낸다. 렌더하지 않는 실행이거나 예전 참값 체결이 필요하면 `CN7_FASTEN_VISION=0`. 물리 단위는 m·s이고 내부 각도는 rad, USD 드라이브는 deg·deg/s, USD 쿼터니언은 wxyz 순서다.
+통합 셀은 로봇별 컨트롤러의 `request_fasten(corner)`, `request_reload()`, `result()`를 사용한다. 초기 체결을 외부에서 시작하려면 `autostart=False`로 생성한다. 통합 셀도 손목 D455로 체결한다(`omnigraph/cell_runtime/vision_fasten.py`): 장면 생성(`omnigraph/build_cell_graph.py` → `author_wrist_camera`)이 손목 D455·브래킷(`vision_session.setup_observation`)을 체결 로봇 두 대에 달고, 런타임은 `link_6` 아래 손목 카메라(UsdGeom.Camera, 이름에 Color가 든 것 우선)를 찾아 쓰며, 관측 자세는 그 카메라의 실제 장착 위치에서 계산한다(광축이 체결 축과 1° 넘게 어긋나면 실패). 카메라가 없으면 참값으로 넘어가지 않고 `fail:vision`. 컨트롤러가 SETTLE에서 접근하기 직전에 공칭 허브(B 도킹) 앞 관측 자세로 옮겨 GUI가 그린 RGB-D 프레임으로 3프레임 합의한 뒤 `vision.start_fastening`으로 넘긴다. 합의 실패는 허브 중심 보정으로 최대 2회 재관측하고, 그래도 안 되면 그 체결을 `fail:vision`으로 끝낸다. 렌더하지 않는 실행이거나 예전 참값 체결이 필요하면 `CN7_FASTEN_VISION=0`. 물리 단위는 m·s이고 내부 각도는 rad, USD 드라이브는 deg·deg/s, USD 쿼터니언은 wxyz 순서다.
 
 ## 검증과 한계
 
