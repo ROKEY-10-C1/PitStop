@@ -258,3 +258,14 @@ def test_drive_scale_zero_holds():
         d.command(.5, .2, .1)
         d.step(pose, .01, 0.)
     assert pose == [0., 0., 0.]
+
+
+def test_near_axis_and_creep():
+    """near: 진행 방향을 몸체 주축으로, 정밀 도킹 속도는 제자리 고리(2026-12-02 출고 칸 펜스 정지)."""
+    from cell_runtime import safety as S
+    fence = [(1.8 + .27, y) for y in (.6, 1.0, 1.4, 1.8, 2.2)]           # 차 앞 0.27 m, 진행 방향(+y)과 나란한 펜스
+    assert S.judge(fence, BODY, (.036, .3), .25, "near")[0] == "clear"    # 7° 기울어도 축 방향으로
+    assert S.judge(fence, BODY, (.036, .3), .25, "full")[0] == "stop"     # full은 그대로 속도 방향
+    assert S.judge(fence, BODY, (.002, .002), .25, "near")[0] == "clear"  # 정밀 도킹: 고리 0.2 m 밖
+    assert S.judge([(1.8 + .15, 0.)], BODY, (.002, .002), .25, "near")[0] == "stop"
+    assert S.judge([(0., .44 + .3)], BODY, (.036, .3), .25, "near")[0] == "stop"   # 앞 사람은 그대로 정지

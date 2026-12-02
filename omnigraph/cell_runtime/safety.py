@@ -13,6 +13,7 @@
     near   칸 진입·도킹 같은 근접 작업. 보호 구역만(경고 없음). 설계는 외형 앞 0.15 m였으나 그러면 1 m/s에서
            제동 거리(2 m)를 못 덮는다 → 보호 길이는 full과 같게 둔다. 장면 구조물(받침대·벽)은 충돌체가 없어
            라이다에 안 보이므로 근접 작업에서 구조물을 뺄 필요도 없다(2026-11-30 scene/에 PhysicsCollisionAPI 0개)
+           진행 방향은 몸체 주축으로 맞추고(NEAR_AXIS), 정밀 도킹 속도(NEAR_CREEP 이하)는 제자리 RING으로 본다
     cell   레일 셀 안 출차(B → 출구). full과 같되 옆 여유만 SIDE_MARGIN_CELL(정해진 경로 폭: 레일 로봇·출구 기둥
            사이). 차 옆 0.14 m를 지나는 레일 로봇이 옆 여유 0.2 m 안이라 매번 4 s 멈췄고(2026-12-01), 0.10 m에서는
            어긋난 차와 출구 기둥(y ±1.13 m)이 겹쳐 멈췄다(2026-12-02)
@@ -37,6 +38,11 @@ SELF_EPS = .03                   # 외형 안쪽(자기 몸·실은 차) 점 거
 CLEAR_S = 1.0                    # 두 구역이 이만큼 연속 비면 다시 출발 s
 SCAN_PERIOD = .08                # 스캔 주기 s (12.5 Hz, Gazebo·S300과 같음)
 MIN_SPEED = 1e-3                 # 이보다 느리면 제자리 동작으로 본다 (m/s)
+# near(칸 진입·차 밑 도킹)는 레인 축을 따라 움직인다. 2026-12-02 출고 칸 진입에서 진행 방향이 7°만 기울어도(옆 속도
+# 0.036/0.3) 2 m 앞 보호 구역이 옆으로 0.24 m 밀려 차 앞뒤 0.27 m의 칸 펜스에 걸렸고, 정밀 도킹(2 mm/s)에서는 속도 방향이
+# 제멋대로라 같은 펜스로 65 s 멈췄다. 그래서 near에서는 진행 방향을 몸체 주축으로 맞추고, 정밀 도킹 속도 이하는 제자리 고리로 본다.
+NEAR_CREEP = .03                 # near에서 이 속도 이하(정밀 도킹 최고 0.02 m/s)는 RING으로 판정 m/s
+NEAR_AXIS = .25                  # near에서 옆 성분이 주성분의 이 비율 이하면 주축 방향으로 본다
 FIELDS = ("full", "near", "cell", "idle")
 SCALE = {"clear": 1., "slow": SLOW_SCALE, "stop": 0.}
 
@@ -98,7 +104,12 @@ def judge(points, rect, vel, accel, field):
         return "clear", None
     vx, vy = vel
     speed = math.hypot(vx, vy)
-    moving = speed >= MIN_SPEED
+    moving = speed >= (NEAR_CREEP if field == "near" else MIN_SPEED)
+    if moving and field == "near":
+        if abs(vy) <= NEAR_AXIS * abs(vx):
+            vx, vy = math.copysign(speed, vx), 0.
+        elif abs(vx) <= NEAR_AXIS * abs(vy):
+            vx, vy = 0., math.copysign(speed, vy)
     ux = uy = nx = ny = front = t0 = t1 = stop_len = warn_len = 0.
     if moving:
         ux, uy = vx / speed, vy / speed              # 진행 방향
