@@ -208,6 +208,8 @@ def _corner(label):
 # ---- 창(모듈 수준): 실행 중에는 MountSensors가, 녹화 재생(omnigraph/replay.py)에서는 Player가 같은 함수로 띄운다
 UI = {}                                     # key → dict(title, path, px, py, on, text): 녹화기가 매 프레임 읽는다
 _WINDOWS = {}
+_WARM = {}                                  # key → 렌더를 켠 시각(창을 보이기 전 데우는 중)
+WARM_S = .6                                 # 렌더를 켠 뒤 창을 보이기까지(실제 s): 첫 검은·회색 프레임을 가린다
 
 
 def window(key, title, path, on, px, py, text=""):
@@ -230,15 +232,36 @@ def window(key, title, path, on, px, py, text=""):
         except Exception as error:
             carb.log_warn("[CellGraph] 센서 창 실패: %s" % error)
             return False
+        win.visible = False                                 # 아래에서 렌더를 데운 뒤 보인다
         item = _WINDOWS[key] = (win, label)
     win, label = item
     if on and label.text != text:
         label.text = text
-    if bool(win.visible) != bool(on):
-        win.visible = bool(on)
-        vp = getattr(win, "viewport_api", None)
+    vp = getattr(win, "viewport_api", None)
+    if not on:
+        _WARM.pop(key, None)
+        if win.visible:
+            win.visible = False
+            if vp is not None:
+                vp.updates_enabled = False
+    elif not win.visible:
+        # 2026-12-02 사용자: 'Wrist RGB R'을 켤 때마다 화면이 이상해짐. 앱 화면을 찍어 보니 렌더를 다시 켠 첫 프레임이
+        # 검거나(FPS 0) 회색으로 나왔고, 다시 뜬 창이 옛 자리(다른 창 위)에 겹쳤다. 그래서 렌더를 먼저 켜고 WARM_S 뒤에
+        # 정해진 2×2 자리에 보인다. 뷰포트 해상도는 창 크기로 줄인다(기본 1280×720을 렌더해 메인 화면 FPS를 깎았다).
+        import time
+        now = time.monotonic()
+        t0 = _WARM.setdefault(key, now)
         if vp is not None:
-            vp.updates_enabled = bool(on)
+            if not vp.updates_enabled:
+                vp.updates_enabled = True
+            try:
+                vp.resolution = (WIN_W, WIN_H)
+            except Exception:
+                pass
+        if now - t0 >= WARM_S:
+            _WARM.pop(key, None)
+            win.position_x, win.position_y, win.width, win.height = px, py, WIN_W, WIN_H
+            win.visible = True
     return True
 
 
