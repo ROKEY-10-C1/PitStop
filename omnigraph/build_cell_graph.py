@@ -681,7 +681,7 @@ def main():
         carb.log_warn("[CellGraph] ROS domain %d(기본값): 같은 LAN(10.10.0.x)에 다른 셀이 같은 domain으로 떠 있으면 "
                       "/clock·로봇 명령이 섞인다. 혼자 시험하면 CN7_ROS_DOMAIN으로 빈 domain을 쓴다(시퀀서도 같은 값)" % DOMAIN_ID)
     print("tick", PHYSICS_TICK if physics else PLAYBACK_TICK, "physics scene", scene)
-    print("robots", ", ".join(ROBOTS), "version", VERSION, "auto release", AUTO_RELEASE_S)
+    print("robots", ", ".join(ROBOTS), "version", VERSION)
 
 
 main()
