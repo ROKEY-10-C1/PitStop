@@ -33,20 +33,20 @@ def make_plan(r):
     out_slot = (r["slot_x"][0], -r["bay_y"], r["yaw"]["out"])
     charge = r["charge"]                        # 충전 칸 (x, y): AMR은 -x를 보고 선다(isaac/scene_build/build.charging_bays)
 
-    def step(name, target, lift, field="full", **extra):
+    def step(name, target, lift, field="full", world=True, **extra):
+        # world: 마커·재위치·정밀 맞춤 없이 월드 좌표(AMCL)로만 간다. B 정차만 마커 fine_dock(2026-12-03)
         # field: 안전 라이다 구역 세트(safety.py). near = 차 밑·도크 근접 작업(경고 구역 없음), idle = 서서 판정 쉼
-        return {"name": name, "target": target, "lift": lift, "field": field, **extra}
+        return {"name": name, "target": target, "lift": lift, "field": field, "world": world, **extra}
 
     # 레일 셀: B에 한 번 도킹하고 로봇이 레일로 전륜·후륜을 오간다.
-    cell = [step("B 정차", stops["B"], "work", report="docked", field="near"),
+    cell = [step("B 정차", stops["B"], "work", report="docked", field="near", world=False),
             step("B 작업 대기", stops["B"], "work", wait="B", field="idle"),
             # 받침대가 없으니 내리면서 바로 출발(work → carry는 다음 이동 중에 마저)
             step("언도크", stops["B"], "carry", report="undocked", field="near",
                  lift_tol=lift_gap(r, "work", "carry", 0.))]
-    # fine=True: 차 밑 정차는 마커 정밀 맞춤(0.5 mm)으로 끝낸다. 레인 정차(±20 mm)로 들면 차가 AMR 위에서
-    # 그만큼 어긋난다(2026-12-02 사용자: 어긋남이 생기는 걸 먼저 막아야 함)
+    # 12/03: 출발점~B 직전, B 출발~충전 칸은 월드 좌표만 쓴다(칸 진입의 마커 정밀 맞춤 fine 제거)
     full = [
-        step("입고 칸 진입", slot, "entry", field="near", fine=True),
+        step("입고 칸 진입", slot, "entry", field="near"),
         step("차 집기", slot, "stand", report="picked", field="near"),
         # 차가 받침대 위로 2 cm 넘게 뜨면 출발(나머지는 이동하면서 올림, 2026-11-30)
         step("이송 높이", slot, "carry", field="near", lift_tol=lift_gap(r, "carry", "stand", .02)),
@@ -58,7 +58,7 @@ def make_plan(r):
         step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),
         step("출고 통로", out_aisle, "carry"),
         step("출고 통로 회전", out_turn, "carry"),
-        step("출고 칸 진입", out_slot, "carry", field="near", fine=True),
+        step("출고 칸 진입", out_slot, "carry", field="near"),
         step("차 내려놓기", out_slot, "stand", report="placed", field="near"),
         # 행거가 차 밑에서 3 cm 내려가면 빠져나간다(나머지는 이동하면서 내림)
         step("행거 내림", out_slot, "entry", field="near", lift_tol=lift_gap(r, "stand", "entry", .03)),

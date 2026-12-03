@@ -170,6 +170,7 @@ class Mission(Node):
         self.trail = Path()
         self.trail.header.frame_id = 'map'
         self.estop = False
+        self.world_mode = False                 # 월드 좌표 구간: pose()가 마커를 보지 않음
         self.create_subscription(Bool, '/cell/estop', self.on_estop, latched)   # 관제 cc_gateway와 같은 QoS
         self.tf_buf = Buffer()
         TransformListener(self.tf_buf, self)
@@ -254,6 +255,8 @@ class Mission(Node):
     def pose(self):
         """주행 기준 위치: 정차점 마커 근처면 마커 판독, 아니면 AMCL(map→base_link)."""
         p = self.amcl_pose()
+        if self.world_mode:
+            return p                                   # 월드 구간: 마커를 보지 않는다
         return self.marker_pose(p) or p
 
     def amcl_pose(self):
@@ -706,9 +709,16 @@ class Mission(Node):
                     dock = self.dock(target, speed)
                 elif s['kind'] == 'follow':
                     self.limit_time(self.expected_time(target, speed))
-                    self.follow(s['name'], target, speed, self.lane_tol)
-                    self.relocalize()                  # 정차점 마커로 AMCL을 다시 맞춤
-                    if s.get('fine'):
+                    self.world_mode = bool(s.get('world'))
+                    try:
+                        self.follow(s['name'], target, speed, self.lane_tol)
+                    finally:
+                        self.world_mode = False
+                    if s.get('world'):
+                        pass                           # 월드 좌표만: 재위치·정밀 맞춤 없음
+                    else:
+                        self.relocalize()              # 정차점 마커로 AMCL을 다시 맞춤
+                    if s.get('fine') and not s.get('world'):
                         self.fine_stop(target)         # 차 밑 정차: 마커로 mm 맞춤(차가 AMR 위에서 어긋나지 않게)
                 self.deadline = None
                 for a in s['post']:
