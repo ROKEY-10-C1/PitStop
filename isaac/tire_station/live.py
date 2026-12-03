@@ -187,11 +187,54 @@ class LiveOutletInspection:
                 UsdGeom.Imageable(prim).MakeInvisible()
                 continue
             d = min(wait, self.speed * t) if p["passed"] is None else wait + self.speed * (now - p["passed"])
-            if d >= self.paths[p["name"]][-1][0]:
-                arrived.append(tid)
             UsdGeom.Imageable(prim).MakeVisible()
+            if d >= self.paths[p["name"]][-1][0]:
+                # 경로 끝(빌드 때 실제 타이어 자리)에 닿았다. 숨긴 실제 타이어는 그 사이 벨트를 타고 멈춤 자리까지 가 있어서,
+                # 여기서 프록시를 지우면 다른 타이어가 나타난 것처럼 보였다(2026-12-03 사용자). 실제 타이어의 현재 자세로
+                # 같은 속도로 따라가 겹친 뒤에 넘긴다.
+                if self._follow_real(p, prim, now):
+                    arrived.append(tid)
+                continue
             UsdGeom.Xformable(prim).GetOrderedXformOps()[0].Set(Gf.Vec3d(*self._at(p["name"], d)))
         return arrived
+
+    def _live(self, name):
+        """숨겨진 실제 타이어(휠 강체)의 현재 PhysX 자세: (위치 Vec3d, 회전 Quatd). 못 읽으면 None."""
+        try:
+            import omni.physx
+            from pxr import Gf
+
+            r = omni.physx.get_physx_interface().get_rigidbody_transformation(self.stations[name].wheel)
+            if not r.get("ret_val"):
+                return None
+            q = r["rotation"]
+            return Gf.Vec3d(*r["position"]), Gf.Quatd(q[3], Gf.Vec3d(q[0], q[1], q[2]))
+        except Exception:
+            return None
+
+    def _follow_real(self, p, prim, now):
+        """프록시를 실제 타이어 자세로 맞춘다. 겹치면(1 cm) True. 실제 자세를 못 읽으면 바로 True(예전 동작)."""
+        from pxr import Gf, UsdGeom
+
+        live = self._live(p["name"])
+        if live is None:
+            return True
+        target, rot = live
+        ops = UsdGeom.Xformable(prim).GetOrderedXformOps()
+        pos = p.get("pos")
+        if pos is None:
+            pos = Gf.Vec3d(*self.paths[p["name"]][-1][1])
+        step = self.speed * max(now - p.get("prev", now), 0.0)
+        p["prev"] = now
+        gap = target - pos
+        dist = gap.GetLength()
+        pos = target if dist <= max(step, 0.01) else pos + gap * (step / dist)
+        p["pos"] = pos
+        ops[0].Set(pos)
+        if len(ops) < 2:
+            ops = [ops[0], UsdGeom.Xformable(prim).AddOrientOp(UsdGeom.XformOp.PrecisionDouble)]
+        ops[1].Set(rot)
+        return (target - pos).GetLength() <= 0.01
 
     def _retire(self, tid):
         from pxr import UsdGeom

@@ -80,7 +80,14 @@ start_localization() {  # active가 되면 0, LOC_TRIES회 모두 실패하면 1
         bg "$LOG/nav2_$i.log" ros ros2 launch "$LOC_LAUNCH" namespace:=$NS
         ln -sf "nav2_$i.log" "$LOG/nav2.log"
         echo "localization 활성 대기 ($i/$LOC_TRIES)..."
-        for t in $(seq 1 $((LOC_WAIT / 2))); do loc_active && return 0; sleep 2; done
+        # lifecycle manager가 "Aborting bringup"을 남기면 기다려도 active가 되지 않으니 바로 다시 띄운다. 대기 한도는
+        # 횟수가 아니라 시간으로 잰다(ros2 lifecycle get 한 번이 수 초라 횟수로 세면 60 s가 수 분이 된다, 2026-12-03)
+        local until=$((SECONDS + LOC_WAIT))
+        while [ $SECONDS -lt $until ]; do
+            loc_active && return 0
+            grep -q "Aborting bringup" "$LOG/nav2_$i.log" 2>/dev/null && break
+            sleep 2
+        done
         echo "localization이 active가 되지 않음 → 다시 띄움" >&2
         loc_stop
     done
@@ -97,7 +104,7 @@ if [ -n "$WAIT" ]; then
     echo "action 대기 중. 보내기: services/amr/amr_task.py auto --in-slot 1   (작업이 끝나면 자동 종료, 중간에 끝: Ctrl+C)"
     # 끝 판정: /state에서 마지막 picked 뒤에 charging이 나오면 정상 종료, dock_failed면 실패 종료(이전 실행의 latched 값은 무시)
     while :; do
-        r=$(grep -o "data: .*" "$LOG/amr_state.log" 2>/dev/null | awk '/picked/{p=NR} /charging/{c=NR} /dock_failed/{f=NR} END{ if (p && c>p) print "done"; else if (p && f>p) print "failed" }')
+        r=$(grep -o "data: .*" "$LOG/amr_state.log" 2>/dev/null | awk '/picked/{p=NR} /charging/{c=NR} /dock_failed/{f=NR} END{ if (p && c>p) print "done"; else if (p && f>p) print "failed" }' || true)   # state 로그가 비어 grep이 1을 내도 set -e·pipefail로 스크립트가 죽지 않게 한다(2026-12-03)
         [ -n "$r" ] && break; sleep 3
     done
     echo "작업 $r — 정리하고 끝냅니다"
