@@ -222,35 +222,14 @@ class Amr:
         return self._map
 
     def guard(self, dt, step, want):
-        """안전 라이다·외부 정지로 이번 스텝 속도 배율을 정한다. want: 가려는 속도 (vx, vy) World."""
+        """외부 정지(hold)와 가감속으로 이번 스텝 속도 배율을 정한다. 라이다 안전 판정은 없다. want: 가려는 속도 (vx, vy) World."""
         field = step.get("field", "full")
         accel = self.route["speed"].get("accel", .25)
         nominal = max(abs(want[0]) and self.route["speed"]["x"], abs(want[1]) and self.route["speed"]["y"], .05)
         scan = self.lidars is not None and self.safety.due(dt)
         if scan:
             self.dirty.update(self.scan_nodes)               # /scan_* LaserScan 발행(12.5 Hz, 판정을 쉬어도)
-        if self.lidars is None:
-            pass
-        elif field == "idle" or self.physical:
-            if self.safety.idle():
-                carb.log_warn("[CellGraph] 안전 %s (판정 쉼: %s)" % (self.safety.state, step["name"]))
-        elif scan:
-            x, y, yaw = self.pose
-            c, s = math.cos(-yaw), math.sin(-yaw)
-            body_v = (c * want[0] - s * want[1], s * want[0] + c * want[1])
-            target = step["target"]
-            body_v = safety.brake_speed(body_v, math.hypot(target[0] - x, target[1] - y), accel)
-            fixed = safety.near_rects(self.map_rects(), self.pose)
-            pts = safety.drop_inside_world(self.lidars.read(), self.pose,
-                                           self.twin_rects() + self.structure_rects() + [r[:4] for r in fixed])
-            raw, near = safety.judge(pts, self.footprint(), body_v, accel, field)
-            if safety.footprint_hits(self.footprint(), self.pose, self.post_rects() + [r[:4] for r in fixed if r[4]]):
-                raw = "stop"                                # 뺀 기둥·벽에 차가 실제로 닿을 만큼 어긋남
-            raw = safety.fail_safe(raw, self.lidars.healthy)   # 센서 이상이면 보호 정지
-            if self.safety.observe(raw, near):
-                carb.log_warn("[CellGraph] 안전 %s @ %s (구역 %s, 가장 가까운 점 %s m, 정지 누적 %.1f s, 판정 속도 %.3f, %.3f)"
-                              % (self.safety.state, step["name"], field,
-                                 "-" if near is None else "%.2f" % near, self.safety.stopped_s, body_v[0], body_v[1]))
+        # 안전 정지·감속 판정은 없앴다(2026-12-03): 라이다 스캔만 발행하고 상태는 항상 clear
         scale = self.safety.ramp(dt, nominal, accel, hold=self.hold)
         self.publish_safety(field)
         return scale
