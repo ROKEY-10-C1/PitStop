@@ -196,7 +196,7 @@ class Dispatcher(Node):
         with self.lock:
             active = [{k: v for k, v in info.items() if k != "entry"} for info in self.active.values()]
             queued = [e["order_id"] for e in self.book.line]
-            state = self.book.state(active, queued)
+            state = self.book.state(active, queued)   # active = 진행 중 주문 목록
         self.state_pub.publish(String(data=json.dumps(state, ensure_ascii=False)))
 
 

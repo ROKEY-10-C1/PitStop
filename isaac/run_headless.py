@@ -159,7 +159,8 @@ def result(rt, reason):
     if rt is not None:
         amr = rt.amr
         out["amr_states"] = sorted(amr.reported)
-        out["amr_done"] = "charging" in amr.reported
+        out["amr_done"] = rt.all_charged()      # 동시 주문: 나타난 AMR 모두가 충전 칸에 섰는가
+        out["amrs"] = {str(k): {"spawned": a.spawned, "states": sorted(a.reported)} for k, a in rt.amrs.items()}
         plant = rt.plant
         if plant is not None:
             out["plant_state"] = plant.state

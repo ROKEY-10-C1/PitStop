@@ -122,3 +122,11 @@ def test_dropped_queued_order_lets_next_become_head():
     e2, _ = b.admit("B")
     b.drop_queued(e1, "canceled", "x")
     assert b.can_start(e2) is True
+
+
+def test_state_keeps_active_as_single_dict_for_old_readers():
+    b = OrderBook()
+    a1, a2 = {"order_id": "A", "amr_k": 1}, {"order_id": "B", "amr_k": 2}
+    st = b.state(actives=[a1, a2], queued=["C"])
+    assert st["active"] == a1 and st["actives"] == [a1, a2] and st["queued"] == ["C"]   # 관제 서버는 active를 dict로 읽는다
+    assert b.state()["active"] is None and b.state()["actives"] == []

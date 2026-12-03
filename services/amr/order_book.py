@@ -106,8 +106,11 @@ class OrderBook:
         if code != "done":
             self.blocked = "%s %s%s" % (entry["order_id"], code, (": " + message) if message else "")
 
-    def state(self, active=None, queued=()):
-        return {"blocked": self.blocked, "active": active, "queued": list(queued),
+    def state(self, actives=(), queued=()):
+        """actives: 진행 중 주문 목록(시작 순서). active는 예전 읽는 쪽(관제 서버)이 dict 하나로 읽어 맨 앞 주문을 낸다."""
+        actives = list(actives)
+        return {"blocked": self.blocked, "active": actives[0] if actives else None, "actives": actives,
+                "queued": list(queued),
                 "history": [{"order_id": o, "code": c, "message": m} for o, c, m in self.history[-10:]],
                 "free_in_slots": [s for s in self.slots if s not in self.taken],
                 "charge_next": self.charge_next,
