@@ -178,8 +178,7 @@ class Mission(Node):
             self.create_subscription(Odometry, marker_topic, lambda m: setattr(self, 'marker', m.pose.pose), 10)
         # 정차점 마커 자리: 경로 단계 목표 전부(입고·출고 칸, 통로 끝, 게이트, B, 충전 칸)
         self.markers = sorted({(round(st_['target'][0], 3), round(st_['target'][1], 3))
-                               for task in ('bring', 'discharge') for n in (1, 2, 3)
-                              for st_ in mission_steps(self.route, task, n, n, n)})
+                               for task in ('bring', 'discharge') for st_ in mission_steps(self.route, task)})
 
         self.state = self.load_state(reset)
         self.lift = self.state['lift']
@@ -342,7 +341,7 @@ class Mission(Node):
         else:
             c.header.frame_id, c.action = 'map', Marker.DELETE
         out.markers.append(c)
-        self.payload_pub.publish(out)          # stamp 0 = 최신 TF로 그림
+        self.payload_pub.publish(out)          # stamp 0 = RViz가 최신 TF로 그림
 
     def publish_status(self):
         """{ns}/status: 관제 cc_gateway가 robots[].state·mission·리프트·고장을 이 값으로 채운다."""
@@ -619,11 +618,6 @@ class Mission(Node):
         self.info('취소 요청 받음 → 지금 위치에서 멈춤')
         return CancelResponse.ACCEPT
 
-    def charge_slot(self):
-        """AMR 이름(amr_2 → 2)이 곧 충전 칸 번호."""
-        tail = self.amr_id.rsplit('_', 1)[-1]
-        return int(tail) if tail.isdigit() and 1 <= int(tail) <= 3 else 1
-
     def prepare(self, g):
         """goal 확인 → (계획, 시작 구간, 이어서 여부). 안 맞으면 Reject."""
         st = self.state
@@ -646,26 +640,24 @@ class Mission(Node):
         if g.task == 'bring':
             if st['stage'] != 'idle' or self.carrying:
                 raise Reject(f'bring은 빈 차 대기 상태에서만 (지금 stage {st["stage"]}, 리프트 {self.lift:.2f} m)')
-            if g.in_slot not in (0, 1, 2, 3):
-                raise Reject('입고 칸은 1~3번')
-            in_slot = g.in_slot or 1
+            if g.in_slot not in (0, 1):
+                raise Reject('지금은 입고 칸 1번만 (AMR 여러 대·칸 순서는 나중)')
             x, y, _ = self.pose()
             if math.hypot(x - self.start[0], y - self.start[1]) > NEAR_AISLE:
                 raise Reject(f'bring은 입고 통로 끝 {NEAR_AISLE} m 안에서만 (지금 {x:.2f}, {y:.2f})')
-            st.update(in_slot=in_slot, out_slot=0, station='', cycle_id=uuid4().hex,
+            st.update(in_slot=1, out_slot=0, station='', cycle_id=uuid4().hex,
                       order_id=g.order_id or 'CN7-001')
             self.release = None
-            self.car_pose = (self.route['slot_x'][in_slot - 1], self.route['bay_y'], self.route['yaw']['in'])   # 표시
-            return mission_steps(self.route, 'bring', in_slot), 0, False
+            self.car_pose = (self.route['slot_x'][0], self.route['bay_y'], self.route['yaw']['in'])   # 표시
+            return mission_steps(self.route, 'bring'), 0, False
         if st['stage'] != 'docked' or st['station'] != 'B' or not self.carrying:
             raise Reject('discharge는 적재 차량이 B에 도킹했을 때만 허용합니다')
         if g.order_id and g.order_id != st['order_id']:
             raise Reject('출고 요청의 주문 번호가 적재된 주문과 다릅니다')
-        if g.out_slot not in (0, 1, 2, 3):
-            raise Reject('출고 칸은 1~3번')
-        out_slot = g.out_slot or st['in_slot'] or 1
-        st['out_slot'] = out_slot
-        return mission_steps(self.route, 'discharge', st['in_slot'] or 1, out_slot, self.charge_slot()), 0, False
+        if g.out_slot not in (0, 1):
+            raise Reject('지금은 출고 칸 1번만')
+        st['out_slot'] = 1
+        return mission_steps(self.route, 'discharge'), 0, False
 
     def result(self, success, code, message, dock=None):
         r = AmrTask.Result()
@@ -791,8 +783,7 @@ class Mission(Node):
                 self.init_pub.publish(m)
                 sent = time.monotonic()
         self.route_pub.publish(route_markers(self.get_clock().now().to_msg(),
-                                             mission_steps(self.route, 'bring', self.charge_slot())
-                                             + mission_steps(self.route, 'discharge', self.charge_slot())))
+                                             mission_steps(self.route, 'bring') + mission_steps(self.route, 'discharge')))
         ActionServer(self, AmrTask, 'amr_task', execute_callback=self.execute, goal_callback=self.on_goal,
                      cancel_callback=self.on_cancel, callback_group=ReentrantCallbackGroup())
         self.info(f'action 서버 준비: {self.get_namespace().rstrip("/")}/amr_task (stage {self.state["stage"]})')

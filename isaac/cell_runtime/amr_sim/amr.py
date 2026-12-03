@@ -22,7 +22,7 @@ from .session_xform import SessionXforms
 
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 from common.contract import WHEELS as CORNERS
-from common.amr_topics import amr_name, amr_node, amr_prim, parked_prim
+from common.amr_topics import amr_name, amr_node, amr_prim
 AMR = amr_prim(1)                          # AMR 1의 prim(예전 상수). 클래스 안에서는 self.path
 LIFT_OFFSET = .16
 # 행거 핀(로케이터 블록) 안쪽 면과 차 하부 커버 사이 틈: 앞뒤·좌우 각 5 mm(isaac/cell_runtime/physics/cell.py 로케이터 ±0.585 m,
@@ -118,17 +118,6 @@ class Amr:
                 fitted = self.stage.GetPrimAtPath(path + "/Fitted")
                 for part in (fitted.GetChildren() if fitted else []):
                     UsdGeom.Imageable(part).GetVisibilityAttr().Set(UsdGeom.Tokens.invisible)
-            # 처음에는 충전 칸 k에 서 있는 모습(parked_prim)만 보인다. 자기 주문이 시작돼 첫 명령을 받으면 그것을 숨기고 진짜 AMR을
-            # 출발점에 보인다(spawn, 2026-12-03). 숨은 동안에도 출발점 자세(odom·TF)를 발행해 위치 추정은 출발점에서 잡혀 있다.
-            # 라이다는 깊이 렌더라 숨은 AMR은 다른 AMR에게 보이지 않는다.
-            # 위에서 세션 레이어에 보이게(inherited)를 썼으므로 숨김도 같은 세션 레이어에 써야 이긴다
-            # AMR prim 전체가 아니라 겉모습(Body·Hanger)만 숨긴다: 라이다 센서(자식 prim)까지 숨기면 스캔이 안 나와 AMCL이
-            # 위치를 못 잡는다(2026-12-03 실측). 센서는 한 대일 때와 똑같이 둔다
-            self.spawned = False
-            self._visible([self.path], True)
-            self._visible(self.shell(), False)
-            # 충전 칸 모습: 1번은 처음부터 표시하지 않는다(가장 먼저 출발할 AMR, 2026-12-03 사용자 요청). 2·3번만 보인다
-            self._visible([parked_prim(self.k)], self.k != 1)
         self.write()
 
     # ---- 발행 ----
@@ -287,18 +276,6 @@ class Amr:
             self.carried = self.active_order = None
 
     # ---- 체결 설비 교대 ----
-    def spawn(self):
-        """주문 시작: 충전 칸의 모습을 숨기고 AMR을 출발점에 보인다(앞 AMR은 이미 B를 통과했다 — cell_dispatcher가 보장)."""
-        self.spawned = True
-        with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
-            self._visible([parked_prim(self.k)], False)
-            self._visible(self.shell(), True)
-        carb.log_warn("[CellGraph] AMR %d 생성: 주문 시작, 시작점 %s" % (self.k, [round(v, 3) for v in self.pose]))
-
-    def shell(self):
-        """AMR 겉모습(차체·행거). 라이다 센서는 들어 있지 않다."""
-        return [self.path + "/Body", self.path + "/Hanger"]
-
     def _visible(self, paths, visible):
         token = UsdGeom.Tokens.inherited if visible else UsdGeom.Tokens.invisible
         for path in paths:
@@ -373,16 +350,6 @@ class Amr:
     def step(self, dt, lift_cmd=None, states=(), field=None):
         """차량 제어기 역할만 한다. 경로는 mission.py가 /amr_1/cmd_vel·lift_cmd로 몬다.
         속도는 drive(CmdDrive)가 사양 한계로 따르고, 안전 라이다 배율·외부 정지·B 인터록이 0까지 줄인다."""
-        if not self.spawned:
-            moving = any(abs(v) > 1e-6 for v in (getattr(self.drive, "cmd", None) or ()))
-            if lift_cmd is None and not moving:
-                # 출발점 자세와 라이다 스캔은 계속 낸다: 스캔이 없으면 AMCL이 위치를 못 내고 mission이 주문 서버를 열지
-                # 않아 첫 명령이 영영 안 온다(2026-12-03 실측, guard()를 건너뛰어 /scan_*가 사라졌다)
-                if 0. < dt <= .1 and self.lidars is not None and self.safety.due(dt):
-                    self.dirty.update(self.scan_nodes)
-                self.write()
-                return
-            self.spawn()
         if lift_cmd is not None:
             self.lift_target = float(lift_cmd)
         for state in states:

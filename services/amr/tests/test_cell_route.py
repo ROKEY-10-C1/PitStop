@@ -33,25 +33,3 @@ def test_steps_lift_before_move():
     names = [x["name"] for x in s]
     assert s[names.index("차 집기")]["kind"] == "lift"
     assert s[names.index("게이트")]["post"] == ["lift:work"]
-
-
-SLOT_ROUTE = dict(ROUTE, slot_x=[-3.12, -6.5, -9.9], charges=[(-10.6, -9.49), (-10.6, -7.29), (-10.6, -5.09)])
-
-
-def test_slot_selects_bay_and_charge():
-    bring = mission_steps(SLOT_ROUTE, "bring", slot=2)
-    assert any(abs(s["target"][0] + 6.5) < 1e-9 for s in bring if s["name"] == "입고 칸 진입")
-    discharge = mission_steps(SLOT_ROUTE, "discharge", slot=2)
-    assert discharge[-1]["target"][:2] == [-10.6, -7.29]
-    assert any(abs(s["target"][0] + 6.5) < 1e-9 for s in discharge if s["name"] == "출고 칸 진입")
-
-
-def test_default_slot_keeps_first_bay_and_single_charge():
-    discharge = mission_steps(ROUTE, "discharge")
-    assert discharge[-1]["target"][:2] == [-10.6, -9.49]
-
-
-def test_out_and_charge_slot_can_differ_from_in_slot():
-    discharge = mission_steps(SLOT_ROUTE, "discharge", slot=1, out_slot=3, charge_slot=2)
-    assert discharge[-1]["target"][:2] == [-10.6, -7.29]
-    assert any(abs(s["target"][0] + 9.9) < 1e-9 for s in discharge if s["name"] == "출고 칸 진입")

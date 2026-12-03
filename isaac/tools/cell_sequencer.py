@@ -1,7 +1,6 @@
 """검증용 셀 시퀀서 (시스템 ROS 2 Jazzy) — 공정 순서를 ROS2 토픽만으로 OmniGraph 셀에 지시한다.
 
-시뮬레이터 쪽 코드는 모른다. 토픽 계약만 쓴다(isaac/README.md). 여러 대 연속(2026-12-03 동시 주문): 한 차의 레일 단계가 끝나면 다음 B 도킹(다른 AMR·cycle)을
-기다린다. 어느 AMR이 charging해도 끝내지 않는다(다음 차가 올 수 있음). fault·timeout만 끝낸다.
+시뮬레이터 쪽 코드는 모른다. 토픽 계약만 쓴다(isaac/README.md). 1대 1사이클.
 
 레일 셀: 차는 B에 한 번 도킹. 좌우 레일마다 캐리지가 둘이다: 장착 캐리지(P+ 2.39 / P0 -0.33)와 체결 캐리지(F 4.99 /
 R 2.27, 장착이 항상 -x 쪽, 간격 2.5 m 이상). 평벨트 정지점은 P+ 장착 로봇 앞이라 두 타이어를 모두 P+에서 집는다:
@@ -107,13 +106,9 @@ class Sequencer(Node):
             self.create_subscription(String, amr_topic(k, "state"), lambda m, k=k: self.on_amr(m, k), LATCHED))]
         self.amr_subs.append(self.create_subscription(String, "/cell/hold_state", self.on_hold, LATCHED))
 
-    def reset_cycle(self, keep_station=False):
-        """한 사이클 처음 상태. 시뮬레이션이 Stop → Play로 다시 시작하면(/clock이 뒤로 감) 여기서부터 다시 한다.
-        keep_station: 차 한 대를 끝내고 다음 차로 넘어갈 때(마지막 work_station은 남기고 끝낸 B 도킹은 다시 안 받는다)."""
-        if not keep_station:
-            self.station = None                # 최신 work_station JSON
-            self.served = set()                # 끝낸 B 도킹 (amr, order, cycle)
-        self.cycle_key = None                  # 지금 처리 중인 B 도킹
+    def reset_cycle(self):
+        """한 사이클 처음 상태. 시뮬레이션이 Stop → Play로 다시 시작하면(/clock이 뒤로 감) 여기서부터 다시 한다."""
+        self.station = None                    # 최신 work_station JSON
         self.phase = "wait_B"
         self.done = set()                      # 끝난 cmd 문자열
         self.sent = set()                      # 보낸 cmd 문자열
@@ -142,8 +137,8 @@ class Sequencer(Node):
 
     def on_amr(self, msg, k=1):
         self.say("amr_%d/state %s" % (k, msg.data))
-        if msg.data == "charging":           # 그 차의 공정 끝. 다음 주문의 차가 올 수 있어 시퀀서는 계속 기다린다
-            self.say("amr_%d 공정 끝(충전 칸) — 다음 B 도킹 대기" % k)
+        if msg.data == "charging":           # 공정 끝: 차를 출고 칸에 두고 AMR이 충전 칸에 주차
+            self.finish(0, "charging")
         elif msg.data == "fault":
             self.finish(1, "amr fault")
 
@@ -215,19 +210,12 @@ class Sequencer(Node):
         self.say("허가 %s" % station)
 
     # ---- 순서 ----
-    def key(self):
-        return tuple(self.station.get(n) for n in ("amr", "order", "cycle")) if self.station else None
-
     def at(self, station):
-        """그 정차점에 새로(아직 끝내지 않은 도킹으로) 와 있는가."""
-        return (self.station is not None and self.station.get("station") == station
-                and (station != "B" or self.key() not in self.served))
+        return self.station is not None and self.station.get("station") == station
 
     def tick_rail(self):
         if self.phase == "wait_B" and self.at("B"):
             self.phase = "B"
-            self.cycle_key = self.key()
-            self.say("B 도킹 AMR %s 주문 %s cycle %s" % self.cycle_key)
             for side in self.stages:
                 for name, cmds in fasten_chain(side).items():
                     self.push(name, cmds)
@@ -251,12 +239,6 @@ class Sequencer(Node):
         if self.phase == "B" and all(i >= len(self.stages[s]) - RELEASE_FROM_END for s, i in self.stage_i.items()):
             self.release("B")
             self.phase = "out_rail"
-        # 레일 단계(캐리지 복귀)까지 모두 끝나면 다음 차: 이 도킹은 끝낸 것으로 두고 다음 B 도킹을 기다린다
-        if self.phase == "out_rail" and all(i >= len(self.stages[s]) for s, i in self.stage_i.items()) \
-                and all(self.idle(n) for n in self.queues):
-            self.served.add(self.cycle_key)
-            self.say("차 한 대 끝 (AMR %s 주문 %s cycle %s) — 다음 B 도킹 대기" % self.cycle_key)
-            self.reset_cycle(keep_station=True)
         return
 
     def tick(self):

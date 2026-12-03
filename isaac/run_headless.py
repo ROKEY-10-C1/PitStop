@@ -9,7 +9,7 @@ GUI에서 Play하는 것과 그래프·런타임 코드가 같다. 차이는 시
     ./isaac/run.sh --gui               # 창 띄우고 Play 버튼은 사람이 누름 (--play면 바로 시작)
 AMR 경로·셀 허가는 시스템 ROS 쪽 노드가 낸다: services/amr/run_cycle.sh (mission.py, Nav2 AMCL, 셀 시퀀서)
 
-끝나는 조건(헤드리스): 생긴 AMR 모두 charging(충전 칸 주차), 설비 오류, --t-max(물리 시간) 초과. 결과는 RESULT 줄(JSON).
+끝나는 조건(헤드리스): AMR charging(충전 칸 주차), 설비 오류, --t-max(물리 시간) 초과. 결과는 RESULT 줄(JSON).
 """
 import argparse
 import builtins
@@ -159,8 +159,7 @@ def result(rt, reason):
     if rt is not None:
         amr = rt.amr
         out["amr_states"] = sorted(amr.reported)
-        out["amr_done"] = rt.all_charged()      # 동시 주문: 나타난 AMR 모두가 충전 칸에 섰는가
-        out["amrs"] = {str(k): {"spawned": a.spawned, "states": sorted(a.reported)} for k, a in rt.amrs.items()}
+        out["amr_done"] = "charging" in amr.reported
         plant = rt.plant
         if plant is not None:
             out["plant_state"] = plant.state
@@ -284,7 +283,7 @@ try:
         if rec is not None and timeline.is_playing():
             rec.step(timeline.get_current_time())
             rt_ = runtime()
-            if rt_ is not None and (rt_.all_charged() or
+            if rt_ is not None and ("charging" in getattr(rt_.amr, "reported", ()) or
                                     timeline.get_current_time() >= float(os.environ.get("CN7_RECORD_MAX_S", "400"))):
                 timeline.pause()                       # 공정 끝(충전 칸 주차): 물리 멈추고 재생
                 print("RECORD done: %d frames, sim %.1f s" % (len(rec.frames), timeline.get_current_time()), flush=True)
@@ -315,8 +314,8 @@ try:
             continue
         sim = timeline.get_current_time()
         rt = runtime()
-        if rt is not None and rt.all_charged():
-            reason = "route_done"                   # ROS 구동: 주문이 시작된 AMR이 모두 charging을 보고하면 끝
+        if rt is not None and "charging" in rt.amr.reported:
+            reason = "route_done"                   # ROS 구동: mission이 charging을 보고하면 끝
             break
         if args.until_placed and rt is not None and any(
                 s.get("report") == "placed" for s in rt.amr.plan[:rt.amr.index]):

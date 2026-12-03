@@ -87,11 +87,6 @@ class Runtime:
             vision.release()
         close_windows()
 
-    def all_charged(self):
-        """공정 끝: 생긴(주문이 시작된) AMR이 모두 충전 칸에 섰다. 숨은 AMR(주문 없음)은 보지 않는다."""
-        spawned = [a for a in self.amrs.values() if a.spawned]
-        return bool(spawned) and all("charging" in a.reported for a in spawned)
-
     def clear_plant(self):
         """설비 live 레이어를 session에서 떼고, session에 남은 설비 쪽 변경을 지운다."""
         from .fasten.slot import SESSION_ROOTS
@@ -149,7 +144,7 @@ class Runtime:
         """일시정지 중에도 아직 끝내고 있는 동작(AMR 감속, 로봇 한 단계, 캐리지 이동) 이름."""
         names = []
         for k, amr in self.amrs.items():
-            if amr.spawned and amr.safety.scale > 0. and amr.index < len(amr.plan) and not amr.physical:
+            if amr.safety.scale > 0. and amr.index < len(amr.plan) and not amr.physical:
                 names.append("amr" if k == 1 else "amr_%d" % k)
         for robot, _ in self.robots.values():
             if robot.busy and not getattr(robot, "pending", None):
@@ -200,31 +195,8 @@ class Runtime:
             self.parts = {}
         return fire
 
-    def plant_spent(self):
-        """B 설비가 차 한 대를 끝냈다: 언도크(deactivate)했고 장착 로봇·두 레일 캐리지가 모두 멈췄다."""
-        p = self.plant
-        if p is None or getattr(p, "state", None) != "bound" or p.active or getattr(p, "phase", None) != "done":
-            return False
-        if p.busy_units():
-            return False
-        rails = list(getattr(p, "rail", {}).values()) + list(getattr(p, "frail", {}).values())
-        return all(r.get("gen") is None for r in rails)
-
-    def renew_plant(self):
-        """다음 차를 위해 B 설비를 새로 만든다(Play 때와 같은 길: 지우고 → 다음 스텝에 ensure_plant, 2026-12-03 동시 주문).
-        물리 차·휠·너트·로봇·캐리지·매거진·허브 위상이 모두 처음 상태가 된다."""
-        carb.log_warn("[CellGraph] 차 한 대 끝: 다음 차를 위해 B 설비를 새로 만든다")
-        self.close_plant_sensors()
-        self.clear_plant()
-        self.plant = None
-        for amr in self.amrs.values():
-            amr.plant = None
-            amr._twin = None                   # B 물리 쌍둥이 외형을 새 설비로 다시 잰다
-
     def _step(self, dt):
         if 0. < dt <= .1:
-            if self.plant_spent():
-                self.renew_plant()
             self.ensure_plant()
         messages, self.inbox = self.inbox, []
         states = {k: [] for k in self.amrs}
