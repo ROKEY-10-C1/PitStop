@@ -1,0 +1,7 @@
+# 캡처는 tools/capture_*.py로 다시 만든다. 대표 장면만 커밋한다.
+captures/**/*.png
+!captures/00_공정_개요.png
+!captures/99_개발자_페이지.png
+!captures/developer_db/1-3_공정시간_구간6_상세.png
+!captures/developer_db/1-4_공정시간_5회비교_소요.png
+!captures/developer_db/1-6_공정시간_실행41_aborted.png

@@ -284,6 +284,7 @@ class FastenController:
         self.message = ""
         self.metrics = {}
         self.run_down_sample = None
+        self.run_down_evidence = None
         self.motion = []
         self.mapping = None
         self.locked = []
@@ -689,9 +690,15 @@ class FastenController:
                 self.run_down_sample(self.elapsed, command, self.turns, feed_error)
             self.speed(command)
             self.feed(obs, targets)
-            if np.max(np.abs(remaining)) <= s.spindle_stop_turns:
+            stopping = np.max(np.abs(remaining)) <= s.spindle_stop_turns
+            phase_s = self.elapsed
+            if stopping:
                 self.speed(np.zeros(5))
                 self.enter("SEAT")
+            if self.run_down_evidence is not None:
+                feed_error = (error - (targets - tips)) @ outward
+                applied = np.zeros(5) if stopping else command
+                self.run_down_evidence(phase_s, applied, self.turns, feed_error)
         elif self.state == "SEAT":
             self.wheel_ready(obs)
             self.feed(obs, seats)

@@ -14,5 +14,6 @@
 - 공통 시나리오가 바뀌면 이 파일의 요약과 [공정 시나리오](docs/PROCESS_SCENARIO.md)를 함께 갱신한다. 상태·인터록은 공정 문서, 통합 체결 STEP·실행법은 [통합 체결 README](wheel_fasten_sim/README.md)에 두고, 초기 시험 실행법은 `git show b5e5e373:map_fasten/README.md`로 확인한다. 과거 시험 결과는 [진행 기록](docs/PROGRESS.md)을 참고한다.
 - 공용 제어·설비 코드는 `cn7_common/`(`cell` 물리 셀, `mount` 장착 제어, `fasten` 체결 연결)에 두고, 통합 공정과 단독 시험이 이를 import한다. 원래 폴더의 같은 이름 파일은 호환용 연결이고 데이터(티칭·설정·자산)는 원래 폴더에 남는다. 체결 코드(`wheel_fasten_sim/fastening.py`)는 담당자 폴더에 그대로 둔다.
 - 시스템 아키텍처(ROS2 분산 구조, 제어 로직 단일화), 실행 모드, 데이터 수집은 [시스템 아키텍처와 실행 방식](docs/RUNTIME_STRATEGY.md)를 따른다.
+- 관제·모니터링 재설계는 `control_tower/`에서 한다(2026-12-02). 왜 필요한지, 기존 화면 분석, 방향(화면은 새로, 데이터 엔진은 재사용)은 [관제 재설계](control_tower/README.md)에 있다. 기존 `system_monitor/`는 새 화면이 같은 기능을 갖출 때까지 수정하지 않는다.
 - [근거 자료 위치](EVIDENCE_STATUS.md)는 체결 발표용 로그·지표·캡처를 조회하거나 새 근거를 확보하는 작업에서만 필요한 부분을 읽는다. 일반 작업 시작 시에는 읽지 않는다. 새 근거를 확보하면 경로와 실행 메타데이터를 갱신한다.
 - 실행과 실행 안내에는 로컬 Bash의 수업용 설정을 우선 활용한다. 시스템 ROS 2 Jazzy는 `ros_set`, 기본 Isaac Sim GUI는 `isaac`, Standalone Python은 `isaac_python`, 내장 Jazzy 라이브러리 경로 설정은 `isaac_ros`를 사용한다. 프로젝트 런처가 해당 환경을 준비하면 런처를 사용한다. 시스템 ROS와 Isaac Sim 내장 ROS는 별도 터미널에서 사용하고, ROS 통신에는 도메인·RMW·Fast DDS 설정은 기존 Bash 환경에서 상속한다.
