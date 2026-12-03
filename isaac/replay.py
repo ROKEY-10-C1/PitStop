@@ -18,6 +18,7 @@ from common.amr_topics import AMR_COUNT, amr_prim
 
 REC_HZ = 30.
 SENSOR_ROOT = "/World/MountCams"
+PROXY_ROOT = "/World/OutletInspection"   # 배출구 → B1 프록시 타이어(tire_station/live.py, 런타임에 생기는 보이기용 Xform)
 ROOTS = ("/World/Live", "/World/LeftFastenRobot", "/World/RightFastenRobot", "/World/RailLeft", "/World/RailRight",
          "/World/ReloadedNuts")
 KINEMATIC = (*(p for k in range(1, AMR_COUNT + 1) for p in (amr_prim(k), amr_prim(k) + "/Hanger")),
@@ -44,6 +45,8 @@ class Recorder:
         self.scan_t = -1.
         self.watch_vis = []
         self.sensor_prims = []               # 장착 센서 외형·카메라(/World/MountCams, USD 자세)
+        self.proxy_prims = []                # 배출구 프록시 타이어(USD 자세·보이기)
+        self.proxies = {}                    # 경로 → {"defect", "params"}: 파일 재생에서 프록시를 다시 만든다
         self.ui = []                         # 프레임마다 센서 창 상태 {key: [보임, 글자, 선택적 이미지 번호]}
         self.ui_meta = {}                    # key → 창 제목·종류·뷰포트 설정
         self.ui_images = {}                  # JPEG → 번호, 같은 카메라 프레임은 한 번만 저장
@@ -80,6 +83,17 @@ class Recorder:
                 self.sensor_prims.append(str(p.GetPath()))
             if p.GetName() in ("Fan", "Line"):
                 self.watch_vis.append(str(p.GetPath()))
+        # 배출구 프록시 타이어(2026-12-03 사용자): 물리 강체도 ROOTS 아래도 아니어서 재생 처음 ~45 s 타이어가 안 보였다
+        root = self.stage.GetPrimAtPath(PROXY_ROOT)
+        self.proxy_prims = [str(c.GetPath()) for c in (root.GetChildren() if root else [])]
+        for path in self.proxy_prims:
+            self.watch_vis.append(path)
+            if path not in self.proxies:
+                import json
+                prim = self.stage.GetPrimAtPath(path)
+                a, b = prim.GetAttribute("cn7:defect"), prim.GetAttribute("cn7:defect_params")
+                self.proxies[path] = {"defect": (a.Get() if a else "") or "",
+                                      "params": json.loads(b.Get()) if b and b.Get() else None}
 
     def step(self, t):
         if t + 1e-9 < self.next_t:
@@ -96,7 +110,7 @@ class Recorder:
                 m = Gf.Matrix4d(1.).SetScale(s) * _quat_matrix(r["position"], r["rotation"])
                 world[path] = m
         cache = UsdGeom.XformCache()
-        for path in (*KINEMATIC, *self.sensor_prims):
+        for path in (*KINEMATIC, *self.sensor_prims, *self.proxy_prims):
             prim = self.stage.GetPrimAtPath(path)
             if prim:
                 world[path] = Gf.Matrix4d(cache.GetLocalToWorldTransform(prim))
@@ -108,6 +122,15 @@ class Recorder:
                 ui[key] = [w["on"], w["text"]]
                 if w.get("image") is not None:
                     ui[key].append(self.ui_images.setdefault(w["image"], len(self.ui_images)))
+        except Exception:
+            pass
+        try:                                 # 배출구 판별 창(2026-12-03): 상태와 JPEG 세 장(카메라·불량 사진·글자)
+            from tire_station import monitor as tire_monitor
+            r = tire_monitor.REC
+            if r:
+                self.ui_meta["tire"] = {"title": "Tire Inspection", "kind": "tire"}
+                ui["tire"] = [r["on"], r["panel"], *(-1 if r[k] is None else self.ui_images.setdefault(r[k], len(self.ui_images))
+                                                     for k in ("cam", "photo", "text"))]
         except Exception:
             pass
         self.ui.append(ui)
@@ -122,8 +145,9 @@ class Recorder:
 
 
 class Player:
-    def __init__(self, stage, frames, speed=1., ui=None, ui_meta=None, ui_images=()):
+    def __init__(self, stage, frames, speed=1., ui=None, ui_meta=None, ui_images=(), proxies=None):
         self.stage, self.frames, self.speed = stage, frames, speed
+        self.made = _make_proxies(stage, proxies or {})     # 파일 재생: 장면에 없는 배출구 프록시 타이어를 만든다
         self.ui, self.ui_meta = ui or [], ui_meta or {}
         self.ui_images = ui_images
         self.layer = stage.GetSessionLayer()
@@ -177,6 +201,14 @@ class Player:
             return
         state = self.ui[self.index]
         for key, m in self.ui_meta.items():
+            if m.get("kind") == "tire":
+                try:
+                    from tire_station import monitor as tire_monitor
+                    tire_monitor.replay_state(state.get(key), self.ui_images)
+                except Exception as error:
+                    print("REPLAY 판별 창 실패: %r" % (error,), flush=True)
+                    self.ui_meta = {k: v for k, v in self.ui_meta.items() if v.get("kind") != "tire"}
+                continue
             on, text, *image_id = state.get(key, [False, ""])
             if m.get("kind") == "image":
                 image = self.ui_images[image_id[0]] if on and image_id else None
@@ -189,12 +221,20 @@ class Player:
         try:
             from cell_runtime.mount import sensors
             for key, m in self.ui_meta.items():
-                if m.get("kind") == "image":
+                if m.get("kind") == "tire":
+                    from tire_station import monitor as tire_monitor
+                    tire_monitor.replay_close()
+                elif m.get("kind") == "image":
                     sensors.image_window(key, m["title"], False)
                 else:
                     sensors.window(key, m["title"], m["path"], False)
         except Exception:
             pass
+        if self.made:                                         # 재생용으로 만든 프록시 타이어를 지운다
+            with Usd.EditContext(self.stage, self.layer):
+                for path in self.made:
+                    self.stage.RemovePrim(path)
+            self.made = []
         with Sdf.ChangeBlock():
             for path, old in self.authored.items():
                 spec = self.layer.GetPrimAtPath(path)
@@ -243,6 +283,28 @@ class Player:
                     attr = Sdf.AttributeSpec(spec, "visibility", Sdf.ValueTypeNames.Token)
                 attr.default = token
         self._windows()
+
+
+def _make_proxies(stage, proxies):
+    """녹화한 배출구 프록시 타이어 중 장면에 없는 것을 session 레이어에 만든다(결함 메시 포함). 반환: 만든 경로."""
+    made = []
+    if not proxies:
+        return made
+    try:
+        from tire_station.live import make_proxy
+    except Exception as error:
+        print("REPLAY 프록시 타이어 못 만듦: %r" % (error,), flush=True)
+        return made
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        for path, info in sorted(proxies.items()):
+            if stage.GetPrimAtPath(path):
+                continue
+            try:
+                make_proxy(stage, path, info.get("defect") or None, info.get("params"))
+                made.append(path)
+            except Exception as error:
+                print("REPLAY 프록시 %s 실패: %r" % (path, error), flush=True)
+    return made
 
 
 # ---- 파일 저장·불러오기 (docs/replay/*.npz) ----

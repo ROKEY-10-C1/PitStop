@@ -12,7 +12,7 @@ class FastenView:
         import cv2
         import numpy as np
 
-        from .sensors import image_window
+        from ..mount.sensors import image_window
         from common.fasten.config import COUNT
 
         image = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
@@ -41,7 +41,7 @@ class FastenView:
 
     def hide(self):
         if self.side:
-            from .sensors import image_window
+            from ..mount.sensors import image_window
 
             image_window(f"fasten:{self.side}", f"Fasten D455 {self.side}", False)
             self.side = ""

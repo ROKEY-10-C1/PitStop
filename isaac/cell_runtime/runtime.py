@@ -81,7 +81,7 @@ class Runtime:
     def close_plant_sensors(self):
         if self.plant is None:
             return
-        from .sensors import close_windows
+        from .mount.sensors import close_windows
 
         for vision in getattr(self.plant, "vision", {}).values():
             vision.release()

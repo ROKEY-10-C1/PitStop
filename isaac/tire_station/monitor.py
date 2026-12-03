@@ -8,7 +8,14 @@ replay_station.start(monitor=True)이 만들고 매 업데이트마다 update()�
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
+
+# 녹화(CN7_RECORD=1, isaac/replay.py)가 프레임마다 읽는 판별 창 상태. 카메라(판별 노드로 보낸 장)·불량 사진·패널 글자를
+# JPEG로 남겨 npz 재생에서도 같은 자리에 창을 띄운다(2026-12-03 사용자). 녹화가 아니면 JPEG를 만들지 않는다.
+RECORDING = os.environ.get("CN7_RECORD") == "1"
+REC = {}
 
 # Kit 기본 UI 글꼴에는 한글이 없다(??로 보임). 이 글꼴이 있으면 패널을 한글로 쓰고, 없으면 영어로 쓴다.
 # .ttc(글꼴 묶음)는 Kit UI가 읽지 못해 여전히 ??였다. 단일 .ttf만 쓴다.
@@ -18,7 +25,7 @@ STATION_KO = {"FL": "앞 왼쪽", "FR": "앞 오른쪽", "RL": "뒤 왼쪽", "RR
 STATION_EN = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
 
 
-HIDE_AFTER = 1.0      # 불량 사진을 띄운 뒤 패널 창을 숨기기까지(초, 2026-12-03 사용자: 1초 뒤 없앤다)
+HIDE_AFTER = None     # 불량 사진을 띄운 뒤 패널 창을 숨기기까지(초). None이면 숨기지 않는다(12/03 1초 → 12/03 사용자: 숨기지 않음)
 
 
 def korean_font():
@@ -58,6 +65,15 @@ PANEL_WINDOW = "Tire Inspection"
 OK_COLOR = 0xFF4CC24C        # ABGR
 NG_COLOR = 0xFF3C3CE6
 DIM_COLOR = 0xFFB0B0B0
+
+
+def _jpeg(rgb: np.ndarray) -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+    buf = BytesIO()
+    Image.fromarray(np.ascontiguousarray(rgb[..., :3])).save(buf, "JPEG", quality=85)
+    return buf.getvalue()
 
 
 def _rgba(rgb: np.ndarray) -> np.ndarray:
@@ -101,10 +117,17 @@ class InspectionMonitor:
 
     TEXT_SIZE = (580, 280)
 
-    def __init__(self, camera_path="/World/TireOutletCam", size=(640, 400)):
+    def __init__(self, camera_path="/World/TireOutletCam", size=(640, 400), replay=False):
+        """replay=True: 녹화 재생용. 카메라 창을 뷰포트 대신 녹화한 장을 보이는 그림 창으로 만든다."""
         import omni.ui as ui
 
         self.ui = ui
+        self.replay = replay
+        self.cam_provider = None
+        if RECORDING and not replay:
+            REC.clear()
+            REC.update(on=True, panel=True, cam=None, photo=None, text=None)
+        self._cam_name = None
         self.camera_path = camera_path
         # 다시 켤 때 같은 제목의 예전 창이 위에 겹쳐 남아 있었다(갱신 멈춘 창이 보임). 먼저 없앤다.
         for old in list(ui.Workspace.get_windows()):
@@ -129,11 +152,23 @@ class InspectionMonitor:
             size = (w, cam_h)
             panel_h = 2 * h - cam_h
             self.TEXT_SIZE = (w - 20, max(120, panel_h - 200))
+        if replay:
+            self.cam_provider = ui.ByteImageProvider()
+            self.viewport = ui.Window(CAMERA_WINDOW, width=size[0], height=size[1],
+                                      flags=ui.WINDOW_FLAGS_NO_SCROLLBAR | ui.WINDOW_FLAGS_NO_DOCKING)
+            if grid is not None:
+                self.viewport.position_x, self.viewport.position_y = px_cam, y_top
+            with self.viewport.frame:
+                ui.ImageWithProvider(self.cam_provider, fill_policy=ui.IwpFillPolicy.IWP_PRESERVE_ASPECT_FIT)
         try:
+            if replay:
+                raise StopIteration
             from omni.kit.viewport.utility import create_viewport_window
             kw = {} if grid is None else {"position_x": px_cam, "position_y": y_top}
             self.viewport = create_viewport_window(CAMERA_WINDOW, width=size[0], height=size[1],
                                                    camera_path=camera_path, **kw)
+        except StopIteration:
+            pass
         except Exception as error:      # 뷰포트 확장이 없으면 패널만
             print(f"[tire_inspection] 카메라 창을 못 만듦: {error}")
         if grid is not None and self.viewport is not None:
@@ -185,6 +220,8 @@ class InspectionMonitor:
         for text, color, size in rows:
             d.text((10, y), text, fill=color, font=self._font(size))
             y += size + 9
+        if RECORDING and not self.replay:
+            REC["text"] = _jpeg(np.asarray(img))
         data = _rgba(np.asarray(img))
         try:
             self.text_provider.set_data_array(data, [w, h])
@@ -194,6 +231,9 @@ class InspectionMonitor:
     def update(self, station, now: float):
         """패널에는 불량 판정만 보인다. 가장 최근 불량의 근거 장(판별 노드가 고른 frame)을 크게 띄우고, 판별 노드가
         이상 부분 박스(box, 0~1)를 주면 빨간 사각형으로 그린다. 종류(kind)가 오면 같이 쓴다."""
+        if RECORDING and station.last_view is not None and station.last_view[0] != self._cam_name:
+            self._cam_name = station.last_view[0]
+            REC["cam"] = _jpeg(station.last_view[1])
         ng = [v for v in station.verdict_log if not v.get("ok")]
         last = ng[-1] if ng else None
         if last is not None and last is not self._last_view:
@@ -206,13 +246,15 @@ class InspectionMonitor:
                 rgb = station.last_view[1]
             if rgb is not None:
                 self._show(rgb, last.get("box"))
-        if self._shown_at is not None and now - self._shown_at >= HIDE_AFTER and self.window.visible:
+        if HIDE_AFTER is not None and self._shown_at is not None and now - self._shown_at >= HIDE_AFTER and self.window.visible:
             self.window.visible = False     # 마지막 불량 사진은 그대로 두고 창만 숨긴다(다음 불량에 다시 열림)
         ins = station.inspector
         inside = sorted(getattr(ins, "pending", {}) or {})
         if inside:
             who = ", ".join(describe(t, self.ko) for t in inside)
             status = (self._t(f"검사 중: {who}", f"Checking: {who}"), (255, 214, 51))
+        elif getattr(station, "_ros", None) is not None:   # 판별 노드 연결(ROS) 정상, 카메라 아래 타이어 없음
+            status = (self._t("정상 작동 중", "Running normally"), (90, 220, 120))
         else:
             status = (self._t("대기 중: 카메라 아래에 타이어 없음", "Waiting: no tyre under the camera"), (176, 176, 176))
         rows = [(f"{now:6.1f}" + ("초" if self.ko else "s"), (200, 200, 200), 15), (status[0], status[1], 17)]
@@ -236,6 +278,8 @@ class InspectionMonitor:
         if text != self._last_text or now - self._last_draw > 0.5:
             self._last_text, self._last_draw = text, now
             self._draw(rows)
+        if RECORDING:
+            REC["panel"] = bool(self.window.visible)
 
     def _show(self, rgb, box=None):
         from PIL import Image, ImageDraw
@@ -246,6 +290,8 @@ class InspectionMonitor:
             pad = 6
             ImageDraw.Draw(img).rectangle([x0 * w - pad, y0 * h - pad, x1 * w + pad, y1 * h + pad],
                                           outline=(255, 40, 40), width=4)
+        if RECORDING and not self.replay:
+            REC["photo"] = _jpeg(np.asarray(img))
         data = _rgba(np.asarray(img))
         print(f"[tire_inspection] 불량 사진 표시: 입력 {rgb.shape} {rgb.dtype} 평균 {float(np.mean(rgb[..., :3])):.1f}, "
               f"박스 {box}")      # 진단용: 사진이 비는 원인 확인(빈 영상인지 표시 문제인지)
@@ -258,6 +304,8 @@ class InspectionMonitor:
         return ko if self.ko else en
 
     def close(self):
+        if RECORDING and not self.replay and REC:
+            REC["on"] = False
         if self.window is not None:
             self.window.visible = False
             self.window.destroy()
@@ -269,3 +317,43 @@ class InspectionMonitor:
             except Exception:
                 pass
             self.viewport = None
+
+
+# ---- 녹화 재생(isaac/replay.py Player): 녹화한 상태 [창 있음, 패널 보임, 카메라·불량 사진·글자 JPEG 번호(-1 없음)]
+_PLAY = None
+
+
+def _set(provider, jpeg):
+    from io import BytesIO
+
+    from PIL import Image
+    data = _rgba(np.asarray(Image.open(BytesIO(jpeg)).convert("RGB")))
+    try:
+        provider.set_data_array(data, [data.shape[1], data.shape[0]])
+    except AttributeError:
+        provider.set_bytes_data(data.flatten().tolist(), [data.shape[1], data.shape[0]])
+
+
+def replay_state(state, images):
+    global _PLAY
+    if not state or not state[0]:
+        replay_close()
+        return
+    if _PLAY is None:
+        _PLAY = InspectionMonitor(replay=True)
+        _PLAY._shown = [None, None, None]
+    m = _PLAY
+    for k, provider in enumerate((m.cam_provider, m.provider, m.text_provider)):
+        idx = state[2 + k] if len(state) > 2 + k else -1
+        if idx != m._shown[k] and idx is not None and idx >= 0 and provider is not None:
+            _set(provider, images[idx])
+        m._shown[k] = idx
+    if m.window is not None and m.window.visible != bool(state[1]):
+        m.window.visible = bool(state[1])
+
+
+def replay_close():
+    global _PLAY
+    if _PLAY is not None:
+        _PLAY.close()
+        _PLAY = None

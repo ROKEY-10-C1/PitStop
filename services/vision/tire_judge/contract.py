@@ -72,6 +72,7 @@ class OutletInspector:
     timeout_s: float = 3.0
     timeout_policy: str = "pass"
     hz: float = 10.0
+    max_frames: int = 0     # 0이면 구간을 나갈 때까지 찍는다. n이면 n장 뒤 다음 촬영 차례에 end(판별 노드가 바로 판정)
     streaming: dict = field(default_factory=dict)  # tire_id -> 마지막 장을 낸 시각
     frames: dict = field(default_factory=dict)     # tire_id -> 낸 장 수
     pending: dict = field(default_factory=dict)    # tire_id -> end 시각(판정 대기)
@@ -103,6 +104,11 @@ class OutletInspector:
             if tid in entered:
                 continue
             if not self.in_zone(positions.get(tid)):
+                del self.streaming[tid]
+                self.pending[tid] = now
+                actions.append(("end", tid))
+            elif now - last >= 1.0 / self.hz - 1e-9 and self.max_frames and self.frames[tid] >= self.max_frames:
+                # n장을 다 보냈다: 한 촬영 간격을 더 기다린 뒤 end를 낸다(마지막 영상이 판별 노드에 먼저 닿게)
                 del self.streaming[tid]
                 self.pending[tid] = now
                 actions.append(("end", tid))

@@ -40,12 +40,12 @@ def outlet_zone():
 
 class OutletStation:
     def __init__(self, stage, tires, on_replace=None, *, camera=CAMERA_PATH, resolution=(1920, 1080),
-                 timeout_s=3.0, timeout_policy="pass", zone=None, ros=True, time_code=None, hz=10.0):
+                 timeout_s=3.0, timeout_policy="pass", zone=None, ros=True, time_code=None, hz=10.0, max_frames=0):
         self.stage = stage
         self.tires = tires                  # callable -> {tire_id: prim_path}
         self.on_replace = on_replace
         x0, x1 = zone or outlet_zone()
-        self.inspector = OutletInspector(x0, x1, timeout_s, timeout_policy, hz)
+        self.inspector = OutletInspector(x0, x1, timeout_s, timeout_policy, hz, max_frames)
         self.verdicts = queue.Queue()
         self.events = []                    # (sim_time, kind, tire_id) 기록
         self._camera = camera

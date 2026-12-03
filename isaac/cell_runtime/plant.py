@@ -485,6 +485,7 @@ class CellPlant:
         if not OUTLET_INSPECT:
             return
         try:
+            # 판별 창: 편집 화면과 녹화(CN7_RECORD=1) 때 띄운다. 녹화 재생 화면 맞춤만 쓸 때는 끈다(2026-12-03 사용자)
             from tire_station.live import LiveOutletInspection
             self.inspect_car += 1
             if self.inspection is not None:
@@ -492,12 +493,23 @@ class CellPlant:
             seed = None if OUTLET_DEFECT_SEED is None else "%s/%d" % (OUTLET_DEFECT_SEED, self.inspect_car)
             self.inspection = LiveOutletInspection(self.stage, self.stations, self.inspect_car, start=self._now(),
                                                    defect_rate=OUTLET_DEFECT_RATE, seed=seed,
-                                                   monitor=_gui() and os.environ.get("CN7_CAPTURE_VIEW") != "1")
+                                                   monitor=_gui() and (os.environ.get("CN7_CAPTURE_VIEW") != "1"
+                                                                     or os.environ.get("CN7_RECORD") == "1"))
             bad = {t: d for t, d in self.inspection.truth.items() if d}
             carb.log_warn("[CellGraph] 배출구 판별 시작: 차 %d, 결함 타이어 %s" % (self.inspect_car, bad or "없음"))
         except Exception as error:      # 판별이 안 돼도 공정은 돈다
             carb.log_error("[CellGraph] 배출구 판별 끔: %s" % error)
             self.inspection = None
+            self._show_b1_tires(True)   # action 전에 숨긴 타이어를 돌려놓아 장착이 빈 벨트를 찍지 않게 한다
+
+    def _show_b1_tires(self, on):
+        """B1 자리 실제 타이어(+휠) 보이기. 물리는 그대로 둔다(live.py _set_real과 같은 방식)."""
+        for w in WHEELS:
+            for path in (self.stations[w].tire, self.stations[w].wheel):
+                prim = self.stage.GetPrimAtPath(path)
+                if prim:
+                    img = self.UsdGeom.Imageable(prim)
+                    img.MakeVisible() if on else img.MakeInvisible()
 
     def _inspection_tick(self):
         watch = self.action_seen
@@ -814,6 +826,9 @@ class CellPlant:
                             # (2026-12-01 Play 직후 → 2026-12-03 action 시작 때, CN7_OUTLET_ON_ACTION=0이면 Play 직후)
                             if OUTLET_ON_ACTION and OUTLET_INSPECT:
                                 self.action_seen = _ActionWatch()
+                                # action 전에는 B1 자리에 타이어가 없어야 한다(2026-12-03 사용자): 판별을 시작하면
+                                # live.py가 숨긴 채 이어받고, 통과한 타이어부터 다시 보인다
+                                self._show_b1_tires(False)
                             else:
                                 self._start_inspection()
                 except Exception as error:

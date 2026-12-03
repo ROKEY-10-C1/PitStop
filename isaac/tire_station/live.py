@@ -25,7 +25,35 @@ from .outlet_station import CAMERA_PATH, OutletStation
 WHEEL_ASSET_PRIM = "/Wheel_205_55R16/Visuals"
 WHEEL_PROTO = "/AssetLibrary/Wheel_16"         # wheel_cell 맵 빌드의 R16 휠 원형
 ORDER = ("FL", "FR", "RL", "RR")
-CLOSE_AFTER_S = 5.0      # 이 차 타이어가 모두 통과한 뒤 판별 창을 더 보이는 시간(물리 s), 그 뒤 닫는다(12/02 사용자: 10 → 5 s)
+PROXY_ROOT = "/World/OutletInspection"        # 배출구 → B1 프록시 타이어(녹화 isaac/replay.py도 이 아래를 기록)
+
+
+def make_proxy(stage, path, defect=None, params=None):
+    """보이기만 하는 프록시 타이어(R16 휠 원형 참조 + 결함 메시). 라이브 배출과 녹화 파일 재생이 같이 쓴다.
+    params: scene.FrameParams 값(dict). 반환: Xform prim."""
+    from pathlib import Path
+
+    from pxr import Sdf, UsdGeom
+
+    xf = UsdGeom.Xform.Define(stage, path)
+    visual = UsdGeom.Xform.Define(stage, path + "/Wheel")
+    if stage.GetPrimAtPath(WHEEL_PROTO):   # wheel_cell 맵 휠 원형(YOLO 학습 외형과 같다, 2026-12-01 통일)
+        visual.GetPrim().GetReferences().AddInternalReference(WHEEL_PROTO)
+    else:
+        asset = Path(__file__).resolve().parents[2] / "isaac" / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
+        visual.GetPrim().GetReferences().AddReference(str(asset), WHEEL_ASSET_PRIM)
+    xf.GetPrim().CreateAttribute("cn7:defect", Sdf.ValueTypeNames.String).Set(defect or "")
+    if defect and params:
+        import json
+
+        from tire_station import scene
+        xf.GetPrim().CreateAttribute("cn7:defect_params", Sdf.ValueTypeNames.String).Set(json.dumps(params))
+        scene.add_defect(stage, path, scene.FrameParams(**params), normal_visual=path + "/Wheel")
+    return xf
+CLOSE_AFTER_S = 0.2      # 이 차 타이어가 모두 통과한 뒤 판별 창을 더 보이는 시간(물리 s), 그 뒤 닫는다(12/02 10 → 5 s, 12/03 사용자: 1 → 0.2 s)
+JUDGE_FRAMES = 2         # 타이어마다 판별 노드로 보내는 장 수. 정상도 2장으로 판정한다(2026-12-03 사용자, 예전 구간 전체 약 14장)
+JUDGE_TIMEOUT_S = 10.0   # 촬영 구간을 나간 뒤 판별 노드 판정을 기다리는 시간(물리 s), 넘으면 통과로 본다. 판별 노드가 다른 PC라
+                         # 3 s 안에 판정이 오지 않아 모두 시간 초과로 통과됐다(2026-12-03 사용자: 늘린다)
 
 
 class LiveOutletInspection:
@@ -45,7 +73,7 @@ class LiveOutletInspection:
         self.x0 = process.TIRE_OUTLET_X
         # 촬영 구간(센서 ± INSPECT_HALF)을 다 빠져나간 뒤 멈춰 판정을 기다린다
         self.x_end = process.TIRE_OUTLET_MOUTH_X - process.INSPECT_HALF - self.speed * process.OUTLET_JUDGE_S
-        self.root = root or "/World/OutletInspection"
+        self.root = root or PROXY_ROOT
         self.proxies = {}                         # tire_id -> {"path", "launch", "name"}
         self.state = {}                           # station name -> "pending" | "pass" | "reject"
         self.attempt = {name: 0 for name in ORDER}
@@ -56,12 +84,13 @@ class LiveOutletInspection:
             raise RuntimeError("배출구 카메라 %s 없음(맵 빌드에 없음)" % CAMERA_PATH)
         if station is None:
             try:
-                station = OutletStation(stage, self._active, on_replace=None)
+                station = OutletStation(stage, self._active, on_replace=None, timeout_s=JUDGE_TIMEOUT_S, max_frames=JUDGE_FRAMES)
             except Exception as error:       # ROS 없음: 판정 없이 시간 초과 정책(pass)으로만 돈다
                 import traceback
                 print(f"[tire_inspection] ROS 없이 시작합니다(이미지·판정 토픽 없음): {error!r}")
                 traceback.print_exc()
-                station = OutletStation(stage, self._active, on_replace=None, ros=False)
+                station = OutletStation(stage, self._active, on_replace=None, ros=False, timeout_s=JUDGE_TIMEOUT_S,
+                                        max_frames=JUDGE_FRAMES)
         self.outlet = station
         self.monitor = None
         if monitor:
@@ -79,27 +108,20 @@ class LiveOutletInspection:
 
     # ---------------------------------------------------------------- 프록시
     def _launch(self, name):
-        from pathlib import Path
+        from dataclasses import asdict
 
-        from pxr import Gf, Sdf, UsdGeom
+        from pxr import Gf
 
         tid = tire_id(name, self.attempt[name], self.car)
         path = f"{self.root}/{tid.replace('/', '_').replace('#', '_')}"
-        xf = UsdGeom.Xform.Define(self.stage, path)
-        visual = UsdGeom.Xform.Define(self.stage, path + "/Wheel")
-        if self.stage.GetPrimAtPath(WHEEL_PROTO):   # wheel_cell 맵 휠 원형(YOLO 학습 외형과 같다, 2026-12-01 통일)
-            visual.GetPrim().GetReferences().AddInternalReference(WHEEL_PROTO)
-        else:
-            asset = Path(__file__).resolve().parents[2] / "isaac" / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
-            visual.GetPrim().GetReferences().AddReference(str(asset), WHEEL_ASSET_PRIM)
-        xf.AddTranslateOp().Set(Gf.Vec3d(self.x0, 0.0, self._z(self.x0)))
         defect = self._pick_defect(tid)
         self.truth[tid] = defect
-        xf.GetPrim().CreateAttribute("cn7:defect", Sdf.ValueTypeNames.String).Set(defect or "")
+        params = None
         if defect:
             from tire_station import scene
-            params = scene.sample_defect(self.rng, defect, frame=len(self.truth))
-            scene.add_defect(self.stage, path, params, normal_visual=path + "/Wheel")
+            params = asdict(scene.sample_defect(self.rng, defect, frame=len(self.truth)))
+        xf = make_proxy(self.stage, path, defect, params)
+        xf.AddTranslateOp().Set(Gf.Vec3d(self.x0, 0.0, self._z(self.x0)))
         self.proxies[tid] = dict(path=path, launch=self.next_slot, name=name, passed=None)
         self.state[name] = "pending"
         self.next_slot += self.gap
@@ -218,9 +240,9 @@ class LiveOutletInspection:
                 self.next_slot = max(self.next_slot, now)
                 self._launch(name)
                 self.state[name] = "reject"         # 교체가 통과할 때까지 집지 않는다
-        # 이 차의 타이어가 모두 통과하면 CLOSE_AFTER_S 뒤 창을 닫는다(다음 차 판별 때 다시 뜬다). 바로 닫으면 불량을 빼고
-        # 교체 타이어가 곧 통과할 때 검출 영상을 볼 수 없었다(2026-12-02).
-        if self.monitor is not None and self.state and all(v == "pass" for v in self.state.values()):
+        # 이 차의 모든 자리가 판정을 통과하면(불량 자리는 교체 타이어가 통과) CLOSE_AFTER_S 뒤 창을 닫는다(다음 차 판별 때
+        # 다시 뜬다). B1 도착까지 기다리면 마지막 타이어가 벨트를 다 갈 때까지 창이 남았다(2026-12-03 사용자: 판정 끝 기준).
+        if self.monitor is not None and self.state and all(self._judged(n) for n in self.state):
             done = self.__dict__.setdefault("_all_pass_t", now)
             if now - done >= CLOSE_AFTER_S:
                 self.monitor.close()
@@ -232,6 +254,12 @@ class LiveOutletInspection:
                 print(f"[tire_inspection] 화면 갱신 실패: {error}")
                 self.monitor = None
         return actions
+
+    def _judged(self, name):
+        """그 자리의 (마지막) 타이어가 판정을 통과했는가. B1 도착 여부와 무관하다(창 닫기용)."""
+        if self.state.get(name) == "pass":
+            return True
+        return any(p["name"] == name and p["passed"] is not None for p in self.proxies.values())
 
     def cleared(self, side):
         """side 'L'/'R': 그 쪽 자리 타이어가 모두 통과했는가."""
