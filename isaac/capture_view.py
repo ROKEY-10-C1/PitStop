@@ -51,7 +51,7 @@ def frame_cell(stage):
             size = current
             window.position_x = window.position_y = 0
             window.width, window.height = size
-            from cell_runtime.sensors import arrange_windows
+            from cell_runtime.mount.sensors import arrange_windows
 
             arrange_windows()
 
