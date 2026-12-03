@@ -122,8 +122,11 @@ class Amr:
             # 출발점에 보인다(spawn, 2026-12-03). 숨은 동안에도 출발점 자세(odom·TF)를 발행해 위치 추정은 출발점에서 잡혀 있다.
             # 라이다는 깊이 렌더라 숨은 AMR은 다른 AMR에게 보이지 않는다.
             # 위에서 세션 레이어에 보이게(inherited)를 썼으므로 숨김도 같은 세션 레이어에 써야 이긴다
+            # AMR prim 전체가 아니라 겉모습(Body·Hanger)만 숨긴다: 라이다 센서(자식 prim)까지 숨기면 스캔이 안 나와 AMCL이
+            # 위치를 못 잡는다(2026-12-03 실측). 센서는 한 대일 때와 똑같이 둔다
             self.spawned = False
-            self._visible([self.path], False)
+            self._visible([self.path], True)
+            self._visible(self.shell(), False)
             self._visible([parked_prim(self.k)], True)
         self.write()
 
@@ -288,8 +291,12 @@ class Amr:
         self.spawned = True
         with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
             self._visible([parked_prim(self.k)], False)
-            self._visible([self.path], True)
+            self._visible(self.shell(), True)
         carb.log_warn("[CellGraph] AMR %d 생성: 주문 시작, 시작점 %s" % (self.k, [round(v, 3) for v in self.pose]))
+
+    def shell(self):
+        """AMR 겉모습(차체·행거). 라이다 센서는 들어 있지 않다."""
+        return [self.path + "/Body", self.path + "/Hanger"]
 
     def _visible(self, paths, visible):
         token = UsdGeom.Tokens.inherited if visible else UsdGeom.Tokens.invisible
