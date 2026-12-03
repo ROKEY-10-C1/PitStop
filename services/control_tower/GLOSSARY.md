@@ -59,7 +59,7 @@
 | 화면 표기 | 뜻 | 데이터 |
 |---|---|---|
 | 정상 · 대기 · 정체 · 고장 · 미수신 | 상태 색 5개(양식 화면 참고) | — |
-| 정체 | 명령을 보낸 뒤 기준 시간이 지나도 응답이 없음. 기준은 `control_tower/app/model.py`의 `STALL_LIMIT_S` | cmd 시각 → state |
+| 정체 | 명령을 보낸 뒤 기준 시간이 지나도 응답이 없음. 기준은 `services/control_tower/app/model.py`의 `STALL_LIMIT_S` | cmd 시각 → state |
 | 경고 · 작업 중단 · 안전 정지 | 알람 심각도. 안전 정지는 AMR 라이다 보호 구역 침범 | `FAIL_TEXT`, `/amr_<k>/safety` |
 | 일시정지 | 외부 정지 요청. run(운전) → holding(하던 동작을 끝내는 중) → held(모두 섬) | `/cell/hold_state` |
 | 경과 · 기준 | 지금 단계를 시작한 뒤 시간 · 정체 기준 시간 | sim 시각 |
@@ -68,5 +68,5 @@
 | 칸 | 셀이 명령을 받는 단위: 좌·우 장착, 좌·우 체결, 좌·우 장착 캐리지 | `robot_slots()` |
 | job | 설비가 지금 실제로 맡은 일. 명령보다 이것이 사실이다 | feedback `job` |
 | feedback | 칸마다 10 Hz로 나오는 상태 JSON(단계, 캐리지 위치, 체결 측정값) | `/…/feedback` |
-| 도메인 | ROS 2 통신 그룹 번호. 팀 셀은 102, 관제 시험은 177 | `ROS_DOMAIN_ID` |
+| 도메인 | ROS 2 통신 그룹 번호. 팀 셀은 103 | `ROS_DOMAIN_ID` |
 | MCAP | 토픽 원본 기록 파일. MinIO에 있다 | — |

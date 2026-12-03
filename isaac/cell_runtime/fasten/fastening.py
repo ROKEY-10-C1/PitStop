@@ -232,9 +232,9 @@ class FastenTask:
         flange, *rotors = Rotation.from_quat(quats).as_matrix()
         return flange, rotors
 
-    def observe(self, *, truth=False):
+    def observe(self):
         cache = UsdGeom.XformCache()
-        if self.vision_target is not None and not truth:
+        if self.vision_target is not None:
             hub, tips = self.vision_target
             outward = hub.rotation[:, 2]
         else:

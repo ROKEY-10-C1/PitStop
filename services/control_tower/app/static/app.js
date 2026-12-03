@@ -54,6 +54,10 @@ function map(s) {
     if (!c || c.x == null) continue;
     const y = yOf(c.x);
     pos[k] = [rx, y];
+    // 같은 레일의 두 캐리지가 가까우면 라벨을 위(장착)·아래(체결)로 나눠 겹치지 않게 한다
+    const mate = car[k === "rail_left" ? "frail_left" : k === "frail_left" ? "rail_left" : k === "rail_right" ? "frail_right" : "rail_right"];
+    const near = mate && mate.x != null && Math.abs(yOf(mate.x) - y) < 36;
+    const ly = near ? (label === "장착" ? y - 4 : y + 16) : y + 5;
     const stalled = alertDev.has(devName[k]);
     const col = stalled ? css("--stall") : c.moving ? css("--wait") : grey;
     const tgt = c.moving ? (c.target || (c.pos === "F" ? "R" : c.pos === "R" ? "F" : null)) : null;
@@ -63,7 +67,7 @@ function map(s) {
               <line x1="${rx}" y1="${y}" x2="${rx}" y2="${ty}" stroke="${col}" stroke-width="2" stroke-dasharray="4 4"/>`);
     }
     o.push(`<rect x="${rx - 16}" y="${y - 16}" width="32" height="32" rx="6" fill="${col}"/>
-      <text x="${rx + side * 26}" y="${y + 5}" fill="${col === grey ? css("--sub") : col}" font-size="14" text-anchor="${side < 0 ? "end" : "start"}">${label} ${esc(c.pos || "")}${tgt ? " → " + tgt : ""}</text>`);
+      <text x="${rx + side * 26}" y="${ly}" fill="${col === grey ? css("--sub") : col}" font-size="14" text-anchor="${side < 0 ? "end" : "start"}">${label} ${esc(c.pos || "")}${tgt ? " → " + tgt : ""}</text>`);
   }
   // 작업 중인 팔: 캐리지 → 바퀴
   for (const [slot, wheel] of Object.entries(s.working || {})) {

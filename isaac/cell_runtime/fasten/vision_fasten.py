@@ -10,7 +10,6 @@
 렌더 제품·애니테이터를 붙여 두고 GUI가 그린 프레임을 스텝마다 읽는다(렌더하지 않는 실행에서는 FRAME_WAIT_S 뒤 실패).
 카메라 자세는 PhysX link_6 자세에서 읽는다(Fabric에서 USD 자세가 낡을 수 있다).
 맵의 체결 로봇 link_6 아래 손목 카메라(UsdGeom.Camera)를 찾아 쓴다. 없으면 그 체결은 fail:vision.
-CN7_FASTEN_VISION=0이면 끄고 예전처럼 장면 참값으로 체결한다.
 """
 import json
 import os
@@ -19,7 +18,6 @@ from datetime import datetime
 import carb
 import numpy as np
 
-ENABLED = os.environ.get("CN7_FASTEN_VISION", "1") == "1"
 SETTLE_S = .3            # 컨트롤러 SETTLE 대기(.35 s에 접근 경로를 만든다)보다 먼저 넘겨받는다
 ARRIVE_WAIT_S = .5       # 관측 자세 도착 뒤 렌더가 따라오는 시간
 READ_PERIOD_S = .1       # 프레임 읽기 간격
@@ -139,7 +137,7 @@ class VisionFasten:
         self.kept = []
         self.pending = None     # 비전 노드에 보낸 프레임(services.vision.vision_service), 응답 오면 _apply
         self.view = None
-        if gui and ENABLED:
+        if gui:
             from .fasten_view import FastenView
 
             self.view = FastenView()
@@ -149,7 +147,7 @@ class VisionFasten:
         """컨트롤러가 SETTLE에서 참값으로 접근 경로를 만들려는 참인가."""
         # 처음 체결(leave_home)도 PARK를 거치지 않고 HOME(수평·위상 0°)에서 바로 관측 자세로 간다(단독 시험과 같음):
         # 접힌 PARK에서는 손목 카메라 상자가 링크·차 상자와 겹쳐 경로 끝점이 막혔다(2026-12-01 FL·FR fail:vision)
-        return (ENABLED and f.operation == "fasten" and f.state == "SETTLE"
+        return (f.operation == "fasten" and f.state == "SETTLE"
                 and f.task.vision_target is None and f.elapsed >= SETTLE_S)
 
     @property

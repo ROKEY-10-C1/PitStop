@@ -204,7 +204,7 @@ def grid():
     """Separate layout for the outlet inspection monitor in the editor."""
     app_w, app_h = _app_size()
     width, height = 540, 360
-    x = app_w - width - 50                  # 카메라 창과 패널을 오른쪽 한 열에 세로로 쌓는다(2026-12-03)
+    x = app_w - width - 4                   # 카메라 창과 패널을 오른쪽 한 열에 세로로 쌓는다(2026-12-03)
     return x, x, app_h - 2 * height - 68, width, height
 
 

@@ -151,7 +151,7 @@ def stall(q):
                     "current": cur, "suggest": suggest, "note": note, "keep": key in KEEP_LIMIT})
     order = list(STALL_LIMIT_S)
     out.sort(key=lambda m: order.index(m["key"]) if m["key"] in order else 99)
-    return {"steps": out, "rule": "제안 = max(1.5 × p99, p95 + 10 s), 5 s 단위 올림 · 반영은 control_tower/app/model.py STALL_LIMIT_S"}
+    return {"steps": out, "rule": "제안 = max(1.5 × p99, p95 + 10 s), 5 s 단위 올림 · 반영은 services/control_tower/app/model.py STALL_LIMIT_S"}
 
 
 def failures(q):

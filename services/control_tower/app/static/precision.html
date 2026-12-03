@@ -20,7 +20,7 @@
   <header id="top"></header>
   <div class="toolbar">
     <div class="tabs" id="tabs"><button data-t="dock" class="on" type="button">도킹</button><button data-t="mount" type="button">장착</button><button data-t="fasten" type="button">체결</button></div>
-    <span class="muted" id="src">체결: 실시간 체결 feedback ctrl(이 서버를 켠 뒤) · 허용치 wheel_fasten_sim/config.py Settings</span>
+    <span class="muted" id="src">체결: 실시간 체결 feedback ctrl(이 서버를 켠 뒤) · 허용치 common/fasten/config.py Settings</span>
   </div>
   <div id="vFasten" style="display: contents">
     <section class="kpis">
@@ -100,7 +100,7 @@ function show(t) {
   $("vFasten").style.display = t === "fasten" ? "contents" : "none";
   $("vDock").style.display = t === "dock" ? "flex" : "none";
   $("vMount").style.display = t === "mount" ? "flex" : "none";
-  $("src").textContent = { fasten: "체결: 실시간 체결 feedback ctrl(이 서버를 켠 뒤) · 허용치 wheel_fasten_sim/config.py Settings",
+  $("src").textContent = { fasten: "체결: 실시간 체결 feedback ctrl(이 서버를 켠 뒤) · 허용치 common/fasten/config.py Settings",
     dock: "도킹: 중앙 DB events.work_station", mount: "장착: 데이터 없음" }[t];
   if (t === "dock") dock();
 }

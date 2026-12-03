@@ -20,7 +20,7 @@ check() {  # 설치하지 않고 상태만 본다. 빠진 것이 있으면 1을 
   [ -x "$ISAAC/python.sh" ] && ok "Isaac Sim $ISAAC" || no "Isaac Sim ($ISAAC)" "설치 후 ISAAC_SIM=<경로> 지정 (Isaac PC만 필요)"
   [ -d "$ISAAC/exts/isaacsim.ros2.bridge/jazzy/lib" ] && ok "Isaac 내장 ROS2 브리지(jazzy)" || no "Isaac ROS2 브리지 lib" "Isaac Sim 5.x 설치 확인"
   [ -f /opt/ros/jazzy/setup.bash ] && ok "시스템 ROS 2 Jazzy" || no "ROS 2 Jazzy" "docs.ros.org Jazzy 설치"
-  for p in navigation2 nav2-bringup rviz2; do dpkg -s "ros-jazzy-$p" >/dev/null 2>&1 && ok "ros-jazzy-$p" || no "ros-jazzy-$p" "sudo apt install ros-jazzy-$p"; done
+  for p in navigation2 nav2-bringup; do dpkg -s "ros-jazzy-$p" >/dev/null 2>&1 && ok "ros-jazzy-$p" || no "ros-jazzy-$p" "sudo apt install ros-jazzy-$p"; done
   command -v colcon >/dev/null && ok colcon || no colcon "sudo apt install python3-colcon-common-extensions"
   nvidia-smi >/dev/null 2>&1 && ok "NVIDIA GPU" || no "NVIDIA GPU" "Isaac Sim·판별에 필요(드라이버 설치)"
   [ -x "$APP_VENV/bin/python" ] && ok "app venvs/app" || no "venvs/app" "bash setup.sh app"

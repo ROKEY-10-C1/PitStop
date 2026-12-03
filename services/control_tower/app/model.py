@@ -17,7 +17,7 @@ STALL_LIMIT_S = {
     "release": 15, "home": 15, "judge": 10, "tighten": 90, "reload": 60, "move": 45, "frail": 30,
 }
 STALL_DEFAULT_S = 60
-# 실패가 아니라 "아직 아님"이라 시퀀서가 다시 보내는 응답(omnigraph/tools/cell_sequencer.py on_state)
+# 실패가 아니라 "아직 아님"이라 시퀀서가 다시 보내는 응답(isaac/tools/cell_sequencer.py on_state)
 RETRY_REASONS = {"not_at_pick": "타이어 판별 통과 대기", "not_ready": "설비 준비 대기"}
 SILENT_S = 5.0          # feedback이 이만큼 안 오면 미수신
 

@@ -1,6 +1,6 @@
 # CN7 셀 관제 (재설계 작업공간)
 
-기존 `system_monitor/`는 그대로 두고 이 폴더에서 관제를 다시 설계한다. 기존 모니터의 위젯·파서(`rail_observer.py`, `db_view.py`, `actuator_web/`)는 지우지 않고 필요할 때 import하거나 옮겨 쓴다.
+기존 `system_monitor/`는 이 폴더의 관제로 대체해 삭제했다(2026-12-03). 이전 위젯·파서(`rail_observer.py`, `db_view.py`, `actuator_web/` 등)는 `git show c5752b6:system_monitor/...`로 확인한다. 아래 절의 `system_monitor/` 언급은 삭제 전 분석 기록이다.
 
 용어(P+·P0·F·R, 가조립, 정체 등)는 [관제 용어집](GLOSSARY.md), 실시간 시험판은 [app/README.md](app/README.md).
 
@@ -38,7 +38,7 @@
 
 ## 2. 기존 모니터를 이 기준으로 보면
 
-기존 모니터(`system_monitor/`, 탭: 공정 개요·토픽 탐색·시스템·연결 설정·DB 조회·액추에이터 분석)는 관측 정확성에 공을 많이 들였다(명령을 놓친 응답을 성공으로 배분하지 않기 등). 부족한 것은 정확성이 아니라 **질문 단위 구성**이다.
+기존 모니터(`system_monitor/`, 삭제됨 `c5752b6`, 탭: 공정 개요·토픽 탐색·시스템·연결 설정·DB 조회·액추에이터 분석)는 관측 정확성에 공을 많이 들였다(명령을 놓친 응답을 성공으로 배분하지 않기 등). 부족한 것은 정확성이 아니라 **질문 단위 구성**이다.
 
 | 질문 | 기존 모니터 | 빈 곳 |
 |---|---|---|
@@ -50,7 +50,7 @@
 
 ### 2.1 화면 캡처 분석 (2026-12-02, ROS 미연결)
 
-`tools/capture_legacy_ui.py`로 기존 화면을 띄워 `captures/`에 저장했다. 재현: `QT_QPA_PLATFORM=offscreen venvs/app/bin/python services/control_tower/tools/capture_legacy_ui.py`(이 PC에는 `libxcb-cursor0`가 없어 offscreen으로만 뜬다).
+삭제 전 `tools/capture_legacy_ui.py`로 기존 화면을 띄워 `captures/`에 저장했다. 도구는 기존 화면과 함께 삭제했고 코드는 `git show c5752b6:services/control_tower/tools/capture_legacy_ui.py`로 확인한다.
 
 - **공정 개요 화면의 대부분이 로봇팔 4대 카드다.** 카드마다 "작업 신호 대기 / 대상 미확인"만 크게 쓰고, *얼마나 기다렸는지*와 *그게 정상인지*는 없다. Q1(정체)에 답하지 못한다.
 - **AMR이 화면에서 빠졌다.** README에는 AMR 표가 있다고 적혀 있지만 `ui.py`에 AMR 표가 없다(로봇팔 중점 개편 때 빠진 것으로 보임). 아래 공정 흐름도 장착·체결 두 줄뿐이라 입고·출고 주차·충전 같은 AMR 단계가 없다. 과거 정체 사고(`a81dcb0`, `e67008f`)는 모두 AMR 쪽이었다.
@@ -63,7 +63,7 @@
 
 ### 2.2 개발자 페이지 + 중앙 DB 캡처 (2026-12-02)
 
-`tools/capture_developer_db.py`로 원본을 중앙 PostgreSQL로 바꾸고 기록을 골라 5 s 뒤 찍었다(`captures/developer_db/`). 재현: `CELL_DB_URL=... QT_QPA_PLATFORM=offscreen venvs/app/bin/python services/control_tower/tools/capture_developer_db.py`(psycopg는 app_venv에 들어 있다).
+삭제 전 `tools/capture_developer_db.py`로 원본을 중앙 PostgreSQL로 바꾸고 기록을 골라 5 s 뒤 찍었다(`captures/developer_db/`). 도구는 삭제했고 코드는 `git show c5752b6:services/control_tower/tools/capture_developer_db.py`로 확인한다.
 
 - **공정 시간 분석은 DB만으로 채워진다.** 실행 44(ok)에서 로봇 공정 197.5 s, 실행 기록 전체 340.8 s. 가장 긴 구간은 전륜 타이어 파지·준비 75.5 s, 다음이 레일 이동 55.2 s다. 관제 KPI(Q4)의 원료가 이미 DB에 있다.
 - **"선행 작업 대기·병목"이 미측정이다.** 화면이 직접 "대기 시작·해제·선행 작업 기록이 없어 단정할 수 없다"고 말한다. 2절의 근본 빈 곳(시퀀서가 대기 상태를 내지 않음)이 분석 쪽에서도 똑같이 드러난다.
@@ -95,7 +95,7 @@
 | 개발자 웹 `static/*.js` 117 KB | 한 줄 최대 2,276자 템플릿 문자열. 관리자 화면(Qt, 어두운 바탕)과 다른 별도 시각 체계(흰 카드) | **새로**(계산은 백엔드에 남아 있으니 화면만) |
 | 미니맵 | 사진 위 픽셀 보정(`pixels_per_meter`, `dock_image_x_px`). "실측 지도 아님"이라고 스스로 밝힌다. AMR·차량이 없다 | **새로**: World 좌표 벡터 도면 |
 
-고쳐 쓰는 비용이 새로 만드는 비용보다 큰 곳은 화면뿐이다. 데이터를 해석하는 층은 정확하고 시험도 있으므로 버리면 손해다. 기존 `system_monitor/`는 새 화면이 같은 기능을 갖출 때까지 그대로 둔다.
+고쳐 쓰는 비용이 새로 만드는 비용보다 큰 곳은 화면뿐이다. 데이터를 해석하는 층은 정확하고 시험도 있으므로 버리면 손해다. 기존 `system_monitor/`는 새 관제로 대체해 삭제했다(2026-12-03, `c5752b6`).
 
 ### 3.2 기술: 화면 하나, 양식 하나
 
@@ -144,7 +144,7 @@
 1. **백엔드**: 기존 파서·분석을 import하는 API 서버, 로그·데이터 엔드포인트 분리.
 2. **관리자 화면**: 상태 한 줄, 경보, 미니맵, KPI.
 3. **개발자 화면**: 실행 목록·타임라인·비교 이식, 관절 분석 이식.
-4. **전환**: 기능이 같아지면 `system_monitor/`의 화면 부분을 은퇴시키고 엔진은 공용으로 옮긴다.
+4. **전환**(2026-12-03 완료): `system_monitor/`를 삭제하고 새 관제로 대체했다. 이전 엔진 코드가 필요하면 `c5752b6`에서 가져온다.
 
 ### 3.7 개발자 화면: 장착·체결·공통
 
@@ -210,7 +210,7 @@
 | DB `runs`, `step_results`, `events` | 실행 목록, 단계 시작·소요·결과·실패 코드, 의존 대기 해독 | `actuator_web/timing.py`, `db_view.py` |
 | DB `recordings` → MinIO MCAP | 단계별 `joint_states`·`feedback` 원본 | `actuator_web/joint_sources.py` |
 
-**⚠ AMR 토픽이 바뀌었는데 모니터는 그대로다.** `fce1ffc`(12-03)로 AMR 토픽이 `/amr_<k>/…`(AMR 3대)로 나뉘었고 시퀀서·collector는 따라갔다. 모니터의 `bindings.json`·`rail_observer.py`·`actuator_topics`는 아직 `/amr/work_station`, `/amr/state`, `/amr/feedback`을 본다. 새 셀에서는 AMR 표시가 비어 있을 것이다(실행 확인은 안 함). 이건 UI 문제가 아니라 계약 추종 문제다. `cn7_common/amr_topics.py`를 import하면 된다.
+**⚠ AMR 토픽이 바뀌었는데 모니터는 그대로다.** `fce1ffc`(12-03)로 AMR 토픽이 `/amr_<k>/…`(AMR 3대)로 나뉘었고 시퀀서·collector는 따라갔다. 모니터의 `bindings.json`·`rail_observer.py`·`actuator_topics`는 아직 `/amr/work_station`, `/amr/state`, `/amr/feedback`을 본다. 새 셀에서는 AMR 표시가 비어 있을 것이다(실행 확인은 안 함). 이건 UI 문제가 아니라 계약 추종 문제다. `common/amr_topics.py`를 import하면 된다.
 
 ### 5.2 이미 나오지만 모니터가 안 쓰는 것 (UI만 붙이면 됨)
 
@@ -235,7 +235,7 @@
 |---|---|---|
 | 시퀀서 상태(phase, 기다리는 대상, 들어간 시각) | "누가 누구를 기다리나", 병목이 추정 또는 미측정 | `cell_sequencer.py` 발행 + 계약 |
 | 실행 중단 사유 | aborted 원인 빈칸 | collector `runs` |
-| 장착 상세 지표(집게 힘, 허브 대비 gap·tilt·위상, 레이저, 도킹 오차) | 장착 탭 대부분 | `mount_robot/*/feedback`은 지금 `job`·`busy`·`held`·`last`·`rail_x`뿐이다. 장착 제어(`cn7_common/mount`)의 측정을 feedback에 넣어야 한다 |
+| 장착 상세 지표(집게 힘, 허브 대비 gap·tilt·위상, 레이저, 도킹 오차) | 장착 탭 대부분 | `mount_robot/*/feedback`은 지금 `job`·`busy`·`held`·`last`·`rail_x`뿐이다. 장착 제어(`common/mount`)의 측정을 feedback에 넣어야 한다 |
 | `step_results.metrics` | 거의 비어 있다(레일 `from`만) | collector가 단계 끝의 feedback `ctrl` metrics를 저장 |
 | 단계별 기준값(p95) | 정체 판정 | DB 누적에서 계산(새로 만들 것) |
 
@@ -347,7 +347,7 @@ UI 리팩토링만으로는 B의 계산 오류와 A의 데이터 부재가 남�
 | `fail:not_ready` | 경고 | 설비가 아직 준비되지 않음(재시도됨) | 반복되면 셀 준비 상태 확인 |
 | `fail:order` | 작업 중단 | 장착 단계 순서 위반 | 시퀀서 명령 순서 확인(개발자) |
 | `fail:fault` | 작업 중단 | 장치 내부 고장 | 해당 장치 로그 확인 |
-| `fail:format`·`side`·`unknown_step` | 작업 중단 | 명령 형식 오류 | 계약(`cn7_common/contract.py`) 확인(개발자) |
+| `fail:format`·`side`·`unknown_step` | 작업 중단 | 명령 형식 오류 | 계약(`common/contract.py`) 확인(개발자) |
 | 시퀀서 `timeout <장치> <명령>` | 작업 중단 | 명령 응답이 120 sim s 안에 오지 않음 | 해당 장치 상태 확인. 지금은 시퀀서 로그에만 있다 |
 | `/amr_<k>/safety` 보호 정지 | 안전 정지 | AMR 라이다 보호 구역 침범 | 통로 장애물 확인, 해제 대기 |
 | `/cell/hold_state` held | 경고 | 외부 일시정지 | 정지 사유 확인 후 해제 |
@@ -368,7 +368,7 @@ UI 리팩토링만으로는 B의 계산 오류와 A의 데이터 부재가 남�
 | `/cn7_vision/{request,result}` | 인식 PC 왕복 | 비전(처리 시간), 시스템 진단 | 없음 |
 | `/clock` | Clock | 전부 | 구독 중 |
 
-AMR 토픽 이름은 `cn7_common/amr_topics.py`, 로봇·레일 토픽은 `cn7_common/contract.py`에서 가져온다. 화면 코드에 문자열로 적지 않는다(같은 회귀를 두 번 겪었다, 6.3 E).
+AMR 토픽 이름은 `common/amr_topics.py`, 로봇·레일 토픽은 `common/contract.py`에서 가져온다. 화면 코드에 문자열로 적지 않는다(같은 회귀를 두 번 겪었다, 6.3 E).
 
 ### 7.4 기존 데이터 활용 가능 여부 (기획안 표를 코드 기준으로 고친 판)
 

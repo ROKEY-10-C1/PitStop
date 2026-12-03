@@ -232,7 +232,7 @@ ROS2 토픽
 - MinIO 접근 정보(endpoint, access key, secret, bucket)는 `.env`/환경변수로 관리하고 저장소에 커밋하지 않는다.
 
 ### 끄는 것 (성능)
-- 현재 공정 시뮬레이션·데이터 수집에는 Nav2·RViz가 필요 없다.
+- 현재 공정 시뮬레이션·데이터 수집에는 Nav2가 필요 없다.
 - 쓰지 않는 센서 prim은 비활성화한다.
 - 렌더 품질은 검증 시 headless, 영상 촬영 시에만 `high`/`cinematic`.
 

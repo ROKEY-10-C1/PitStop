@@ -17,7 +17,7 @@ git clone https://github.com/ROKEY-10-C1/cn7-map && cd cn7-map
 
 # 시스템 패키지 (한 번, sudo). ROS 2 Jazzy 자체는 docs.ros.org 절차로 먼저 설치
 sudo apt install -y python3-venv python3-colcon-common-extensions libxcb-cursor0 \
-  ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-rviz2
+  ros-jazzy-navigation2 ros-jazzy-nav2-bringup
 
 bash setup.sh check      # 무엇이 빠졌는지 점검(아무것도 설치하지 않음)
 bash setup.sh app        # 가벼운 app venv

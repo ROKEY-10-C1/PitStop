@@ -1,7 +1,7 @@
 """관제 수신 서버: ROS 토픽을 받아(수신 전용) 웹 화면에 상태 JSON을 준다.
 
     ros_set   # source /opt/ros/jazzy/setup.bash
-    python3 control_tower/app/server.py [--port 8770]
+    python3 -m services.control_tower.app.server [--port 8770]
     → http://127.0.0.1:8770/
 
 명령은 보내지 않는다. 도메인·RMW는 실행한 Bash 환경을 따른다(ROS_DOMAIN_ID).

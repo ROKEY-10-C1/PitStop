@@ -433,7 +433,7 @@ def precision():
              + p("체결 쪽 값(wheel_gap_mm·wheel_tilt_deg·seat_error_mm)은 feedback에 있다. 장착 쪽 값(—)은 장착 feedback에 없어 추가 필요."), "일부", border=WAIT)
         + row(card("체결 · 바퀴별 안착 오차", f'<div style="display: flex; gap: 16px">{bars}</div>' + p("점선 = 허용치 [mm]. 단계 끝 값을 DB step_results.metrics에 저장해야 실행 간 비교가 된다."), "일부", grow="1 1 460px"),
               card("장착 · 허브 대비", kv([("gap", "—"), ("radial", "—"), ("tilt", "—"), ("위상 오차", "—"), ("집게 힘", "— (정상 430–1760 N)")])
-                   + p("장착 제어(cn7_common/mount)는 이 값을 계산하지만 통합 셀 feedback으로 내보내지 않는다."), "추가 필요", grow="1 1 360px"),
+                   + p("장착 제어(common/mount)는 이 값을 계산하지만 통합 셀 feedback으로 내보내지 않는다."), "추가 필요", grow="1 1 360px"),
               card("도킹 · AMR 정차", kv([("B 정차 x·y·yaw", "/amr_&lt;k&gt;/feedback"), ("목표 대비 오차", "[mm] · [°]"), ("반복 정차 편차", "[mm]")])
                    + p("목표 정차점과의 차이는 계산해서 써야 한다. 레인 이탈은 lane_trace 리포트."), "일부", grow="1 1 360px")))
     page("Precision", "정밀도 분석", "dev", body, 820, ["전체", "장착", "체결", "도킹"], 0)

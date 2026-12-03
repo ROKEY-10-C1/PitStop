@@ -11,7 +11,7 @@
 | `process.html` 공정 분석 | DB `step_results` → `/api/process/timeline?run=`, `/api/process/stats` (장치별 간트, 병목 경로 추정, 단계 p50·p95와 정체 기준 비교) | 선택 시 |
 | `robot.html` 로봇 제어 | 실시간 `<kind>_robot/<side>/joint_states` → `/api/live/joints` (각도·속도·힘, 최근 30 s, 최대값) | 1 s |
 | `vision.html` 비전 분석 | DB `tire_inspections`·`step_results`(fail:vision) → `/api/vision`, 실시간 `/cn7_vision/result` → `/api/live/vision` | 2 s |
-| `precision.html` 정밀도 분석 | 체결: 실시간 체결 feedback `ctrl` → `/api/live/precision`(허용치는 `wheel_fasten_sim/config.py` Settings), 도킹: DB `events.work_station`, 장착: 데이터 없음 | 2 s |
+| `precision.html` 정밀도 분석 | 체결: 실시간 체결 feedback `ctrl` → `/api/live/precision`(허용치는 `common/fasten/config.py` Settings), 도킹: DB `events.work_station`, 장착: 데이터 없음 | 2 s |
 | `amr.html` AMR 분석 | DB `events`(amr·safety·work_station) → `/api/amr`, `/api/amr/safety?run=` | 선택 시 |
 | `experiment.html` 실험 및 비교 | DB `step_results` 두 실행 → `/api/experiment/compare?a=&b=` | 선택 시 |
 | `analysis.html` 데이터 분석 | DB 여러 실행 → `/api/analysis/{trend,causes,stall,failures,quality}`, CSV `/api/analysis/export?kind=runs\|steps\|stall` (사이클 추세, 구성 요소와 사이클의 순위 상관·중앙값 기울기, 정체 기준 p95·p99 제안, 멈춘 곳 순위, 기록 빈 곳 점검) | 선택 시 |
@@ -31,7 +31,7 @@
 
 | 파일 | 역할 |
 |---|---|
-| `server.py` | 수신 전용 ROS 노드 + 웹 서버. 토픽 이름은 `cn7_common/contract.py`, `cn7_common/amr_topics.py`에서 만든다 |
+| `server.py` | 수신 전용 ROS 노드 + 웹 서버. 토픽 이름은 `common/contract.py`, `common/amr_topics.py`에서 만든다 |
 | `db.py`, `api/` | 중앙 DB 읽기(`CELL_DB_URL` 환경변수로만 접속, 파일에 적지 않는다)와 페이지별 조회 |
 | `model.py` | 토픽 → 화면 상태 계산(ROS 모름). 정체 기준 `STALL_LIMIT_S`, 실패 문장 `FAIL_TEXT`가 여기 한 곳에 있다 |
 | `static/` | 화면(1440×900 한 화면, 0.5 s마다 `/api/state`) |
@@ -42,12 +42,12 @@
 
 | 토픽 | 형식 | 실제 발행 위치 | 화면에서 |
 |---|---|---|---|
-| `/{mount,fasten}_robot/<side>/cmd`, `/rail/<side>/cmd` | `"FL:pick"`, `"P0:move"` | 시퀀서(`omnigraph/tools/cell_sequencer.py`), 칸마다 하나씩 보내고 응답을 기다린다 | 단계 시작 |
+| `/{mount,fasten}_robot/<side>/cmd`, `/rail/<side>/cmd` | `"FL:pick"`, `"P0:move"` | 시퀀서(`isaac/tools/cell_sequencer.py`), 칸마다 하나씩 보내고 응답을 기다린다 | 단계 시작 |
 | `…/state` | `"FL:pick:done"`, `":fail:<사유>"`, `":busy"` | 셀 그래프(`cell_runtime/robots.py`) | 완료·실패. `not_at_pick`·`not_ready`는 재시도라 알람이 아니다 |
 | `…/feedback` | JSON 10 Hz: `job`, `busy`, 장착 `rail_x`, 레일 `rail{pos,x,target,moving}`, 체결 `ctrl{state,corner,attached_nuts…}`·`rail{pos,x,moving}` | `cell_runtime/feedback.py` | 실제 job, 캐리지 위치, 체결 캐리지 이동, 너트 수 |
 | `/amr_1/feedback` | JSON `{"t", "amrs": [{amr, order, step, x, y, carrying, done, …}]}` | 셀 그래프(`AMR_K = 1`) | 차 위치(차가 AMR과 함께 움직임), AMR 진행 칸 |
 | `/amr_1/safety` (latched) | JSON `{"amr", "state": clear/slow/stop, "field", …}` | `cell_runtime/amr.py` | 안전 정지 알람 |
-| `/cell/order_state` (latched) | JSON `{active{order_id, stage}, queued, history[…]}` | `amr_nav/cell_dispatcher.py` | 현재 주문, 완료 수, 성공률 |
+| `/cell/order_state` (latched) | JSON `{active{order_id, stage}, queued, history[…]}` | (주문 디스패처 삭제됨 — 토픽 없음) | 현재 주문, 완료 수, 성공률 |
 | `/cell/hold_state` (latched) | JSON `{"state": run/holding/held, …}` | `cell_runtime/runtime.py` | 일시정지 알람 |
 | `/clock` | Clock | 셀 그래프 | 경과·정체 판단(sim 시각) |
 
@@ -57,32 +57,32 @@
 
 ## 가짜 셀로 시험
 
-팀 셀(도메인 102)과 섞이지 않게 다른 도메인을 쓴다. 터미널 두 개, 둘 다 저장소 루트(`/home/rokey/cobot3_ws/map`)에서.
+다른 팀 셀(도메인 102)과 섞이지 않게 다른 도메인을 쓴다. 터미널 두 개, 둘 다 저장소 루트(`/home/rokey/project/cn7-map`)에서.
 
 ```bash
 # 터미널 1: 관제 서버
 ros_set && export ROS_DOMAIN_ID=103
 export CELL_DB_URL=…                           # 생산 실적·품질 관리용(docs/DB_ACCESS.md). 없으면 두 페이지가 "DB를 읽지 못했습니다"를 보인다
-python3 control_tower/app/server.py            # → http://127.0.0.1:8770/
+python3 -m services.control_tower.app.server            # → http://127.0.0.1:8770/
 # 셀이 도는 중에 DB 페이지만 볼 때(토픽을 하나도 만들지 않는다)
-python3 control_tower/app/server.py --no-ros --port 8771
+python3 -m services.control_tower.app.server --no-ros --port 8771
 # 더미 데이터로 모든 화면 보기(ROS 없음, 셀과 섞이지 않음): 가짜 셀 공정·관절·체결 측정·비전 응답을 서버 안에서 만든다
-python3 control_tower/app/server.py --demo [stall|fail] --demo-speed 6 --port 8771
+python3 -m services.control_tower.app.server --demo [stall|fail] --demo-speed 6 --port 8771
 
 # 터미널 2: 가짜 셀 (4배속, 반복)
 ros_set && export ROS_DOMAIN_ID=103
-python3 control_tower/app/fake_cell.py --speed 4 --loop            # 정상 사이클
-python3 control_tower/app/fake_cell.py --speed 4 --loop --stall    # 좌측 체결 캐리지 F→R 정체
-python3 control_tower/app/fake_cell.py --speed 4 --loop --fail     # 우측 RR 체결 fail:vision
+python3 -m services.control_tower.app.fake_cell --speed 4 --loop            # 정상 사이클
+python3 -m services.control_tower.app.fake_cell --speed 4 --loop --stall    # 좌측 체결 캐리지 F→R 정체
+python3 -m services.control_tower.app.fake_cell --speed 4 --loop --fail     # 우측 RR 체결 fail:vision
 ```
 
 ## 실제 통합 셀에 붙이기
 
-가짜 셀을 끄고, 셀이 쓰는 도메인(기본 102)으로 서버만 띄운다. 명령은 보내지 않는다.
+가짜 셀을 끄고, 셀이 쓰는 도메인(기본 103)으로 서버만 띄운다. 명령은 보내지 않는다.
 
 ```bash
-ros_set   # ROS_DOMAIN_ID는 Bash 설정(102)을 따른다
-python3 control_tower/app/server.py
+ros_set   # ROS_DOMAIN_ID는 Bash 설정(103)을 따른다
+python3 -m services.control_tower.app.server
 ```
 
 ## 시험 결과 (2026-12-03, 도메인 103, 가짜 셀 4배속)

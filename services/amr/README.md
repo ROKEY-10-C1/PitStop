@@ -39,7 +39,7 @@ Isaac 앱(`./cell/run.sh --isaac`)으로 셀을 이미 열어 Play했으면 지�
 ./cell/run.sh --build
 # 터미널 2~5 (시스템 ROS: ros_set, 같은 ROS_DOMAIN_ID)
 cd services/amr/ws && colcon build && source install/setup.bash && cd ../..      # 처음 한 번
-ros2 launch services/amr/launch/localization.launch.py namespace:=amr_1         # rviz:=true로 지도·위치 보기
+ros2 launch services/amr/launch/localization.launch.py namespace:=amr_1
 python3 services/amr/mission.py --ros-args -r __ns:=/amr_1 -r /tf:=tf -r /tf_static:=tf_static -p use_sim_time:=true -p reset_state:=true
 ./cell/tools/cell_sequencer.sh
 python3 services/amr/amr_task.py auto --in-slot 1          # --ns 기본 /amr_1

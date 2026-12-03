@@ -1,7 +1,7 @@
 """가짜 셀 발행기: Isaac 없이 통합 셀 한 사이클을 실제 토픽 형식으로 발행한다(관제 화면 시험용).
 
     ros_set
-    python3 control_tower/app/fake_cell.py [--speed 4] [--loop] [--stall] [--fail]
+    python3 -m services.control_tower.app.fake_cell [--speed 4] [--loop] [--stall] [--fail]
 
 단계 시간은 실행 #44(12-02) 근처 값이다. 실제 셀과 같은 토픽을 쓰므로 Isaac 셀과 동시에 켜지 말 것.
   --stall  좌측 체결 캐리지 F→R 이동을 200 s 늦춘다(정체 알림 확인)
@@ -51,7 +51,7 @@ class Move:
 
 
 def plan(stall=False, fail=False):
-    """실제 시퀀서(omnigraph/tools/cell_sequencer.py rail_stages·fasten_chain) 순서를 시간으로 펼친다.
+    """실제 시퀀서(isaac/tools/cell_sequencer.py rail_stages·fasten_chain) 순서를 시간으로 펼친다.
 
     칸마다 명령은 하나씩: cmd → (설비가 job으로 맡음) → state done. 장착 캐리지는 rail 칸 명령(P+/P0:move),
     체결 캐리지는 체결 명령이 기다리는 동안 설비가 스스로 옮긴다(plant.fasten_prepare: F 전륜, R 후륜·재장전).
