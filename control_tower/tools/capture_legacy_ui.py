@@ -1,7 +1,7 @@
 """기존 system_monitor 화면을 ROS 연결 없이 띄워 탭마다 PNG로 저장한다.
 
-system_monitor/.venv의 Python으로 실행한다:
-    system_monitor/.venv/bin/python control_tower/tools/capture_legacy_ui.py [출력 폴더]
+venvs/app의 Python으로 실행한다:
+    venvs/app/bin/python control_tower/tools/capture_legacy_ui.py [출력 폴더]
 사용자 설정(~/.config)을 건드리지 않도록 임시 bindings.json을 쓴다.
 """
 import sys

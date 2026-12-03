@@ -6,7 +6,7 @@
 
 - cn7_vision  : 손목 카메라 비전(체결 D455·장착 D405)  run_vision.sh
 - tire_judge  : 배출구 타이어 판별(YOLO)                tire_anomaly/inspection/run_judge.sh
-각 스크립트가 venv(~/.cn7/judge_venv)와 ROS 설정을 맡는다. 도메인·RMW는 셸 값(102)을 그대로 쓴다.
+각 스크립트가 venv(<저장소>/venvs/judge)와 ROS 설정을 맡는다. 도메인·RMW는 셸 값(102)을 그대로 쓴다.
 collector는 pm2(cell-collector)가 상시 띄우므로 여기서 띄우지 않는다.
 """
 import os

@@ -8,16 +8,12 @@
 # - --system-site-packages로 만들어 rclpy(시스템 ROS)를 venv에서 볼 수 있게 한다.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-VENV=${CN7_JUDGE_VENV:-$HOME/.cn7/judge_venv}
+VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}
 MODEL=${CN7_JUDGE_MODEL:-$REPO/tire_anomaly/models/patchcore/model.pt}
-
-case "$VENV" in
-  "$REPO"/*) echo "주의: venv가 저장소 안($VENV)에 있습니다. git에 넣지 말고 각 PC에서 다시 만드세요." >&2 ;;
-esac
 
 python3 -m venv --system-site-packages "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip
-"$VENV/bin/pip" install -q -r "$REPO/tire_anomaly/inspection/requirements.txt"
+"$VENV/bin/pip" install -q -r "$REPO/venvs/requirements-judge.txt"
 "$VENV/bin/python" -c "import torch, anomalib; print('OK torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'anomalib', anomalib.__version__)"
 
 # 모델은 git에 없다. source를 주면 그 자리로 복사한다(주지 않으면 run_judge.sh에서 경로를 지정).

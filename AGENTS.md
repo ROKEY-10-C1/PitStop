@@ -13,6 +13,7 @@
 - 통합 셀 허브의 초기 위상은 설비 생성마다 0~72°에서 샘플링한다. 장착·체결 중에는 허브 축 회전을 너클 기준으로 잠가 그 위상을 유지한다.
 - 공통 시나리오가 바뀌면 이 파일의 요약과 [공정 시나리오](docs/PROCESS_SCENARIO.md)를 함께 갱신한다. 상태·인터록은 공정 문서, 통합 체결 STEP·실행법은 [통합 체결 README](wheel_fasten_sim/README.md)에 두고, 초기 시험 실행법은 `git show b5e5e373:map_fasten/README.md`로 확인한다. 과거 시험 결과는 [진행 기록](docs/PROGRESS.md)을 참고한다.
 - 공용 제어·설비 코드는 `cn7_common/`(`cell` 물리 셀, `mount` 장착 제어, `fasten` 체결 연결)에 두고, 통합 공정과 단독 시험이 이를 import한다. 원래 폴더의 같은 이름 파일은 호환용 연결이고 데이터(티칭·설정·자산)는 원래 폴더에 남는다. 체결 코드(`wheel_fasten_sim/fastening.py`)는 담당자 폴더에 그대로 둔다.
+- Python 환경은 저장소 루트의 `venvs/app`(모니터·collector·시험·맵 도구)와 `venvs/judge`(판별) 둘만 쓴다. 둘 다 git 제외이고 PC마다 만든다(2026-12-03). 새 PC 설정·점검·실행 명령은 [환경 설정과 명령 모음](docs/ENV_SETUP.md), `bash setup.sh [check]`.
 - 시스템 아키텍처(ROS2 분산 구조, 제어 로직 단일화), 실행 모드, 데이터 수집은 [시스템 아키텍처와 실행 방식](docs/RUNTIME_STRATEGY.md)를 따른다.
 - 관제·모니터링 재설계는 `control_tower/`에서 한다(2026-12-02). 왜 필요한지, 기존 화면 분석, 방향(화면은 새로, 데이터 엔진은 재사용)은 [관제 재설계](control_tower/README.md)에 있다. 기존 `system_monitor/`는 새 화면이 같은 기능을 갖출 때까지 수정하지 않는다.
 - [근거 자료 위치](EVIDENCE_STATUS.md)는 체결 발표용 로그·지표·캡처를 조회하거나 새 근거를 확보하는 작업에서만 필요한 부분을 읽는다. 일반 작업 시작 시에는 읽지 않는다. 새 근거를 확보하면 경로와 실행 메타데이터를 갱신한다.

@@ -50,7 +50,7 @@ collectors/run_collector.sh                                  # 손으로 띄울 
 
 | 무엇 | 어디 |
 |---|---|
-| collector Python(psycopg) | `~/.cn7/collector-venv` (`python3 -m venv --system-site-packages`, ROS 패키지는 시스템 것) |
+| collector Python(psycopg) | `venvs/app`(`bash setup.sh app`, ROS 패키지는 시스템 것) |
 | Node.js 20.18.1 + pm2 | `~/.cn7/node/bin` |
 | 재부팅 자동 시작 | 사용자 crontab `@reboot … pm2 resurrect` (로그 `~/.pm2/reboot.log`) |
 
@@ -63,8 +63,7 @@ pm2 save                            # 목록을 바꾼 뒤(재부팅 때 이 목
 ```
 처음부터 다시 설치할 때:
 ```bash
-/usr/bin/python3 -m venv --system-site-packages ~/.cn7/collector-venv
-~/.cn7/collector-venv/bin/python -m pip install "psycopg[binary]" pytest
+bash setup.sh app
 # Node: nodejs.org의 node-v20.18.1-linux-x64.tar.xz를 ~/.cn7에 풀고 ~/.cn7/node로 링크, npm install -g pm2
 pm2 start collectors/ecosystem.config.js && pm2 save
 (crontab -l; echo '@reboot sleep 20 && PATH=/home/rokey/.cn7/node/bin:/usr/bin:/bin /home/rokey/.cn7/node/bin/pm2 resurrect >> /home/rokey/.pm2/reboot.log 2>&1') | crontab -
@@ -75,6 +74,6 @@ pm2 start collectors/ecosystem.config.js && pm2 save
 
 ```bash
 set -a; . ./.env; set +a
-~/.cn7/collector-venv/bin/python -m pytest collectors/tests -q   # DB 시험은 cell_test_<임의> 스키마에 쓰고 지운다
+venvs/app/bin/python -m pytest collectors/tests -q   # DB 시험은 cell_test_<임의> 스키마에 쓰고 지운다
 ```
 ROS 구독까지는 실제 셀 실행(10.10.0.2, 도메인 177)으로 확인한다. 셀 없이 볼 때는 다른 도메인에서 `ros2 topic pub --once /mount_robot/left/cmd std_msgs/String "{data: 'FL:pick'}"`처럼 몇 개만 보낸다.

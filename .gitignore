@@ -57,3 +57,5 @@ wheel_fasten_sim/spindle_benchmark_results/
 .venv/
 venv/
 judge_venv/
+venvs/app/
+venvs/judge/

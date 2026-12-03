@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # 손목 카메라 비전 노드(체결 D455·장착 D405) 실행. 인식 PC(이 노트북 10.10.0.4)에서 띄운다.
 #   bash cn7_common/vision_service/run_vision.sh
-# venv는 타이어 판별과 같은 ~/.cn7/judge_venv(opencv·scipy·numpy 1.26, 시스템 rclpy). 도메인·RMW는 셸 값을 쓴다.
+# venv는 타이어 판별과 같은 <저장소>/venvs/judge(opencv·scipy·numpy 1.26, 시스템 rclpy). 도메인·RMW는 셸 값을 쓴다.
 set -eo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-VENV=${CN7_JUDGE_VENV:-$HOME/.cn7/judge_venv}
+VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}
 # shellcheck disable=SC1091
 source /opt/ros/jazzy/setup.bash
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"

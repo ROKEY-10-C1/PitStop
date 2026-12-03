@@ -48,7 +48,7 @@
 
 ### 2.1 화면 캡처 분석 (2026-12-02, ROS 미연결)
 
-`tools/capture_legacy_ui.py`로 기존 화면을 띄워 `captures/`에 저장했다. 재현: `QT_QPA_PLATFORM=offscreen system_monitor/.venv/bin/python control_tower/tools/capture_legacy_ui.py`(이 PC에는 `libxcb-cursor0`가 없어 offscreen으로만 뜬다).
+`tools/capture_legacy_ui.py`로 기존 화면을 띄워 `captures/`에 저장했다. 재현: `QT_QPA_PLATFORM=offscreen venvs/app/bin/python control_tower/tools/capture_legacy_ui.py`(이 PC에는 `libxcb-cursor0`가 없어 offscreen으로만 뜬다).
 
 - **공정 개요 화면의 대부분이 로봇팔 4대 카드다.** 카드마다 "작업 신호 대기 / 대상 미확인"만 크게 쓰고, *얼마나 기다렸는지*와 *그게 정상인지*는 없다. Q1(정체)에 답하지 못한다.
 - **AMR이 화면에서 빠졌다.** README에는 AMR 표가 있다고 적혀 있지만 `ui.py`에 AMR 표가 없다(로봇팔 중점 개편 때 빠진 것으로 보임). 아래 공정 흐름도 장착·체결 두 줄뿐이라 입고·출고 주차·충전 같은 AMR 단계가 없다. 과거 정체 사고(`a81dcb0`, `e67008f`)는 모두 AMR 쪽이었다.
@@ -61,7 +61,7 @@
 
 ### 2.2 개발자 페이지 + 중앙 DB 캡처 (2026-12-02)
 
-`tools/capture_developer_db.py`로 원본을 중앙 PostgreSQL로 바꾸고 기록을 골라 5 s 뒤 찍었다(`captures/developer_db/`). 재현: `CELL_DB_URL=... QT_QPA_PLATFORM=offscreen system_monitor/.venv/bin/python control_tower/tools/capture_developer_db.py`(`pip install -e '.[db]'` 필요).
+`tools/capture_developer_db.py`로 원본을 중앙 PostgreSQL로 바꾸고 기록을 골라 5 s 뒤 찍었다(`captures/developer_db/`). 재현: `CELL_DB_URL=... QT_QPA_PLATFORM=offscreen venvs/app/bin/python control_tower/tools/capture_developer_db.py`(psycopg는 app_venv에 들어 있다).
 
 - **공정 시간 분석은 DB만으로 채워진다.** 실행 44(ok)에서 로봇 공정 197.5 s, 실행 기록 전체 340.8 s. 가장 긴 구간은 전륜 타이어 파지·준비 75.5 s, 다음이 레일 이동 55.2 s다. 관제 KPI(Q4)의 원료가 이미 DB에 있다.
 - **"선행 작업 대기·병목"이 미측정이다.** 화면이 직접 "대기 시작·해제·선행 작업 기록이 없어 단정할 수 없다"고 말한다. 2절의 근본 빈 곳(시퀀서가 대기 상태를 내지 않음)이 분석 쪽에서도 똑같이 드러난다.

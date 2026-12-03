@@ -6,7 +6,7 @@
 #   STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
 set -eo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-VENV=${CN7_JUDGE_VENV:-$HOME/.cn7/judge_venv}
+VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}
 ROS_SETUP=${CN7_ROS_SETUP:-/opt/ros/jazzy/setup.bash}
 BACKEND=${CN7_JUDGE_BACKEND:-yolo}
 if [ "$BACKEND" = "yolo" ]; then

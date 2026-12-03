@@ -1,7 +1,7 @@
 """기존 system_monitor 개발자 페이지를 중앙 DB 원본으로 바꿔 화면마다 PNG로 저장한다.
 
     CELL_DB_URL=postgresql://... QT_QPA_PLATFORM=offscreen \
-        system_monitor/.venv/bin/python control_tower/tools/capture_developer_db.py [출력 폴더]
+        venvs/app/bin/python control_tower/tools/capture_developer_db.py [출력 폴더]
 각 화면에서 원본을 DB로 바꾸고 기록을 고른 뒤 WAIT_MS 기다려 찍는다.
 """
 import os

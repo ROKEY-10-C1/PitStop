@@ -391,7 +391,7 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 ### 판별 노드 (ROS2 Jazzy가 있는 PC — 관제 PC 또는 아이작 PC)
 
 ```bash
-bash tire_anomaly/inspection/setup_judge.sh          # 한 번: ~/.cn7/judge_venv (torch cu128 + ultralytics + anomalib 2.7.1)
+bash tire_anomaly/inspection/setup_judge.sh          # 한 번: <저장소>/venvs/judge (torch cu128 + ultralytics + anomalib 2.7.1)
 bash tire_anomaly/inspection/run_judge.sh             # YOLO (models/yolo11s_mapcap3), 판정에 kind·box를 싣는다
 CN7_JUDGE_BACKEND=anomalib bash tire_anomaly/inspection/run_judge.sh   # PatchCore
 STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
@@ -399,11 +399,11 @@ STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모�
 
 별도 터미널에서 시스템 ROS를 쓰고, omnigraph 그래프와 도메인·RMW를 맞춘다. `setup_judge.sh`는 venv를 `--system-site-packages`로 만들고, `run_judge.sh`는 기존 venv에서도 `rclpy`를 찾도록 ROS 경로를 넣는다.
 
-가상환경은 **저장소 밖에 두고 PC마다 새로 만든다**. venv 안에는 절대경로와 플랫폼별 바이너리가 들어 있어 통째로 복사하면 다른 PC에서 깨진다. 기본 경로도 `~/.cn7/judge_venv`이고, 저장소 안에 만들더라도 `.gitignore`가 막는다. 모델 파일도 마찬가지로 각 PC에서 복사하거나 경로를 지정한다.
+가상환경은 **PC마다 새로 만든다**(저장소 루트 `venvs/judge`, git 제외; `bash setup.sh judge`로도 만든다). venv 안에는 절대경로와 플랫폼별 바이너리가 들어 있어 통째로 복사하면 다른 PC에서 깨진다. 옛 `~/.cn7/judge_venv`가 있으면 계속 인식한다. 모델 파일도 마찬가지로 각 PC에서 복사하거나 경로를 지정한다.
 
 | 환경변수 | 기본값 | 의미 |
 | --- | --- | --- |
-| `CN7_JUDGE_VENV` | `~/.cn7/judge_venv` | 판별 venv 경로. `setup_judge.sh`가 이 폴더를 만들고 `inspection/requirements.txt`의 패키지를 설치한다 |
+| `CN7_JUDGE_VENV` | `<저장소>/venvs/judge` | 판별 venv 경로. `setup_judge.sh`가 이 폴더를 만들고 `venvs/requirements-judge.txt`의 패키지를 설치한다 |
 | `CN7_JUDGE_MODEL` | yolo: `tire_anomaly/models/yolo11s_mapcap3/weights/best.pt`, anomalib: `tire_anomaly/models/patchcore/model.pt` | 모델 경로 |
 | `CN7_JUDGE_MODEL_SRC` | 없음 | 주면 `setup_judge.sh`가 이 파일을 모델 경로로 복사 |
 | `CN7_JUDGE_BACKEND` | `yolo` | `yolo`, `anomalib` 또는 `stub` (`STUB=1`이면 stub 우선). yolo는 `--conf`(기본 0.25) |

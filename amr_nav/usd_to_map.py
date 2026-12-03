@@ -4,7 +4,7 @@
 높이 구간 [z_min, z_max] 안에 걸치는 부분만 위에서 내려다본 모양으로 칠한다.
 (Isaac Occupancy Map과 같은 원리: 그 높이에 있는 것만 장애물)
 
-amr_part/.venv/bin/python amr_part/tools/usd_to_map.py \
+.venv/bin/python amr_nav/usd_to_map.py \
     scene/wheel_cell.usda amr_part/maps/factory --z-min 0.05 --z-max 2.0
 """
 import argparse

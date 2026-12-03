@@ -26,7 +26,7 @@ fi
 
 ros() {  # 시스템 ROS 2 Jazzy 환경에서 명령 하나 (켜 둔 venv의 python3는 빼고)
     ( unset LD_LIBRARY_PATH PYTHONPATH AMENT_PREFIX_PATH VIRTUAL_ENV
-      PATH="$(printf %s "$PATH" | tr : '\n' | grep -v '/\.venv/' | paste -sd:)"
+      PATH="$(printf %s "$PATH" | tr : '\n' | grep -Ev '/(\.venv|venvs)/' | paste -sd:)"
       source /opt/ros/jazzy/setup.bash
       source "$REPO/amr_nav/ws/install/setup.bash"
       export ROS_DOMAIN_ID="$CN7_ROS_DOMAIN"
