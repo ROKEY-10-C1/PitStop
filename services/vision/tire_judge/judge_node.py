@@ -159,6 +159,7 @@ class FrameVote:
     idle_s: float = 1.5
     tires: dict = field(default_factory=dict)      # tid -> {"frames": {idx: (ok, score)}, "boxes": {idx: box}, ...}
     boxes: dict = field(default_factory=dict)      # finish 뒤에 남는 tid -> 최고 점수 장의 문제 부분 박스
+    done: dict = field(default_factory=dict)       # 구간을 나가기 전에 불량을 먼저 낸 tid -> 시각(남은 장·end 무시용)
 
     def add(self, tid, index, ok, score, now, stamp=0.0, box=None):
         t = self.tires.setdefault(tid, {"frames": {}, "boxes": {}, "last": now, "stamp": stamp})
@@ -169,6 +170,22 @@ class FrameVote:
 
     def idle(self, now):
         return [tid for tid, t in self.tires.items() if now - t["last"] >= self.idle_s]
+
+    def ng_reached(self, tid):
+        """NG 장이 min_ng장 이상 쌓였다: 남은 장을 기다리지 않고 바로 불량으로 낼 수 있다(2026-12-03).
+        정상은 끝까지 봐야 알 수 있어 해당 없음."""
+        t = self.tires.get(tid)
+        return bool(t) and sum(1 for ok, _ in t["frames"].values() if not ok) >= self.min_ng
+
+    def mark_done(self, tid, now):
+        self.done[tid] = now
+
+    def is_done(self, tid):
+        return tid in self.done
+
+    def prune(self, now, keep_s=30.):
+        for tid in [t for t, at in self.done.items() if now - at >= keep_s]:
+            del self.done[tid]
 
     def finish(self, tid):
         """(ok, max_score, frames, ng_frames, best_index, stamp). 모은 장이 없으면 None."""
@@ -271,6 +288,8 @@ def main(argv=None):
 
     def on_image(msg):
         tid, index = parse_frame_id(msg.header.frame_id)
+        if vote.is_done(tid):
+            return          # 이미 불량을 낸 타이어의 남은 장: 추론하지 않는다
         t0 = time.perf_counter()
         rgb = image_to_rgb(msg)
         ok, score = judge(tid, rgb)
@@ -284,6 +303,11 @@ def main(argv=None):
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         with lock:
             vote.add(tid, index, ok, score, time.monotonic(), stamp, box)
+            early = vote.ng_reached(tid)
+        if early:           # NG가 min_ng장 쌓였다: 타이어가 구간을 나가기를 기다리지 않고 바로 불량 판정
+            publish(tid)
+            with lock:
+                vote.mark_done(tid, time.monotonic())
         log.debug(f"{tid}@{index}: {'OK' if ok else 'NG'} {score:.3f} ({1000 * (time.perf_counter() - t0):.0f} ms)")
 
     def on_event(msg):
@@ -292,10 +316,13 @@ def main(argv=None):
         except ValueError:
             return
         if e.get("event") == "inspect_end":
+            if vote.is_done(e["tire_id"]):
+                return      # 이미 조기에 불량을 냈다(중복 판정 방지)
             publish(e["tire_id"])
 
     def on_timer():
         with lock:
+            vote.prune(time.monotonic())
             due = vote.idle(time.monotonic())
         for tid in due:
             publish(tid)

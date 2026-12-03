@@ -367,6 +367,7 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
   /tire_inspection/image   Image 512x512, frame_id=car1/FL#0@3  ──────▶  장마다 판정
   /tire_inspection/event   {"event":"inspect_end","tire_id","frames"} ─▶  모은 장으로 최종 판정
                                                                           NG 장 ≥ 2 → NG
+                                                                          (NG는 2장째에 바로 verdict, 남은 장·inspect_end는 무시. 정상은 끝까지)
   ◀──────────────  /tire_inspection/verdict  {"tire_id","ok","score","frames","ng_frames","frame"}
   ok=false → 타이어 숨김 + 교체 타이어                       collector → tire_inspections + MinIO(고른 장)
 ```

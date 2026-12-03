@@ -83,6 +83,28 @@ def test_frame_vote_needs_two_ng():
     assert vote.finish("zzz") is None
 
 
+def test_frame_vote_ng_reached_early():
+    vote = judge_node.FrameVote(min_ng=2)
+    assert vote.ng_reached("a/FL#0") is False                       # 모르는 타이어
+    vote.add("a/FL#0", 0, True, .1, now=0.0)
+    vote.add("a/FL#0", 1, False, .7, now=0.0)
+    assert vote.ng_reached("a/FL#0") is False                       # NG 1장: 아직
+    vote.add("a/FL#0", 2, False, .8, now=0.0)
+    assert vote.ng_reached("a/FL#0") is True                        # NG 2장: 구간을 나가기 전에 불량 확정
+    assert vote.finish("a/FL#0")[0] is False
+
+
+def test_frame_vote_ignores_late_frames_after_early_verdict():
+    vote = judge_node.FrameVote(min_ng=2)
+    assert vote.is_done("a/FL#0") is False
+    vote.mark_done("a/FL#0", now=10.0)
+    assert vote.is_done("a/FL#0") is True                           # 이미 판정을 낸 타이어의 남은 장·end는 무시
+    vote.prune(now=20.0, keep_s=30.)
+    assert vote.is_done("a/FL#0") is True
+    vote.prune(now=45.0, keep_s=30.)
+    assert vote.is_done("a/FL#0") is False                          # 오래된 기록은 정리
+
+
 def test_verdict_payload_fields():
     text = judge_node.verdict_payload("a/FL#0", (False, .9, 13, 4, 6, 2.5), "anomalib:patchcore")
     v = contract.parse_verdict(text)
