@@ -24,7 +24,7 @@ import omni.usd
 from pxr import Sdf, Usd
 
 from control.amr_topics import split_amr_node
-from .amr import Amr
+from .amr_sim.amr import Amr
 from .feedback import Feedback
 from .graph_io import GraphIO
 
@@ -47,7 +47,7 @@ class Runtime:
         for name, spec in config["robots"].items():
             side = "L" if name.endswith("left") else "R"
             if name.startswith("rail"):
-                from .rail import RailSlot
+                from .rail.slot import RailSlot
                 robot = RailSlot(name, side)
             elif name.startswith("mount"):
                 from .mount.slot import MountRobot

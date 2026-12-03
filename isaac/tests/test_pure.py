@@ -7,8 +7,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from cell_runtime.plan import clamp, make_plan, wrap  # noqa: E402
+from control.cell.plan import clamp, make_plan, wrap  # noqa: E402
 from cell_runtime.robots import FakeRobot, parse_cmd  # noqa: E402
 
 ROUTE = {
@@ -92,8 +93,8 @@ def test_contract_names():
     assert {w for ws in C.SIDE_WHEELS.values() for w in ws} == set(C.WHEELS)
 
 
-# ---- 안전 라이다 판정 (cell_runtime/safety.py) ----
-from cell_runtime import safety as S  # noqa: E402
+# ---- 안전 라이다 판정 (cell_runtime/amr_sim/safety.py) ----
+from cell_runtime.amr_sim import safety as S  # noqa: E402
 
 BODY = (-1.8, 1.8, -.44, .44)
 
@@ -248,7 +249,7 @@ SPEED = {"x": 1.0, "y": .56, "yaw": .20, "accel": .25}
 
 
 def test_drive_body_frame_and_limits():
-    from cell_runtime.drive import CmdDrive
+    from cell_runtime.amr_sim.drive import CmdDrive
     d = CmdDrive(SPEED)
     pose = [0., 0., math.pi / 2]
     d.command(5.0, 0., 0.)                      # 한계 넘는 앞 방향 명령
@@ -261,7 +262,7 @@ def test_drive_body_frame_and_limits():
 
 
 def test_drive_timeout_stops():
-    from cell_runtime.drive import CmdDrive
+    from cell_runtime.amr_sim.drive import CmdDrive
     d = CmdDrive(SPEED)
     pose = [0., 0., 0.]
     d.command(.5, 0., 0.)
@@ -271,7 +272,7 @@ def test_drive_timeout_stops():
 
 
 def test_drive_scale_zero_holds():
-    from cell_runtime.drive import CmdDrive
+    from cell_runtime.amr_sim.drive import CmdDrive
     d = CmdDrive(SPEED)
     pose = [0., 0., 0.]
     for _ in range(100):
@@ -282,7 +283,7 @@ def test_drive_scale_zero_holds():
 
 def test_near_axis_and_creep():
     """near: 진행 방향을 몸체 주축으로, 정밀 도킹 속도는 제자리 고리(2026-12-02 출고 칸 펜스 정지)."""
-    from cell_runtime import safety as S
+    from cell_runtime.amr_sim import safety as S
     fence = [(1.8 + .27, y) for y in (.6, 1.0, 1.4, 1.8, 2.2)]           # 차 앞 0.27 m, 진행 방향(+y)과 나란한 펜스
     assert S.judge(fence, BODY, (.036, .3), .25, "near")[0] == "clear"    # 7° 기울어도 축 방향으로
     assert S.judge(fence, BODY, (.036, .3), .25, "full")[0] == "stop"     # full은 그대로 속도 방향
@@ -296,7 +297,7 @@ def test_full_creep_axis_at_lane_end():
 
     동쪽 복귀 통로 목표 x 13.10 앞 35 mm(13.065, y -0.015)에서 판정 속도 (0.034, 0.015): 24° 기운 구역이 차 앞 대각선의
     끝벽(x 16.48)을 잡아 정지, 같은 명령이 이어져 47 s 뒤 미션 시간 제한으로 fault."""
-    from cell_runtime import safety as S
+    from cell_runtime.amr_sim import safety as S
     rect = (-2.355, 2.355, -.984, .984)
     x0, y0 = 13.065, -.015
     wall = [(16.48 - x0, y - y0) for y in (-1.2, -1.0, -.8, -.7, -.5, .5, .7, .9)]
@@ -309,7 +310,7 @@ def test_full_creep_axis_at_lane_end():
 
 def test_map_structures_ignored_but_people_and_contact_kept():
     """맵 고정 구조물은 라이다가 봐도 멈추지 않고, 지도에 없는 것(사람)과 구조물에 닿기 직전은 그대로 정지(2026-12-02)."""
-    from cell_runtime import safety as S
+    from cell_runtime.amr_sim import safety as S
     assert S.map_rect((16.34, -.04, 0.), (16.5, .14, 4.9)) == (16.34, 16.5, -.04, .14, True)    # 끝 기둥
     assert S.map_rect((0., 0., 0.), (20., 10., .02)) is None                                  # 바닥: 스캔면 아래
     assert S.map_rect((0., 0., .1), (5., 5., .8)) is None                                     # 넓은 판(사람이 묻힘)

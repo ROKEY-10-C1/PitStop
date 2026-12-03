@@ -16,16 +16,12 @@ scripts/node.py          ScriptNode 본문 1개 (빌더가 role·경로·VERSION
 cell_runtime/            Play 중에 도는 패키지 (ScriptNode가 import)
   __init__.py            진입점 tick()/receive()/cleanup(), 그래프마다 Runtime 1개
   runtime.py             Runtime: 받은 메시지 배분 → AMR → 로봇 칸 → 발행할 노드 목록 (USD 변경은 session 레이어)
-  amr.py                 Amr: 경로 이동·차 운반·장면 반영·발행 값 쓰기, B 물리 설비 교대
+  amr_sim/               AMR 쪽: amr.py(Amr: 경로 이동·차 운반·장면 반영·발행 값 쓰기, B 물리 설비 교대), drive.py, safety.py(안전 라이다 판정, 순수), lidar.py(PhysX 라이다 2개 읽기), session_xform.py(xformOp 쓰기를 Sdf.ChangeBlock 한 번으로)
   plant.py               CellPlant: Play 뒤 physics.Cell(장착 셀·타이어 공급·AMR 위 차)을 만들고 인터록·이동·로봇 제어
-  mount.py               MountRobot(장착 로봇 칸, mount_control.MountSide 단계)
-  rail.py                RailSlot(장착 캐리지 칸: P+/P0 이동, 체결 캐리지 F/R은 plant가 따로 이동)
-  fasten.py              FastenRobot(체결 로봇 칸)
-  plan.py                경로 단계 make_plan() (단계마다 안전 구역 세트 field: full·near·idle)
-  safety.py              안전 라이다 판정(순수): 진행 방향 경고·보호 구역, 감속·정지·1 s 뒤 재출발
-  lidar.py               PhysX 라이다 2개 읽기 → AMR 기준 점
+  mount/                 장착 로봇 칸과 단계(slot.py, side_*.py), 촬영 gripper_camera.py·laser_profiler.py·sensors.py (계산은 control/mount/vision)
+  rail/slot.py           RailSlot(장착 캐리지 칸: P+/P0 이동, 체결 캐리지 F/R은 plant가 따로 이동)
+  fasten/                체결 로봇 칸(slot.py), 체결(fastening.py), 비전 체결(vision_fasten.py·vision_session.py), 체결 시작 vision_capture.py
   robots.py              RobotSlot(로봇 칸 틀), FakeRobot
-  session_xform.py       한 스텝의 xformOp 쓰기를 모아 Sdf.ChangeBlock 한 번으로 씀
   graph_io.py            그래프 노드 attribute 읽기·쓰기(핸들 캐시)
 tools/cell_sequencer.py  검증용 셀 시퀀서 (시스템 ROS 2 Jazzy, 토픽만 사용)
 tests/test_pure.py       plan·robots·safety 순수 시험
@@ -85,7 +81,7 @@ amr/run_cycle.sh --nodes-only
 
 - `run.sh`가 `CELL_CONFIG=isaac/data/mount/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘). 장착은 항상 고정 셀(레이저 정렬)이다.
 - 설비 시드는 Play마다 무작위(로그 `설비 시드 N`): 벨트 위 타이어 회전각이 매번 다르고, 장착 로봇은 집기(손목 카메라 모델)·정렬(측정 + 레이저)을 매번 잰다(2026-12-01, 예전 고정 셀은 36° 고정 + 티칭).
-- GUI에서 장착 로봇 그리퍼에 레이저 프로파일러 2대·D405 외형이 붙고, 레이저 빔은 정렬 중, 'Wrist RGB 왼쪽/오른쪽' 창(320×200)은 카메라가 켜진 동안만 보인다(`cell_runtime/sensors.py`).
+- GUI에서 장착 로봇 그리퍼에 레이저 프로파일러 2대·D405 외형이 붙고, 레이저 빔은 정렬 중, 'Wrist RGB 왼쪽/오른쪽' 창(320×200)은 카메라가 켜진 동안만 보인다(`cell_runtime/mount/sensors.py`).
 - 헤드리스는 AMR 경로 끝(충전 칸 주차, 성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다. `--until-placed`면 출고 칸에 내려놓을 때 끝낸다(빈 AMR 충전 칸 이동 생략). 시퀀서는 `charging`을 받으면 성공으로 끝난다.
 - 시퀀서 `--loop`(GUI용): 끝나거나 실패해도 종료하지 않고, Stop → Play(`/clock`이 뒤로 감)마다 처음부터 다시 진행한다.
 - **한 번에 시뮬레이터 하나만** 띄운다. 같은 domain에 둘이 뜨면 시퀀서가 다른 쪽의 latched 상태를 받는다.
@@ -120,9 +116,9 @@ amr/run_cycle.sh --nodes-only
 - 안전 라이다: AMR 앞 왼쪽·뒤 오른쪽 PhysX Lidar 2개(`LidarFL`·`LidarRR`, Gazebo AMR과 같은 SICK S300 사양 270°·0.5°·0.1~30 m). 충돌체만 본다. 실행 중 충돌체가 붙는 고정 구조물 중 차가 지나가도록 설계된 것(B에 미리 선 숨은 물리 AMR·차·리프트, 받침대 기둥 `Stand_*`) 외형 안의 점은 판정에서 뺀다(2026-12-01). 시험할 때는 충돌체가 있는 물체를 GUI에서 통로에 놓는다(사람 모델은 지웠다).
 - 진행 방향(가려는 속도 방향, 게걸음이면 옆) 직사각형: 폭 = 외형(몸·행거 + 실은 차) + 양쪽 0.2 m(셀 안 출차 `cell` 0.1 m). 보호 길이 = v·0.1 + v²/(2·0.25) + 0.3 m(1 m/s에서 2.4 m), 경고 = 보호 + 1.0 m. 목표 앞에서는 v를 √(2·0.25·남은 거리)로 줄여 구역을 줄인다(목표 너머 끝벽을 안 본다). 제자리 동작(회전·리프트)은 외형 둘레 0.2 m.
 - 경고 구역 → 최고 속도 × 0.3, 보호 구역 → 0.25 m/s²로 감속해 정지, 두 구역이 1 s 비면 다시 가속. 정지 중에는 다음 단계로 넘어가지 않고, 치우면 그 자리에서 이어 간다.
-- 구역 세트(`plan.py`): `full` 통로 주행·게이트, `cell` 셀 안 출차(옆 여유 0.1 m: 레일 로봇이 차 옆 0.14 m를 지남), `near` 칸 진입·차 집기·내려놓기·B 정차·언도크(경고 구역 없음), `idle` B 작업 대기(물리 설비 교대 중, 판정 쉼). 구역을 완전히 끄는 단계는 없다.
+- 구역 세트(`control/cell/plan.py`): `full` 통로 주행·게이트, `cell` 셀 안 출차(옆 여유 0.1 m: 레일 로봇이 차 옆 0.14 m를 지남), `near` 칸 진입·차 집기·내려놓기·B 정차·언도크(경고 구역 없음), `idle` B 작업 대기(물리 설비 교대 중, 판정 쉼). 구역을 완전히 끄는 단계는 없다.
 - 외부 일시정지 `/cell/hold`(std_msgs/Bool): `true`면 AMR은 같은 감속으로 서고, 로봇·캐리지는 하던 한 단계(이동)를 끝낸 뒤 멈춘다. 그동안 온 로봇 명령은 받아 두었다가 `false`가 오면 받은 순서대로 시작한다. 받아 두고 기다리던 명령(캐리지 대기 이동, 체결 대기)도 시작하지 않는다. 시퀀서는 일시정지 동안 응답 제한 시간을 세지 않는다.
-- 숫자(반응 시간·여유·감속 배율)는 추정값이다. SICK S300·KMP 1500 안전 구역 사양을 찾으면 출처와 함께 `cell_runtime/safety.py`를 바꾼다.
+- 숫자(반응 시간·여유·감속 배율)는 추정값이다. SICK S300·KMP 1500 안전 구역 사양을 찾으면 출처와 함께 `cell_runtime/amr_sim/safety.py`를 바꾼다.
 
 ## 토픽
 

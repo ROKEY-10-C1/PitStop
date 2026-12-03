@@ -109,7 +109,7 @@ class Feedback:
         return d
 
     def _amr(self, amr, default_id):
-        """AMR 한 대의 진행(cell_runtime/amr.py: plan·index·pose·lift)."""
+        """AMR 한 대의 진행(cell_runtime/amr_sim/amr.py: plan·index·pose·lift)."""
         plan = getattr(amr, "plan", None) or []
         index = int(getattr(amr, "index", 0))
         work = getattr(amr, "work", None) or {}

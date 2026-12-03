@@ -100,7 +100,7 @@ class Recorder:
                 world[path] = Gf.Matrix4d(cache.GetLocalToWorldTransform(prim))
         ui = {}
         try:
-            from cell_runtime import sensors
+            from cell_runtime.mount import sensors
             for key, w in sensors.UI.items():
                 self.ui_meta[key] = dict(title=w["title"], path=w["path"], px=w["px"], py=w["py"])
                 ui[key] = [w["on"], w["text"]]
@@ -167,7 +167,7 @@ class Player:
         if self.index >= len(self.ui):
             return
         try:
-            from cell_runtime import sensors
+            from cell_runtime.mount import sensors
         except Exception:
             return
         state = self.ui[self.index]
@@ -179,7 +179,7 @@ class Player:
     def clear(self):
         """재생이 쓴 값을 지우고 원래 session 값으로 되돌린다(다음 Play가 원래 자세에서 시작하도록)."""
         try:
-            from cell_runtime import sensors
+            from cell_runtime.mount import sensors
             for key, m in self.ui_meta.items():
                 sensors.window(key, m["title"], m["path"], False, m["px"], m["py"])
         except Exception:

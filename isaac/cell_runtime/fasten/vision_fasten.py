@@ -4,7 +4,7 @@
     OBSERVE_MOVE  공칭 허브(B 도킹, LAYOUT) 앞 관측 자세로 이동(손목 D455 광축 = 체결 축, 위상 0°)
     CAPTURE       RGB-D 프레임을 매 READ_PERIOD마다 읽어 estimate → 3프레임 합의(observation_consensus)
     (합의 실패)   허브 중심으로 관측 자세를 옮겨 다시(최대 MAX_OBSERVATION_RETRIES)
-합의되면 vision.start_fastening이 task.vision_target을 넣고 APPROACH로 넘긴다. 이후 체결 제어는 그 목표로 한다.
+합의되면 vision_capture.start_fastening이 task.vision_target을 넣고 APPROACH로 넘긴다. 이후 체결 제어는 그 목표로 한다.
 
 단독 시험과 다른 점: 셀 런타임은 물리 스텝 콜백 안이라 rep.orchestrator.step(앱 갱신)을 부를 수 없다.
 렌더 제품·애니테이터를 붙여 두고 GUI가 그린 프레임을 스텝마다 읽는다(렌더하지 않는 실행에서는 FRAME_WAIT_S 뒤 실패).
@@ -286,7 +286,7 @@ class VisionFasten:
             self.kept.clear()
             carb.log_warn("[CellGraph] 체결 %s 비전 시도 %d 합의: 프레임 %s, 판정 %s"
                           % (f.task.corner, self.attempt, self.log, self.attempt_trace["consensus"]))
-            from control.fasten.vision import start_fastening
+            from cell_runtime.fasten.vision_capture import start_fastening
             turn = start_fastening(f, target)
             f.metrics["vision"] = {"attempts": self.attempt, "frames": self.frames, "selected_turn_deg": turn,
                                    "hub_xyz_m": target[0].xyz.tolist(), "correction": self.correction}

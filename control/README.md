@@ -17,8 +17,10 @@
 | 내용 | 위치 |
 |---|---|
 | 물리 설비(컨베이어·허브·차체·AMR 클램프·PhysX) | `isaac/cell_runtime/physics/` |
-| 장착 로봇 제어(`mount_control`, `cell_mount`, `cell_layout`, `params`, `scene`, `geom`) | `isaac/cell_runtime/mount/` |
-| 체결 로봇 제어(`fastening`, `vision_session`) | `isaac/cell_runtime/fasten/` |
+| 장착 로봇 제어(`mount_control`, `cell_mount`, `cell_layout`, `params`, `scene`, `geom`, `sensors`) | `isaac/cell_runtime/mount/` |
+| 체결 로봇 제어(`fastening`, `vision_session`, `vision_fasten`) | `isaac/cell_runtime/fasten/` |
+| AMR 구동·라이다·안전 정지 | `isaac/cell_runtime/amr_sim/` |
+| 레일 캐리지 | `isaac/cell_runtime/rail/` |
 
 ```python
 sys.path.insert(0, "<repo>")            # SimulationApp을 만든 뒤 (pxr·omni 필요)
@@ -28,5 +30,5 @@ from cell_runtime.fasten import fastening
 ```
 
 - 데이터(티칭 `isaac/data/mount/teach/`, 설정 `isaac/data/mount/config/`, URDF `isaac/scene_build/assets/`, `isaac/scene_build/calibration.json`, 체결 자산 `isaac/data/fasten/`)의 위치는 `control/paths.py` 한 곳에서 정한다.
-- `control/fasten/vision.py`는 체결 제어 `Pose`·`FastenController`를 함수 안에서 늦게 import한다(`cell_runtime.fasten.fastening`). Isaac 밖에서는 `config`·`pose_estimator`·`vision_geometry`만 쓴다.
+- `control/fasten/vision.py`는 순수 계산(관측 합의·진단·허브 중심)만 둔다. 체결 시작(`start_fastening`)은 `isaac/cell_runtime/fasten/vision_capture.py`에 있다(2026-12-03). Isaac 밖에서는 `config`·`pose_estimator`·`vision_geometry`·`vision`만 쓴다.
 - 패키지 안에서는 상대 import를 쓴다.

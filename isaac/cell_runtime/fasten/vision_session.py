@@ -1,4 +1,4 @@
-"""통합 셀 체결 로봇 손목 D455 고정구(브래킷·카메라) 준비 — isaac/cell_runtime/vision_fasten.py가 쓴다."""
+"""통합 셀 체결 로봇 손목 D455 고정구(브래킷·카메라) 준비 — isaac/cell_runtime/fasten/vision_fasten.py가 쓴다."""
 
 from pathlib import Path
 

@@ -26,9 +26,6 @@ OBSERVATION_MAX_SHIFT_M = .012
 OBSERVATION_POSITION_TOLERANCE_M = .001
 MIN_AGREEING_FRAMES = 3
 RENDER_SUBFRAMES = 12
-MONITOR_FRAME_TOPIC = "/vision/fasten/frame"
-MONITOR_STATE_TOPIC = "/vision/fasten/state"
-MONITOR_FRAME_FORMAT = "cn7 rgbd npz"
 GUI_RENDER_INTERVAL = 1 / 30
 PCD = .1143
 FACE_DIAMETER = .0094  # render tip-cap diameter
@@ -101,10 +98,3 @@ class Settings:
     motion_timeout: float = 20.
     phase_timeout: float = 6.
     reload_rise_m: float = .12
-
-
-def monitor_qos():
-    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-
-    return QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                      durability=DurabilityPolicy.TRANSIENT_LOCAL)

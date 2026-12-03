@@ -112,11 +112,11 @@ class InspectionMonitor:
                 except Exception:
                     pass
         self.viewport = None
-        # 자리: 로봇팔 카메라·레이저 창과 같은 2×2 칸(isaac/cell_runtime/sensors.grid). 카메라 창은 카메라 열 위 칸,
+        # 자리: 로봇팔 카메라·레이저 창과 같은 2×2 칸(isaac/cell_runtime/mount/sensors.grid). 카메라 창은 카메라 열 위 칸,
         # 패널은 레이저 열 두 칸 높이. 셀 밖(단독 실행)에서는 예전처럼 자리를 정하지 않는다.
         grid = None
         try:
-            from cell_runtime.sensors import grid as _grid
+            from cell_runtime.mount.sensors import grid as _grid
             grid = _grid()
         except Exception:
             pass

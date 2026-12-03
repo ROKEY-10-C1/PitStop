@@ -230,7 +230,7 @@ class InsertSteps:
             real.follow(*self.grip_frame(), beam_on=False)
             self.event("laser_search_failed")
             return False
-        # 창 표시용: 로봇 자세·설계값 어림 틈과 레이저가 잰 틈의 차이(isaac/cell_runtime/sensors.py가 남은 거리 표시에 더함)
+        # 창 표시용: 로봇 자세·설계값 어림 틈과 레이저가 잰 틈의 차이(isaac/cell_runtime/mount/sensors.py가 남은 거리 표시에 더함)
         try:
             RG, oG = self.grip_frame()
             Rh, oh = self.hub_pose()

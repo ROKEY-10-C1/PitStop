@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """차량 이송 action 서버: cn7_fleet_msgs/action/AmrTask, 이름 amr_task (관제·amr_task.py가 goal을 보냄).
 
-레일 셀 공정(2026-12-01, amr/): 경로는 셀 그래프와 같은 isaac/cell_runtime/plan.make_plan()을
+레일 셀 공정(2026-12-01, amr/): 경로는 셀 그래프와 같은 control/cell/plan.make_plan()을
 isaac/scene/cell_runtime.json의 route로 만든다(amr/cell_route.py). Isaac AMR은 cmd_vel·lift_cmd로만 움직인다.
 네임스페이스: AMR k마다 /amr_<k>(control/amr_topics.py, 2026-12-02). 아래 이름은 모두 그 아래 상대 이름이다
   (/amr_1/state 등). TF도 그 아래 tf·tf_static을 쓴다(실행: -r __ns:=/amr_1 -r /tf:=tf -r /tf_static:=tf_static).

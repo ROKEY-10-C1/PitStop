@@ -300,7 +300,7 @@ def author(stage):
 
 def author_safety(stage, k=1):
     """AMR 안전 라이다 2개(PhysX Lidar). 라이다는 AMR을 따라 움직이고 충돌체만 본다(받침대·끝벽은 실행 중 충돌체가
-    붙어 보인다: 받침대 기둥·B 물리 쌍둥이는 판정에서 빼고, 목표 앞에서는 구역을 줄인다 — cell_runtime/safety.py).
+    붙어 보인다: 받침대 기둥·B 물리 쌍둥이는 판정에서 빼고, 목표 앞에서는 구역을 줄인다 — cell_runtime/amr_sim/safety.py).
     시험용 사람 모델(노란 원기둥 3개)은 2026-12-01에 지웠다. 시험할 때는 GUI에서 충돌체가 있는 물체를 통로에 놓는다."""
     import omni.kit.commands
     amr = amr_prim(k)
@@ -462,7 +462,7 @@ def author_fasten(stage):
     for side, label in ((1, "Left"), (-1, "Right")):
         author_phase_zero_home(stage, f"/World/{label}FastenRobot", side)
     # 손목 D455(통합 비전 체결, 2026-12-01): 단독 비전 체결과 같은 배치. 물리 전에 달아야 link_6 충돌체로 함께 읽힌다
-    from cell_runtime.vision_fasten import author_wrist_camera
+    from cell_runtime.fasten.vision_fasten import author_wrist_camera
     for side, label in ((1, "Left"), (-1, "Right")):
         author_wrist_camera(stage, f"/World/{label}FastenRobot", side, SCENE_DIR)
     for path in FACTORY_FASTEN:
@@ -625,7 +625,7 @@ def joint_graph(time_out):
 
 def scan_graph(time_out):
     """라이다 점을 ROS LaserScan(/amr_1/scan_front_left·/amr_1/scan_rear_right)으로 발행한다(Runtime이 12.5 Hz로 켬).
-    판정(cell_runtime/lidar.py)은 이 노드와 상관없이 라이다를 직접 읽는다. 실패하면 발행만 빼고 경고한다."""
+    판정(cell_runtime/amr_sim/lidar.py)은 이 노드와 상관없이 라이다를 직접 읽는다. 실패하면 발행만 빼고 경고한다."""
     keys = og.Controller.Keys
     # (AMR 번호, 읽기 노드, 발행 노드, 라이다 정의): AMR 1은 예전 이름 ScanFL·LaserFL … 그대로
     plan = [(k, amr_node("Scan" + name[-2:], k), amr_node("Laser" + name[-2:], k), lidar)

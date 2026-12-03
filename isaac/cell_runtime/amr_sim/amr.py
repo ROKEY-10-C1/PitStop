@@ -17,7 +17,7 @@ from pxr import Sdf, Usd, UsdGeom
 
 from . import safety
 from .drive import CmdDrive
-from .plan import clamp, make_plan, wrap
+from control.cell.plan import clamp, make_plan, wrap
 from .session_xform import SessionXforms
 
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]

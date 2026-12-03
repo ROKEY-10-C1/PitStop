@@ -234,7 +234,7 @@ class CellPlant:
             self.fasten[side] = controller
             if self.fasten_log:
                 controller.run_down_evidence = self._spindle_recorder(side, controller)
-        from .vision_fasten import VisionFasten           # 손목 D455 비전 체결(CN7_FASTEN_VISION=0이면 참값)
+        from .fasten.vision_fasten import VisionFasten           # 손목 D455 비전 체결(CN7_FASTEN_VISION=0이면 참값)
         self.vision = {side: VisionFasten(f, self.env.DT) for side, f in self.fasten.items()}
         self.stations = {s.name: s for s in env.cell.stations}
         for side, u in self.units.items():                 # 베이스가 IK 기준과 맞는지 (캐리지 고정 관절 검사)
@@ -269,7 +269,7 @@ class CellPlant:
             self.hold_car()
         carb.log_warn("[CellGraph] 물리 설비 준비: 장착 %s, 체결 %s" % (sorted(self.units), sorted(self.fasten)))
         try:                                                # 장착 센서 외형·손목 RGB 창(보이기만, 측정·물리 영향 없음)
-            from .sensors import MountSensors
+            from .mount.sensors import MountSensors
             with self.edit():
                 self.sensors = MountSensors(self.stage, self.units, _gui())
         except Exception as error:

@@ -75,9 +75,9 @@ def fasten_frame(a, meta):
 
 
 def mount_wheel(a, meta):
-    """arrays: rgb, depth, k, R_cam, p_cam (gripper_camera.capture_frames 반환과 같은 순서)"""
+    """arrays: rgb, depth, k, R_cam, p_cam (Isaac 쪽 gripper_camera가 보내는 순서)"""
     _paths()
-    from gripper_camera import estimate_shot
+    from wrist_estimate import estimate_shot
     origin, spin, res = estimate_shot((a["rgb"], a["depth"], a["k"], a["R_cam"], a["p_cam"]))
     return {"origin": None if origin is None else np.asarray(origin, float),
             "spin_deg": None if spin is None else float(spin),
@@ -110,7 +110,7 @@ def run(fn, arrays, meta):
 def warmup():
     """노드 시작 때 무거운 import를 미리 한다(첫 요청이 늦지 않게)."""
     _paths()
-    import gripper_camera  # noqa: F401
+    import wrist_estimate  # noqa: F401
     import stud_phase  # noqa: F401
     import wheel_mode  # noqa: F401
     from control.fasten import pose_estimator, vision  # noqa: F401

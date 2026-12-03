@@ -8,6 +8,6 @@ import하는 코드만 `control/`에 둔다. Isaac 안에서만 쓰는 코드는
 - `control.fasten` 체결 비전·설정(config, vision, pose_estimator, vision_geometry). 체결 제어는 `cell_runtime.fasten`
 - `control.contract`, `control.paths`, `control.vision_service`, `control.tire_judge`
 
-Isaac 전용(pxr·omni 필요): `isaac/cell_runtime/{physics,mount,fasten}/`.
+Isaac 전용(pxr·omni 필요): `isaac/cell_runtime/{physics,mount,fasten,amr_sim,rail}/`.
 데이터는 isaac/scene_build/, isaac/data/mount/, isaac/data/fasten/에 둔다.
 """

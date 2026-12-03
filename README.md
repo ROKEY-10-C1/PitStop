@@ -1,12 +1,12 @@
 # CN7 휠 조립 셀
 
-Isaac Sim에서 CN7 차체 이송, 휠 장착, 너트 체결을 개발하고 검증하는 저장소다. 장착과 체결은 각 단독 시험으로 먼저 확인하고, 전체 공정은 조립 셀에서 검증한다.
+Isaac Sim에서 CN7 차체 이송, 휠 장착, 너트 체결을 개발하고 검증하는 저장소다. 장착·체결·AMR은 통합 셀(`isaac/run.sh`)에서 검증한다.
 
 ## 프로젝트 구조
 
 | 경로 | 역할 |
 |---|---|
-| [`isaac/data/mount/`](isaac/data/mount/README.md) | 좌전륜 장착 단독 시험. Kawasaki RS080N과 SCHUNK 트레드 클램프 |
+| [`isaac/data/mount/`](isaac/data/mount/README.md) | 장착 데이터(티칭·설정)와 장착 자산. 제어 코드는 `isaac/cell_runtime/mount/` |
 | [`isaac/data/fasten/`](isaac/data/fasten/README.md) | 너트 체결 자산(RS080N)과 체결 실행 안내. 체결 제어 코드는 `isaac/cell_runtime/fasten/` |
 | [`isaac/scene_build/`](isaac/scene_build/README.md) | 전체 조립 셀 생성 코드와 데이터(Isaac 전용 제어 코드는 `isaac/cell_runtime/`, Isaac 밖에서도 쓰는 코드는 `control/`) |
 | [`isaac/scene_build/HANDOVER.md`](isaac/scene_build/HANDOVER.md) | 장착 완료 휠의 허브 기준 상태, 스터드 데이터와 체결기 설계 사양 |

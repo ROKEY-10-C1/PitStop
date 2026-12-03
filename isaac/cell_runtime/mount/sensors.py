@@ -8,7 +8,7 @@
             로봇의 처음 상태라 셀 시작부터 L·R 창이 다 떴다 → 그 로봇이 실제로 작업할 때만 그 창을 띄운다)
     레이저  정렬(phase "align") → 빨간 부채꼴 빔, 'Laser' 확대 창은 끼워 넣기(insert) 끝까지(+ HOLD_S)
 창 위 글자(2026-12-01 사용자 요청): 카메라 = 집기 자세까지 남은 각도 → Complete, 레이저 = 휠–허브 중심 어긋남 mm → Complete
-외형 코드는 단독 벤치와 같다(control/mount/vision: laser_profiler.LaserProfiler, gripper_camera.D405Rig). 물리 없음.
+외형 코드는 단독 벤치와 같다(같은 폴더: laser_profiler.LaserProfiler, gripper_camera.D405Rig). 물리 없음.
 """
 import os
 import sys
@@ -16,8 +16,7 @@ import sys
 import carb
 import numpy as np
 
-_VISION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                       "control", "mount", "vision")
+_VISION = os.path.dirname(os.path.abspath(__file__))
 CAMERA_PHASES = ("approach", "descend")
 APPROACH_MM = 34.0   # 스터드 위상 확인 거리(control_base.APPROACH_GAP과 같은 값)
 PICK_CENTER_MM = 1.                         # 집기 창: 그리퍼 중심–타이어 중심(D405) 수평 어긋남 완료 기준

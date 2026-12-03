@@ -12,3 +12,6 @@
 
 쓰는 곳: 반복 벤치 C 단계(`isaac/data/mount/bench`, [장착 오차](../../../docs/troubleshooting/mount_errors.md) 5절)에서
 `MountSide.measure_pick`의 정답 자세 대신 이 추정값을 쓴다.
+
+## 배치(2026-12-03)
+Isaac 캡처 코드(`gripper_camera.py`·`laser_profiler.py`)는 `isaac/cell_runtime/mount/`로 옮겼다. 이 폴더에는 비전 노드(`control/vision_service`)가 받은 영상으로 계산하는 순수 코드(`wrist_estimate`·`wheel_mode`·`stud_phase`·`pose_estimator`)만 둔다.

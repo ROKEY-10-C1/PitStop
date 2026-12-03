@@ -6,7 +6,7 @@
 """
 import carb
 
-from .robots import RobotSlot
+from ..robots import RobotSlot
 
 from control.contract import RAIL_POSITIONS as POSITIONS
 
