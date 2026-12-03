@@ -14663,7 +14663,7 @@ def "World"
 
         def Xform "Visual" (
             delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
-            prepend references = @../../assets/vehicle/CN7_Wheel_205-55R16.usd@
+            prepend references = @../../../assets/vehicle/CN7_Wheel_205-55R16.usd@
         )
         {
             over "Visuals"
@@ -15174,7 +15174,7 @@ def "World"
 
         def Xform "Visual" (
             delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
-            prepend references = @../../assets/vehicle/CN7_Wheel_205-55R16.usd@
+            prepend references = @../../../assets/vehicle/CN7_Wheel_205-55R16.usd@
         )
         {
             over "Visuals"

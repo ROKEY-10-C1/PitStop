@@ -70,7 +70,7 @@ from control.cell.fitment import BODY_LENGTH, BODY_WIDTH        # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = os.path.join(HERE, 'state')       # 이어서 하기 파일 <amr_id>.json
-DEFAULT_CONFIG = os.path.join(REPO, 'scene', 'cell_runtime.json')  # isaac/build_cell_graph.py가 씀
+DEFAULT_CONFIG = os.path.join(REPO, 'isaac', 'scene', 'cell_runtime.json')  # isaac/build_cell_graph.py가 씀
 PLAN_VERSION = 3                           # 2026-12-01 레일 셀 경로(B 한 번 도킹 → 충전 칸)
 CAR_SIZE = (BODY_LENGTH, BODY_WIDTH)
 HANGER_SIZE = (3.60, 0.88)                 # build.py carrier(): SaddleRail 3.60 m, Crossmember 0.88 m

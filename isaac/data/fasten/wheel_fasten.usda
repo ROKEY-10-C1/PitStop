@@ -13,8 +13,8 @@
     doc = "CN7 fastening inspection at stop B, with PARK robot poses and seated front wheels."
     metersPerUnit = 1
     subLayers = [
-        @../scene/shared/materials.usdc@,
-        @../scene/shared/asset_library.usdc@
+        @../../scene/shared/materials.usdc@,
+        @../../scene/shared/asset_library.usdc@
     ]
     upAxis = "Z"
 )

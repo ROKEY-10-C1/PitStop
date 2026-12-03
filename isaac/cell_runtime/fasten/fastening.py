@@ -14,8 +14,9 @@ from scipy.spatial.transform import Rotation
 from control.cell.fitment import BOLT_ANGLES, NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
 from control.cell.robot import Arm
 from control.fasten.config import Settings
+from control.paths import FASTEN_DIR
 
-ASSETS = Path(__file__).resolve().parents[2] / "isaac" / "data" / "fasten" / "assets"
+ASSETS = FASTEN_DIR / "assets"
 TRAVEL_HALF_WIDTH = 1.06
 TRAVEL_MARGIN = .05
 PARK_ATTR = "cell:fastenParkDeg"

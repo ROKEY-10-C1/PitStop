@@ -4,7 +4,7 @@
     doc = "Five-spindle CN7 fastening tool in the flange frame. When mounted, bind each bearing body0 to the robot link_6."
     metersPerUnit = 1
     subLayers = [
-        @../../scene/shared/materials.usdc@
+        @../../../scene/shared/materials.usdc@
     ]
     upAxis = "Z"
 )

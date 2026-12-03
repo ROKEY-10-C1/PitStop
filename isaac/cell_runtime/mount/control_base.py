@@ -127,7 +127,7 @@ def _late_imports():
     from isaacsim.robot_motion.motion_generation import LulaKinematicsSolver
     from pxr import Gf, PhysicsSchemaTools, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
     sys.dont_write_bytecode = True
-    from cell_runtime.physics import physics
+    from cell_runtime import physics
     from control.cell import process
     from . import cell_layout
     from . import params

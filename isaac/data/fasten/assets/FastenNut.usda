@@ -4,7 +4,7 @@
     doc = "CN7 fastening nut. Origin at the socket retention anchor."
     metersPerUnit = 1
     subLayers = [
-        @../../scene/shared/materials.usdc@
+        @../../../scene/shared/materials.usdc@
     ]
     upAxis = "Z"
 )
