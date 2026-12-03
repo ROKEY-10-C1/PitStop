@@ -15,6 +15,13 @@ physics.tensors 뷰가 무효가 되며 Isaac이 죽었다, 2026-12-02). 회마�
 게인(gains.py): 회마다 체결 로봇 관절 드라이브 값을 기록하고, 체결 제어 스텝마다 지령 FK 플랜지와 실제 플랜지의
 차(추종 오차)·진입 위치 오차를 상태별로 남긴다. --gains로 후보 게인을 세션 레이어에 덮어쓰고, --step-test는
 체결 대신 관절별 스텝 응답(Gain Tuner의 Step Function과 같은 지표)을 잰다.
+
+비전 비교(bench.sh --vision=off·--compare=vision): CN7_FASTEN_VISION=0이면 통합 셀의 참값 체결(첫 접근 전 PARK
+경유)로 돌고, 같은 시드의 비전 체결과 시간·정밀도를 비교한다.
+
+차 어긋남(--car-offset-mm·--car-yaw-deg, bench.sh --sweep=car): 통합 셀이 AMR 위 차 어긋남(핀 틈 ±5 mm)을
+반영할 때 쓰는 plant.seat_car로 물리 차·너클·허브를 B 공칭에서 옮긴 뒤 휠을 놓는다. 체결 로봇은 공칭 허브 앞에서
+관측을 시작하므로, 비전이 어긋남을 찾아 맞추는지 본다(참값 체결은 실제 허브를 그대로 쓴다).
 """
 import argparse
 import builtins
@@ -52,7 +59,18 @@ ap.add_argument("--gains", choices=tuple(gains.PROFILES), default="asset", help=
 ap.add_argument("--step-test", action="store_true", help="체결 대신 관절 스텝 응답만 잰다")
 ap.add_argument("--step-amplitude", type=float, default=5., help="스텝 크기(°)")
 ap.add_argument("--step-hold", type=float, default=.8, help="스텝마다 기록하는 물리 시간(s)")
+ap.add_argument("--car-offset-mm", default="0,0",
+                help="차의 B 공칭 대비 어긋남 dx,dy (AMR 기준 mm, 통합 셀 plant.seat_car와 같은 뜻)")
+ap.add_argument("--car-yaw-deg", type=float, default=0., help="차의 B 공칭 대비 yaw 어긋남(°)")
 args = ap.parse_args()
+try:
+    CAR_OFFSET_M = np.array([float(v) for v in args.car_offset_mm.split(",")]) / 1000.
+    assert CAR_OFFSET_M.shape == (2,)
+except (ValueError, AssertionError):
+    ap.error("--car-offset-mm은 dx,dy 두 수(mm)")
+CAR_ERROR = bool(np.any(CAR_OFFSET_M) or args.car_yaw_deg)
+CAR_MOVE_TOL_MM = .5        # seat_car 뒤 허브가 기대 위치에서 이보다 벗어나면 그 회는 시험 오류로 끝낸다
+VISION = os.environ.get("CN7_FASTEN_VISION", "1") == "1"
 if not 0 <= args.domain <= 232:
     ap.error("--domain은 0 이상 232 이하여야 한다")
 if args.seed is not None and not 0 <= args.seed < 2**31:
@@ -138,6 +156,7 @@ def rot_x(deg):
     return np.array([[1., 0., 0.], [0., c, -s], [0., s, c]])
 
 
+
 def quat_xyzw(R):
     from scipy.spatial.transform import Rotation
     return Rotation.from_matrix(R).as_quat()
@@ -192,6 +211,8 @@ class Bench:
                     write_meta()
                 if args.step_test:
                     self.setup_step_test(rt, plant)
+                elif CAR_ERROR:
+                    self.seat_car(plant, now)
                 else:
                     self.setup(rt, plant, now)
             elif plant is not None and plant.fault:
@@ -199,6 +220,11 @@ class Bench:
                 self.finish("plant_fault: %s" % plant.fault)
             return
         if plant is None:
+            return
+        if self.state == "seat_car":
+            if now - self.t_seat >= .1:                            # 키네마틱 차의 새 자세가 PhysX에 반영된 뒤
+                self.check_car(plant)
+                self.setup(rt, plant, now)
             return
         if self.state == "step_test":
             if self.step_test.done:
@@ -226,13 +252,47 @@ class Bench:
                 self.finish("timeout (%.0f s)" % TIMEOUT)
 
     # ---- 한 회 시작 ----
+    def hub_positions(self, plant):
+        api = plant.env.cell.api
+        return {c: np.array(api.get_rigidbody_transformation(st.hub_path)["position"], float)
+                for c, st in plant.stations.items()}
+
+    def seat_car(self, plant, now):
+        """통합 셀과 같은 plant.seat_car로 물리 차·허브를 B 공칭에서 (dx, dy, dyaw)만큼 옮긴다(AMR 기준)."""
+        x0, y0, yaw0 = plant.deck()
+        dyaw = np.radians(args.car_yaw_deg)
+        c, s = np.cos(yaw0), np.sin(yaw0)
+        shift = np.array([c * CAR_OFFSET_M[0] - s * CAR_OFFSET_M[1], s * CAR_OFFSET_M[0] + c * CAR_OFFSET_M[1], 0.])
+        Rz = np.array([[np.cos(dyaw), -np.sin(dyaw), 0.], [np.sin(dyaw), np.cos(dyaw), 0.], [0., 0., 1.]])
+        pivot = np.array([x0, y0, 0.])
+        centre = np.mean(list(self.hub_positions(plant).values()), axis=0)
+        if np.hypot(*(centre - pivot)[:2]) > 1.:                  # yaw 회전 중심이 차 아래 AMR이어야 한다
+            raise RuntimeError("DockedAMR %s가 차 중심 %s에서 멂" % (pivot[:2].round(3), centre[:2].round(3)))
+        self.hub_expected = {k: Rz @ (p - pivot) + pivot + shift for k, p in self.hub_positions(plant).items()}
+        plant.hold_car()
+        plant.seat_car(float(CAR_OFFSET_M[0]), float(CAR_OFFSET_M[1]), float(dyaw))
+        self.t_seat, self.state = now, "seat_car"
+        say("차 어긋남 적용: dx %+.1f mm, dy %+.1f mm, yaw %+.2f° (AMR %.3f, %.3f, %.2f°)" % (
+            *(CAR_OFFSET_M * 1000), args.car_yaw_deg, x0, y0, np.degrees(yaw0)))
+
+    def check_car(self, plant):
+        moved = self.hub_positions(plant)
+        error = {c: float(np.linalg.norm(moved[c] - p)) * 1000 for c, p in self.hub_expected.items()}
+        self.car_check = {c: round(e, 3) for c, e in error.items()}
+        if max(error.values()) > CAR_MOVE_TOL_MM:
+            raise RuntimeError("seat_car 뒤 허브가 기대 위치와 다름(mm): %s" % self.car_check)
+
     def setup(self, rt, plant, now):
         from pxr import Usd
         self.run += 1
         self.rt, self.plant = rt, plant
         self.wall0 = time.perf_counter()
         corners = ("FL", "FR") if args.corners == "front" else WHEELS
-        self.rec = {"run": self.run, "seed": int(getattr(plant.env, "seed", -1)), "corners": {}}
+        self.rec = {"run": self.run, "seed": int(getattr(plant.env, "seed", -1)), "corners": {},
+                    "vision_mode": "vision" if VISION else "truth",
+                    "car_error": {"offset_mm": (CAR_OFFSET_M * 1000.).round(3).tolist(), "yaw_deg": args.car_yaw_deg}}
+        if CAR_ERROR:
+            self.rec["car_error"]["hub_check_mm"] = self.car_check
         if args.seed is not None and args.seed != self.rec["seed"]:
             raise RuntimeError(f"설비 시드 불일치 (요청 {args.seed}, 실제 {self.rec['seed']})")
         for c in corners:

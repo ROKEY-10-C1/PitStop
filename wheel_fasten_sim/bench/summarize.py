@@ -8,12 +8,20 @@ import sys
 from collections import Counter
 
 
+def workers(folder):
+    """폴더 자신과 동시 실행 작업자 폴더(w1, w2, ...)."""
+    subs = sorted(d for d in os.listdir(folder) if d[:1] == "w" and d[1:].isdigit()) if os.path.isdir(folder) else []
+    return [folder] + [os.path.join(folder, d) for d in subs]
+
+
 def load(folder):
-    path = os.path.join(folder, "runs.jsonl")
-    if not os.path.exists(path):
-        return []
-    with open(path) as f:
-        return [json.loads(line) for line in f if line.strip()]
+    out = []
+    for directory in workers(folder):
+        path = os.path.join(directory, "runs.jsonl")
+        if os.path.exists(path):
+            with open(path) as f:
+                out += [json.loads(line) for line in f if line.strip()]
+    return sorted(out, key=lambda r: (r.get("run") or 0))
 
 
 def stats(values):
@@ -42,6 +50,9 @@ def render(runs, meta=None):
             lines.append("- bench: `%s`%s" % (b.get("commit", "")[:8] or "(커밋 전)",
                                              " (수정 %d개 파일)" % len(b["dirty"]) if b.get("dirty") else ""))
         lines.append("")
+    conditions = Counter(condition(r) for r in runs if r.get("corners"))
+    if conditions:
+        lines += ["- 조건: " + ", ".join("%s ×%d회" % kv for kv in conditions.items()), ""]
     lines += render_gains(runs)
     all_rows = list(rows(runs))
     if not all_rows:
@@ -77,6 +88,8 @@ def render(runs, meta=None):
               "| 진입(RUN_DOWN 직전) 너트−스터드 끝 최대 (mm) | %s |" % stats(g("entry", "max_position_mm")),
               "| 안착(RETRACT 직전) 너트−시트 최대 (mm) | %s |" % stats(g("seat_truth", "max_position_mm")),
               "| 체결 명령 → 완료 (s) | %s |" % stats([r[2].get("tighten_s") for r in ok]),
+              "| 휠 가조립 축 방향 틈, 체결 명령 시 (mm) | %s |" % stats([abs(x) for x in g("seat", "axial_mm") if x is not None]),
+              "| 휠 가조립 기울기, 체결 명령 시 (°) | %s |" % stats(g("seat", "tilt_deg")),
               "", "비전 시도 횟수: %s" % dict(Counter(g("vision", "attempts"))), ""]
     traces = [r[2]["vision_trace"] for r in all_rows if r[2].get("vision_trace")]
     attempts = [a for trace in traces for a in trace["attempts"]]
@@ -179,12 +192,64 @@ def render_phases(all_rows):
 
 
 def write(folder):
-    meta_path = os.path.join(folder, "meta.json")
-    meta = json.load(open(meta_path)) if os.path.exists(meta_path) else None
+    meta = None
+    for directory in workers(folder):
+        meta_path = os.path.join(directory, "meta.json")
+        if os.path.exists(meta_path):
+            meta = json.load(open(meta_path))
+            break
     text = render(load(folder), meta)
     with open(os.path.join(folder, "summary.md"), "w") as f:
         f.write(text)
     return text
+
+
+def condition(run):
+    """회의 시험 조건 한 줄: 체결 방식과 차 어긋남(AMR 기준)."""
+    mode = {"vision": "비전", "truth": "참값"}.get(run.get("vision_mode"), "비전")
+    e = run.get("car_error") or {}
+    parts = []
+    if any(e.get("offset_mm") or ()):
+        parts.append("차 dx,dy %s mm" % ",".join("%+g" % v for v in e["offset_mm"]))
+    if e.get("yaw_deg"):
+        parts.append("yaw %+g°" % e["yaw_deg"])
+    return mode + (" (" + ", ".join(parts) + ")" if parts else " (공칭)")
+
+
+def render_conditions(folder):
+    """하위 폴더마다 한 조건(같은 시드): --compare=vision, --sweep=hub."""
+    names = [line.strip() for line in open(os.path.join(folder, "conditions.txt")) if line.strip()]
+    lines = ["# 체결 조건 비교", "",
+             "성공은 컨트롤러 완료이면서 참값 기준 안착 오차가 기준(0.7 mm) 이내인 코너다. "
+             "시간은 체결 명령부터 완료까지의 물리 시간, 관측은 SETTLE 단계(비전이면 관측 자세 이동과 합의 포함)다.", "",
+             "| 폴더 | 조건 | 성공 / 시도 | 첫 촬영 합의 | 재관측한 코너 | 명령→완료 s (중앙 / p95 / 최대) | "
+             "SETTLE·관측 s | 접근 s | 진입 너트−스터드 mm | 안착 mm | 실패 사유 |",
+             "|---|---|---:|---:|---:|---|---|---|---|---|---|"]
+    for name in names:
+        runs = load(os.path.join(folder, name))
+        all_rows = list(rows(runs))
+        if not all_rows:
+            lines.append("| %s | – | 0 / 0 | | | | | | | | 기록 없음 |" % name)
+            continue
+        passed = [r for r in all_rows if ab_passed(r[2])]
+        durations = {}
+        for _, _, c in all_rows:
+            states = c.get("states") or []
+            for (a, t0), (_, t1) in zip(states, states[1:]):
+                durations.setdefault(a, []).append(t1 - t0)
+        visions = [r[2].get("vision") for r in all_rows if r[2].get("vision")]
+        first = sum(v.get("attempts") == 1 for v in visions)
+        again = sum((v.get("attempts") or 0) > 1 for v in visions)
+        fails = Counter(str(r[2].get("result")) for r in all_rows if not ab_passed(r[2]))
+        g = lambda key, sub: [(r[2].get(key) or {}).get(sub) for r in all_rows]   # noqa: E731
+        lines.append("| %s | %s | %d / %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            name, condition(runs[0]), len(passed), len(all_rows),
+            "%d/%d" % (first, len(visions)) if visions else "–", again if visions else "–",
+            stats([r[2].get("tighten_s") for r in all_rows if r[2].get("result") == "done"]),
+            stats(durations.get("SETTLE", [])), stats(durations.get("APPROACH", [])),
+            stats(g("entry", "max_position_mm")), stats(g("seat_truth", "max_position_mm")),
+            ", ".join("%s ×%d" % kv for kv in fails.items()) or "–"))
+    return "\n".join(lines) + "\n"
 
 
 def render_ab(folder):
@@ -255,6 +320,9 @@ def ab_corner(data):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--conditions":
+        print(render_conditions(sys.argv[2]), end="")
+        sys.exit(0)
     if len(sys.argv) == 3 and sys.argv[1] == "--ab":
         print(render_ab(sys.argv[2]), end="")
         sys.exit(0)
