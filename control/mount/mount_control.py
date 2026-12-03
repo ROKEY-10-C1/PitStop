@@ -1,6 +1,6 @@
 """Mount control in the team cell, shared by phase 1 and phase 2.
 
-The OmniGraph rail cell (cell/cell_runtime) drives it step by step (standalone runners removed 2026-12-02):
+The OmniGraph rail cell (isaac/cell_runtime) drives it step by step (standalone runners removed 2026-12-02):
 
 - CellEnv: the rail cell map with the flat belt and mount robots, the car docked once at B (it does not move),
   cameras/recording, PhysX stepping at 240 Hz. This is the "robot controller and

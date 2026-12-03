@@ -373,7 +373,7 @@ def main():
     config=args.parse_args()
     if config.interference_probe:
         # Each rail now carries two independent carriages: mount P+/P0 and fasten F/R.
-        args.error("--interference-probe is retired: use the rail interlock tests in cell/tests")
+        args.error("--interference-probe is retired: use the rail interlock tests in isaac/tests")
     if config.buffer_probe is not None:
         stage=Usd.Stage.Open(str(config.stage))
         stage.SetEditTarget(stage.GetSessionLayer())

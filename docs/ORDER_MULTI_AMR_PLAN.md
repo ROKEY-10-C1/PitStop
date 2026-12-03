@@ -41,7 +41,7 @@
   RESULT `route_done`, sim 345.6 s, 실제 1170 s(x0.29), 휠 4개 mounted, 후륜 체결 RL·RR DONE(너트 5, 안착 오차 0.12·0.08 mm)
 - 시험 중 알게 된 것:
   - 첫 두 시도는 비전 노드 무응답(`wheel vision failed`, 배출구 판별 timeout)으로 B 허가가 안 나가 `discharge timeout`. 원인은 10.10.0.1 복제본에
-    `cell/run.sh`의 `ROS_DOMAIN_ID=CN7_ROS_DOMAIN` 맞춤(fce1ffc)이 없어 Isaac 안 rclpy가 다른 도메인에 있던 것. main에 맞추니 해결
+    `isaac/run.sh`의 `ROS_DOMAIN_ID=CN7_ROS_DOMAIN` 맞춤(fce1ffc)이 없어 Isaac 안 rclpy가 다른 도메인에 있던 것. main에 맞추니 해결
   - 10.10.0.2에는 팀원 `gain_tune/mount_ab.py` Isaac 3개가 GPU를 써서 제 Isaac이 렌더 중 죽었다(그래서 10.10.0.1로).
     Isaac이 겹쳐 뜨면 sim 시간이 0.1 s에서 안 흐른다(옛 프로세스는 SIGTERM으로 안 죽어 SIGKILL)
   - 헤드리스여도 속도는 GUI와 같다(x0.29~0.31). `런타임 파이썬 6.3 s / 물리 10 s`: 병목은 렌더가 아니라 셀 제어 파이썬(구성요소별 측정은 아직 없음)
@@ -60,8 +60,8 @@ AMR k(1~3)마다 바뀌는 이름. 셀 공용 토픽(`/clock`, 로봇·레일, `
 | `/amr_task` (액션) | `/amr_<k>/amr_task` | mission, 디스패처 |
 | `/initialpose`, Nav2 `map_server`·`amcl` | 네임스페이스 `/amr_<k>` (map은 공용 `/map`) | localization.launch.py |
 
-바꿀 파일: `cell/build_cell_graph.py`(AMR 노드를 k개로), `cell/cell_runtime/{runtime,amr}.py`(Amr 목록),
-`amr/{mission,lane_trace,scan_merge}.py`·`launch/localization.launch.py`(ns 인자), `cell/tools/cell_sequencer.py`
+바꿀 파일: `isaac/build_cell_graph.py`(AMR 노드를 k개로), `isaac/cell_runtime/{runtime,amr}.py`(Amr 목록),
+`amr/{mission,lane_trace,scan_merge}.py`·`launch/localization.launch.py`(ns 인자), `isaac/tools/cell_sequencer.py`
 (모든 `/amr_<k>/work_station` 구독, 허가는 그 AMR 번호로), `collectors/{collector,derive}.py`, `system_monitor/cn7_monitor/{rail_observer,actuator_web/live}.py`, 문서 토픽 표.
 
 ## 3단계 — 셀(Isaac) AMR k대

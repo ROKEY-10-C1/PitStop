@@ -6,7 +6,7 @@
 - **원인**: 재장전 너트 표시를 고치려고 설비 `step`을 설비 레이어 편집으로 감쌌는데, 체결 컨트롤러가 만들 때(`bind`, 그리고
   후륜용 새 `FastenTask`를 만드는 `request_fasten`) 스핀들 `TargetVelocity` 초기값 0을 **session 레이어**에 썼다. 이후 명령은
   설비 레이어(더 약함)에 써져 가려졌고 스핀들이 돌지 않았다.
-- **수정**: `plant.edit()`로 `bind`와 체결 명령(`cell/cell_runtime/fasten.py`)까지 같은 설비 레이어에 쓰게 함.
+- **수정**: `plant.edit()`로 `bind`와 체결 명령(`isaac/cell_runtime/fasten.py`)까지 같은 설비 레이어에 쓰게 함.
 - **확인**: 4바퀴 체결, 안착 오차 0.14–0.59 mm.
 
 ## 2. 도착 후 체결 로봇이 한동안 안 움직임

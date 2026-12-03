@@ -1,4 +1,4 @@
-"""레일 셀 이름·명령 계약 — 그래프(cell/build_cell_graph.py), 로봇 칸(cell_runtime), 시퀀서(tools)가 함께 쓴다.
+"""레일 셀 이름·명령 계약 — 그래프(isaac/build_cell_graph.py), 로봇 칸(cell_runtime), 시퀀서(tools)가 함께 쓴다.
 
 순수 파이썬(Isaac·ROS import 없음): 시스템 ROS 2 python으로 도는 시퀀서도 import한다.
 메시지는 모두 std_msgs/String.

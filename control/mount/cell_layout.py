@@ -18,7 +18,7 @@ Live part: pre_build()/post_build() are called by control/cell/cell.py; the open
 stop (/World/Factory/LeftAccumEnd) or the flat belt, otherwise pre_build() refuses it (the team pick zone is gone).
 
 Flat-belt mode (rail cell, 2026-11-30): when the stage has /World/Factory/LeftFlatBelt (authored by
-cell/build_cell_graph.py into the rail cell's overlay only, the standalone scene keeps the V stop),
+isaac/build_cell_graph.py into the rail cell's overlay only, the standalone scene keeps the V stop),
 the station belt is one flat belt (kinematic body with PhysX surface velocity) ending at the P+ pick point
 RAIL_PICK_X. No V stop: a through-beam eye across the belt end stops the whole belt as soon as the head tire
 breaks it and restarts it when that tire is taken. The carriage then picks both tires at P+ (front wheel
@@ -97,7 +97,7 @@ def active(stage):
 
 
 def author_flat_belt(stage, pick_x):
-    """일체형 평벨트(롤러·V 정지판 대신; 2026-11-30 cell/build_cell_graph.py에서 옮김). pick_x: 맨 앞 타이어 정지점
+    """일체형 평벨트(롤러·V 정지판 대신; 2026-11-30 isaac/build_cell_graph.py에서 옮김). pick_x: 맨 앞 타이어 정지점
     (레일 셀 RAIL_PICK_X, 단독 장착 벤치 MOUNT_BASE_X+PICK_DX). 보이기와 형상만 현재 편집 레이어에 쓰고, 물리(키네마틱 몸체·
     표면 속도·끝 센서)는 런타임 _EndStop._flat이 붙인다. 끝 센서가 타이어를 보면 벨트 전체가 멈춘다(끝 막이는 닿지 않음)."""
     from pxr import Gf, Sdf, Usd, UsdGeom

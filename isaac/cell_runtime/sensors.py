@@ -221,7 +221,7 @@ def place(key):
     return (px_laser if kind == "laser" else px_cam), py
 
 
-# ---- 창(모듈 수준): 실행 중에는 MountSensors가, 녹화 재생(cell/replay.py)에서는 Player가 같은 함수로 띄운다
+# ---- 창(모듈 수준): 실행 중에는 MountSensors가, 녹화 재생(isaac/replay.py)에서는 Player가 같은 함수로 띄운다
 UI = {}                                     # key → dict(title, path, px, py, on, text): 녹화기가 매 프레임 읽는다
 _WINDOWS = {}
 _WARM = {}                                  # key → 렌더를 켠 시각(창을 보이기 전 데우는 중)

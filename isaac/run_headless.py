@@ -52,7 +52,7 @@ from isaacsim.core.utils.extensions import enable_extension  # noqa: E402
 
 lib = os.path.join("isaacsim.ros2.bridge", "jazzy", "lib")
 if lib not in os.environ.get("LD_LIBRARY_PATH", ""):
-    carb.log_warn("LD_LIBRARY_PATH에 ROS2 브리지 lib가 없음 → cell/run.sh로 실행하세요")
+    carb.log_warn("LD_LIBRARY_PATH에 ROS2 브리지 lib가 없음 → isaac/run.sh로 실행하세요")
 for name in ("isaacsim.ros2.bridge", "omni.graph.scriptnode", "isaacsim.sensors.physx"):   # 마지막: 안전 라이다
     enable_extension(name)
 carb.settings.get_settings().set("/app/omni.graph.scriptnode/opt_in", True)
@@ -91,7 +91,7 @@ print("SCENE", stage.GetRootLayer().identifier, flush=True)
 
 if os.environ.get("CN7_FABRIC") == "1":
     # PhysX → Fabric(omni.physx.fabric): 몸체 자세를 USD에 쓰지 않고 Fabric에만 쓴다. 화면은 Fabric을 그린다.
-    # 제어 코드는 자세를 PhysX에서 직접 읽는다(USD 자세를 읽는 곳은 진단 로그뿐). cell/run_fabric.sh
+    # 제어 코드는 자세를 PhysX에서 직접 읽는다(USD 자세를 읽는 곳은 진단 로그뿐). isaac/run_fabric.sh
     enable_extension("omni.physx.fabric")
     s = carb.settings.get_settings()
     for key in ("/physics/updateToUsd", "/physics/updateVelocitiesToUsd", "/physics/updateParticlesToUsd",

@@ -23,7 +23,7 @@ CN7_ROS_DOMAIN=102 ./cell/run_fabric.sh --build --gui --play --replay-file docs/
 - 장착 센서 창('Wrist RGB', 'Laser')과 글자 수치, 센서 외형·레이저 빔도 기록·재생한다(2026-12-01부터, 그 전 파일은 창 없음).
 - `CN7_REPLAY_SPEED=2.0`: 2배속. 재생 중 Play/Stop을 누르면 재생을 끝내고 장면을 되돌린다.
 
-## 파일 내용 (`cell/replay.py save/load`)
+## 파일 내용 (`isaac/replay.py save/load`)
 
 | 키 | 내용 |
 |---|---|

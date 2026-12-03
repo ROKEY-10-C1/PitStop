@@ -65,7 +65,7 @@
 - **셀 입구 전 물리 차·허브 키네마틱**(`CN7_CELL_ONLY_PHYSICS=1`, `plant.hold_car/release_car`): AMR이 셀 입구(게이트 단계)에
   오면 원래 값으로 되돌린다. 도킹 전에 차가 패드에 자리 잡는다. 벨트 위 바퀴·타이어는 셀 안 일이라 그대로. (실행 확인 전)
 
-## 녹화 후 재생 (`CN7_RECORD=1`, `cell/replay.py`)
+## 녹화 후 재생 (`CN7_RECORD=1`, `isaac/replay.py`)
 
 - 시뮬 30 Hz마다 강체 PhysX 자세·운동학 물체(AMR·차) World 행렬·보이기 상태를 기록하고, 공정이 끝나면 물리를 멈추고 실제 시간
   1.0배(`CN7_REPLAY_SPEED`)로 반복 재생. 물리는 바꾸지 않는다.

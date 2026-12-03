@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """차량 이송 action 서버: cn7_fleet_msgs/action/AmrTask, 이름 amr_task (관제·amr_task.py가 goal을 보냄).
 
-레일 셀 공정(2026-12-01, amr/): 경로는 셀 그래프와 같은 cell/cell_runtime/plan.make_plan()을
+레일 셀 공정(2026-12-01, amr/): 경로는 셀 그래프와 같은 isaac/cell_runtime/plan.make_plan()을
 scene/cell_runtime.json의 route로 만든다(amr/cell_route.py). Isaac AMR은 cmd_vel·lift_cmd로만 움직인다.
 네임스페이스: AMR k마다 /amr_<k>(control/amr_topics.py, 2026-12-02). 아래 이름은 모두 그 아래 상대 이름이다
   (/amr_1/state 등). TF도 그 아래 tf·tf_static을 쓴다(실행: -r __ns:=/amr_1 -r /tf:=tf -r /tf_static:=tf_static).
@@ -70,7 +70,7 @@ from control.cell.fitment import BODY_LENGTH, BODY_WIDTH        # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = os.path.join(HERE, 'state')       # 이어서 하기 파일 <amr_id>.json
-DEFAULT_CONFIG = os.path.join(REPO, 'scene', 'cell_runtime.json')  # cell/build_cell_graph.py가 씀
+DEFAULT_CONFIG = os.path.join(REPO, 'scene', 'cell_runtime.json')  # isaac/build_cell_graph.py가 씀
 PLAN_VERSION = 3                           # 2026-12-01 레일 셀 경로(B 한 번 도킹 → 충전 칸)
 CAR_SIZE = (BODY_LENGTH, BODY_WIDTH)
 HANGER_SIZE = (3.60, 0.88)                 # build.py carrier(): SaddleRail 3.60 m, Crossmember 0.88 m

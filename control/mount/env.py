@@ -11,7 +11,7 @@ class CellEnv:
         from P0 (their carriage position); standalone default P+ (+wheelbase, front pair), the OmniGraph plant passes
         its carriage start.
         stage=None: standalone (opens the rail cell scene, steps PhysX itself, cameras/video). stage given: attach mode
-        for the OmniGraph cell (cell/cell_runtime/mount.py) — build the cell into the stage's current edit
+        for the OmniGraph cell (isaac/cell_runtime/mount.py) — build the cell into the stage's current edit
         target, the timeline steps PhysX (Cell manual=False), no cameras/Fabric; call bind() once PhysX has the
         bodies and graph_step() every physics step."""
         _late_imports()
@@ -42,7 +42,7 @@ class CellEnv:
 
         if not self.attached:
             ctx = omni.usd.get_context()
-            # the rail cell scene (cell/build_cell_graph.py: flat belt to the P+ pick point, rail carriages,
+            # the rail cell scene (isaac/build_cell_graph.py: flat belt to the P+ pick point, rail carriages,
             # fastening robots); its OmniGraph stays off here, this script steps PhysX itself
             ctx.open_stage(str(L.SCENE_DIR/"cell_scene.usda"))
             for _ in range(30):                            # let the stage and its textures load before building

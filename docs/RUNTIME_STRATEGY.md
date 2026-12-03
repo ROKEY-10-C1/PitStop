@@ -9,11 +9,11 @@
 - 셀은 **ROS2 기반 분산 구조**로 간다. Isaac Sim은 "공장 설비와 로봇 제어기" 역할만 하고, 공정 순서·주행 계획·비전·데이터 저장은 밖의 ROS2 노드가 맡는다.
 - 실행 진입점은 같은 장면(OmniGraph 포함) 하나에 두 가지다. 둘 다 ROS2 송수신은 그래프의 C++ 노드가 맡는다(`spin_once` 없음).
   - **GUI Play**: 시연·수동 확인. Play/Stop 반복.
-  - **헤드리스 런처**(`cell/run_headless.py` 계획, [체결 로봇 설계](superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)): 반복 실행, 시드, 정량 측정, 녹화.
+  - **헤드리스 런처**(`isaac/run_headless.py` 계획, [체결 로봇 설계](superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)): 반복 실행, 시드, 정량 측정, 녹화.
 - **ROS2는 항상 켠다.** 모드 차이는 명령을 누가 내리느냐다.
   - **통합 모드**: 외부 시퀀서·Nav2가 ROS2로 명령한다. 시연, 다중 PC 검증.
   - **검증 모드**: Isaac 안의 자동 순서(`AUTO`)가 진행하고 ROS2로는 발행만 한다. 명령 도착 타이밍이 물리 결과를 바꾸지 않으므로 같은 시드면 같은 결과다. 정밀도 회귀, 성공률 반복 측정.
-- **제어 로직은 하나만 둔다.** 기준은 `cell/cell_runtime/`(`plan.py`, `robots.py`, `amr.py`, 로봇 칸 `RobotSlot`)이다. `wheel_cell`의 standalone 루프에 따로 구현하지 않고, 필요한 로직은 이쪽으로 옮긴다.
+- **제어 로직은 하나만 둔다.** 기준은 `isaac/cell_runtime/`(`plan.py`, `robots.py`, `amr.py`, 로봇 칸 `RobotSlot`)이다. `wheel_cell`의 standalone 루프에 따로 구현하지 않고, 필요한 로직은 이쪽으로 옮긴다.
 
 ## 1.1 시스템 아키텍처
 
@@ -238,7 +238,7 @@ ROS2 토픽
 
 ## 4. 할 일 (순서)
 
-1. `wheel_cell`(standalone)과 `cell/cell_runtime`의 로직이 어디서 겹치는지 비교하고, 공용 모듈로 합칠 범위를 정한다.
+1. `wheel_cell`(standalone)과 `isaac/cell_runtime`의 로직이 어디서 겹치는지 비교하고, 공용 모듈로 합칠 범위를 정한다.
 2. Standalone에 물리 직접 스텝, `--runs N`, 결과 JSON 출력을 붙인다.
 3. 랜덤 스폰(타이어 각도·위치)과 고장 주입을 시드와 `--config`로 제어한다.
 4. 관제 PC에 PostgreSQL(apt, systemd)을 띄우고, 결과 sink와 백그라운드 writer(로컬 outbox → 중앙 전송)를 만든다. collector는 외부 노드 데이터가 필요해질 때 추가한다.

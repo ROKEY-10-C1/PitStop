@@ -1,6 +1,6 @@
 """OmniGraph ScriptNode가 부르는 셀 런타임 패키지.
 
-ScriptNode 본문(cell/scripts/node.py)은 이 패키지를 import해 tick()/receive()/cleanup()만 부른다.
+ScriptNode 본문(isaac/scripts/node.py)은 이 패키지를 import해 tick()/receive()/cleanup()만 부른다.
 Runtime은 그래프 경로마다 하나, builtins에 둔다(모듈을 다시 읽어도 이전 Runtime을 닫을 수 있게).
 빌드 VERSION이 바뀌면 이전 Runtime을 닫고 새로 만든다.
 """
@@ -9,7 +9,7 @@ import json
 import os
 import sys
 
-# 공용 패키지(control)는 저장소 루트에 있다. 그래프 진입점(node.py)은 cell/만 sys.path에 넣는다.
+# 공용 패키지(control)는 저장소 루트에 있다. 그래프 진입점(node.py)은 isaac/만 sys.path에 넣는다.
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)

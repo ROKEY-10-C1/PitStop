@@ -6,7 +6,7 @@
 #   amr/run_cycle.sh --wait         # 띄우기만 하고 주문을 기다림(다른 터미널·관제에서 amr/cell_order.py로 보냄, Ctrl+C로 끝)
 #   amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서·디스패처만 띄움
 # 도메인: CN7_ROS_DOMAIN(기본 102). 셀·시퀀서·판별·비전·collector·모니터 모두 102로 통일(2026-12-02).
-# Isaac은 내장 Jazzy(cell/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
+# Isaac은 내장 Jazzy(isaac/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD=--build; TMAX=600; ISAAC=1; ORDERS="CN7-001"; WAIT=
@@ -19,7 +19,7 @@ cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
 
 if [ -n "$ISAAC" ]; then
-    "$REPO/cell/run.sh" $BUILD --t-max "$TMAX" > "$LOG/isaac.log" 2>&1 & pids+=($!)
+    "$REPO/isaac/run.sh" $BUILD --t-max "$TMAX" > "$LOG/isaac.log" 2>&1 & pids+=($!)
     echo "Isaac 시작 대기 (첫 [CellGraph] 로그)..."
     for _ in $(seq 1 180); do grep -q "\[CellGraph\]" "$LOG/isaac.log" 2>/dev/null && break; sleep 2; done
 fi
@@ -69,7 +69,7 @@ start_localization() {  # active가 되면 0, LOC_TRIES회 모두 실패하면 1
 }
 start_localization || { echo "localization $LOC_TRIES회 시도 모두 실패 — $LOG/nav2_*.log 확인" >&2; exit 1; }
 bg "$LOG/mission.log" ros python3 "$REPO/amr/mission.py" --ros-args "${NSR[@]}" -p use_sim_time:=true -p reset_state:=true
-bg "$LOG/sequencer.log" ros "$REPO/cell/tools/cell_sequencer.sh"
+bg "$LOG/sequencer.log" ros "$REPO/isaac/tools/cell_sequencer.sh"
 bg "$LOG/amr_state.log" ros ros2 topic echo /$NS/state std_msgs/msg/String
 bg "$LOG/lane_trace.log" ros python3 "$REPO/amr/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args "${NSR[@]}" -p use_sim_time:=true   # 레인 이탈 실측(정답 vs AMCL)
 bg "$LOG/dispatcher.log" ros python3 "$REPO/amr/cell_dispatcher.py" --ros-args -p use_sim_time:=true

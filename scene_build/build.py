@@ -516,7 +516,7 @@ def factory(stage, arm):
         if side<0:
             charging_bays(stage,path+"/AMRCharging")
         # Rail and the two carriages' robots at their start positions (mount P+, fasten F). The robot roots are
-        # keyed along x as the carriages move (order()). cell/build_cell_graph.py adds its own rail and
+        # keyed along x as the carriages move (order()). isaac/build_cell_graph.py adds its own rail and
         # deactivates this one.
         rail = path+f"/{label}Rail"
         for k, dy in enumerate((-.32, .32)):
@@ -788,7 +788,7 @@ def rs080n_library(stage):
 
 ROBOT_LINKS = {}   # robot prim path -> [(translate op, orient op)] of Link_1..6
 ROBOT_ROOTS = {}   # robot prim path -> translate op of the root (keyed with the carriage)
-RAIL_X = (-4.2, 6.4)   # rail length (visual), as cell/build_cell_graph.py
+RAIL_X = (-4.2, 6.4)   # rail length (visual), as isaac/build_cell_graph.py
 
 
 def rail_robot(stage, path, arm, base_x, side, role):

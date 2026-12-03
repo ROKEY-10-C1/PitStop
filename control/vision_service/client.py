@@ -5,7 +5,7 @@
     result = p.value()                             # 결과 dict, 실패면 RuntimeError
     result = yield from wait(p, hold)              # generator 제어(장착)에서: 기다리는 동안 hold()로 제자리
 
-ROS2는 Isaac 내장 rclpy(isaacsim.ros2.bridge, cell/run.sh --isaac)를 쓴다. 응답 수신은 백그라운드 스레드다.
+ROS2는 Isaac 내장 rclpy(isaacsim.ros2.bridge, isaac/run.sh --isaac)를 쓴다. 응답 수신은 백그라운드 스레드다.
 """
 from __future__ import annotations
 

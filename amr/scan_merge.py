@@ -2,7 +2,7 @@
 """라이다 두 개(/scan_front_left, /scan_rear_right) → base_link 기준 360° /scan_merged (AMCL 입력, 2026-12-01).
 
 차를 들면 차체·받침대가 한쪽 라이다를 가려, 앞왼쪽 하나만 쓰던 AMCL이 23 cm·1.2° 흘렀다(cycle3).
-라이다 장착 위치는 cell/build_cell_graph.py LIDARS와 같다(launch/localization.launch.py도 같은 값).
+라이다 장착 위치는 isaac/build_cell_graph.py LIDARS와 같다(launch/localization.launch.py도 같은 값).
 """
 import math
 import os

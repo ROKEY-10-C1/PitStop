@@ -27,5 +27,5 @@ amr/run_cycle.sh --nodes-only
   다른 PC의 실패 메시지를 시퀀서가 받아 공정을 끝낸다(2026-12-01: FL이 멈춤). `ros2 topic info /amr/state -v`로 발행자가 하나인지 본다.
   Isaac·시퀀서는 하나씩만.
 - 진단 스위치(동작은 바꾸지 않음): `CN7_VIS_DIAG=2`(2 s마다 휠·너트 보임/USD−PhysX 위치, 로봇 헤드 위치, 언도크 때 바퀴 사본),
-  `MOUNT_INS_LOG=1`(삽입 단계별 명령 위치·엔코더·힘 → `cell/output/plant/insert_log_*.json`), `MOUNT_DIAG_INSERT=1`(삽입 접촉).
-- 이벤트 기록: `cell/output/plant/events.jsonl`(장착 단계 이벤트, 시뮬 시간 t).
+  `MOUNT_INS_LOG=1`(삽입 단계별 명령 위치·엔코더·힘 → `isaac/output/plant/insert_log_*.json`), `MOUNT_DIAG_INSERT=1`(삽입 접촉).
+- 이벤트 기록: `isaac/output/plant/events.jsonl`(장착 단계 이벤트, 시뮬 시간 t).

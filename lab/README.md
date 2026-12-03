@@ -1,6 +1,6 @@
 # 개인 시험 (`lab/`)
 
-통합 셀(`cell/`, `control/`, `amr/`)과 별개로 각자 시험 스크립트를 두는 곳이다(2026-12-02).
+통합 셀(`isaac/`, `control/`, `amr/`)과 별개로 각자 시험 스크립트를 두는 곳이다(2026-12-02).
 
 - 하위 폴더는 사람 또는 주제별로 만든다(예: `lab/mount_bench/`, `lab/fasten_vision/`).
 - 통합 셀 코드는 `lab/`을 import하지 않는다. `lab/` 코드가 `control/`을 import해 쓰는 것은 된다.

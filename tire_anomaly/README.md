@@ -382,7 +382,7 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 | `inspection/view.py` | 모델 입력 만들기(Isaac·판별 노드 공용) |
 | `inspection/outlet_station.py` | Isaac 쪽: Replicator 촬영, 내장 rclpy 송수신, 불량 prim 숨김(리플레이는 키프레임) |
 | `inspection/replay_station.py` | 리플레이 맵에 붙이기: Isaac GUI에서 `start()` |
-| `inspection/live.py` | 라이브 셀(`cell/cell_runtime/plant.py`)에 붙이기 |
+| `inspection/live.py` | 라이브 셀(`isaac/cell_runtime/plant.py`)에 붙이기 |
 | `inspection/judge_node.py` | 판별 노드(관제 PC). 장별 판정 → `FrameVote`(NG 2장 이상) |
 | `inspection/setup_judge.sh`, `run_judge.sh` | 관제 PC venv 설치·실행 |
 | `scene_build/build.py --outlet-rejects` | 리플레이에 불량·교체를 미리 굽기 |

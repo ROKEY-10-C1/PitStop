@@ -6,7 +6,7 @@
 |---|---|---|---|
 | app | `venvs/app` | 모니터, collector, control_tower 캡처, AMR 맵 도구(`usd_to_map.py`), pytest | `bash setup.sh app` |
 | judge | `venvs/judge` | 타이어 판별·비전 서비스(torch, CUDA 12.8) | `bash setup.sh judge` |
-| Isaac 내장 | `$ISAAC_SIM`(기본 `~/isaacsim`)의 `python.sh` | 통합 셀(`cell/run.sh`) | Isaac Sim 설치 |
+| Isaac 내장 | `$ISAAC_SIM`(기본 `~/isaacsim`)의 `python.sh` | 통합 셀(`isaac/run.sh`) | Isaac Sim 설치 |
 
 app·judge는 `--system-site-packages`로 만들어 시스템 ROS 2 Jazzy의 `rclpy`를 쓴다. 그래서 numpy는 1.x(`venvs/requirements-app.txt`가 `<2`로 고정)다. numpy 2를 넣으면 `rclpy`·`cv_bridge`가 깨질 수 있다. 통합 셀(Isaac + Nav2 + 시퀀서)은 venv 없이 시스템 `python3`와 Isaac 내장 Python으로 돈다.
 
@@ -24,7 +24,7 @@ bash setup.sh app        # 가벼운 app venv
 bash setup.sh judge      # 판별 venv(torch 수 GB, GPU 있는 PC)
 ```
 
-- Isaac Sim 5.x는 `~/isaacsim`에 풀거나 `export ISAAC_SIM=/경로`로 알려 준다(`cell/run.sh`가 읽는다). Isaac이 없는 PC(관제 PC 등)는 `check`의 Isaac 항목을 무시한다.
+- Isaac Sim 5.x는 `~/isaacsim`에 풀거나 `export ISAAC_SIM=/경로`로 알려 준다(`isaac/run.sh`가 읽는다). Isaac이 없는 PC(관제 PC 등)는 `check`의 Isaac 항목을 무시한다.
 - Isaac PC는 `bash setup.sh`(인자 없음)로 app과 judge를 한 번에 만든다.
 - 이미 환경이 있으면 다시 실행해도 안전하다(venv를 덮어쓰지 않고 패키지만 맞춘다).
 - 판별 모델(`model.pt`)은 git에 없다. 받은 파일을 `CN7_JUDGE_MODEL_SRC=<경로> bash setup.sh judge`로 복사한다.

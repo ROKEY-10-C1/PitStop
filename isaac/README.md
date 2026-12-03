@@ -71,7 +71,7 @@ amr/run_cycle.sh --nodes-only
 | 변수 | 기본 | 읽힘 | 뜻 |
 |---|---|---|---|
 | `CN7_ROS_DOMAIN` | `102` | 빌드 | 그래프 ROS2 domain(2026-12-01 177 → 102). 같은 LAN에 다른 셀이 같은 값으로 떠 있으면 섞이므로 혼자 시험할 땐 빈 값(예: 197). 시퀀서도 따른다. 시스템 모니터·collector 기본은 아직 177이라 `--domain-id 102`로 맞춘다 |
-| `CN7_OUT_DIR` | `cell/output` | 빌드 | 공정 기록 출력 |
+| `CN7_OUT_DIR` | `isaac/output` | 빌드 | 공정 기록 출력 |
 | `CN7_SCENE_DIR` / `CN7_OMNIGRAPH_DIR` | `scene/` / `/tmp/cn7_build/omnigraph` | 빌드·실행 | 장면 폴더 / 빌더 코드만 Isaac에 보낼 때(`__file__`을 못 쓸 때) 저장소의 cell 폴더 |
 | `CN7_CELL_ONLY_PHYSICS` | 끔 | 실행 | 셀 입구 전 물리 차·허브 키네마틱 |
 | `CN7_VIS_DIAG` | `0` | 실행 | >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그 |

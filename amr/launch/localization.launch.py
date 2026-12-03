@@ -20,7 +20,7 @@ from launch_ros.actions import Node, PushROSNamespace
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRINGUP = os.path.join(get_package_share_directory('nav2_bringup'), 'launch')
-# cell/build_cell_graph.py LIDARS: (프레임, 위치 m, yaw deg). LaserScan frameId가 프레임 이름이다
+# isaac/build_cell_graph.py LIDARS: (프레임, 위치 m, yaw deg). LaserScan frameId가 프레임 이름이다
 LIDARS = [('LidarFL', (.92, .32, .20), 45.), ('LidarRR', (-.92, -.32, .20), -135.)]
 
 

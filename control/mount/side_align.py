@@ -134,7 +134,7 @@ class AlignSteps:
         # 기본 2회. 레이저가 잰 그리퍼 안 휠 위치가 직전과 LASER_STABLE_MM 넘게 다르면(휠이 아직 미끄러지는 중)
         # LASER_MAX_PASSES까지 더 한다. 판단은 센서 값만 쓴다(2026-11-29 레일 셀: 이동 뒤 집게 안에서 2 mm 밀린 휠).
         self.laser_status = dict(passes=passes, max=max(passes, LASER_MAX_PASSES), stable_mm=LASER_STABLE_MM,
-                                 it=0, change_mm=None)      # 화면 표시용(cell/cell_runtime/sensors.py), 제어에 안 씀
+                                 it=0, change_mm=None)      # 화면 표시용(isaac/cell_runtime/sensors.py), 제어에 안 씀
         for it in range(max(passes, LASER_MAX_PASSES)):
             R_GW, p_GW = self.laser_measure()
             self.wheel_RG, self.wheel_pG = np.asarray(R_GW, float), np.asarray(p_GW, float)   # 허브 앞 기울기 보정에 씀

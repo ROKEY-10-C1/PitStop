@@ -1,4 +1,4 @@
-"""셀 공정용 OmniGraph를 만든다 — 얇은 그래프 + 저장소 패키지 cell/cell_runtime.
+"""셀 공정용 OmniGraph를 만든다 — 얇은 그래프 + 저장소 패키지 isaac/cell_runtime.
 
 Isaac PC의 저장소 복제본에서 한 번 실행한다.
 
@@ -40,7 +40,7 @@ try:
 except NameError:
     HERE = None
 # isaac_run.py로 코드만 보내면 __file__이 Isaac 확장 파일을 가리킨다.
-# 실제 빌더 위치(cell/cell_runtime이 있는 곳)를 확인해 저장소 경로를 고른다.
+# 실제 빌더 위치(isaac/cell_runtime이 있는 곳)를 확인해 저장소 경로를 고른다.
 if not HERE or not os.path.isdir(os.path.join(HERE, "cell_runtime")):
     HERE = os.environ.get("CN7_OMNIGRAPH_DIR") or "/tmp/cn7_build/omnigraph"
 
@@ -175,7 +175,7 @@ def write_config(tx_nodes):
         "feedback": {"hz": FEEDBACK_HZ, "joint_hz": JOINT_HZ, "amr_node": "Fb_amr" if FEEDBACK_HZ > 0 else None},
         "tx_nodes": list(tx_nodes),
         "plant": {"buffer_car": CARS[0],
-                  "out_dir": os.environ.get("CN7_OUT_DIR") or os.path.join(REPO, "cell", "output"),
+                  "out_dir": os.environ.get("CN7_OUT_DIR") or os.path.join(REPO, "isaac", "output"),
                   "rail": rail_config()},
     }
     path = os.path.join(SCENE_DIR, CONFIG)

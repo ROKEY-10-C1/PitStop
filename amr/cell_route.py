@@ -1,4 +1,4 @@
-"""셀 그래프 공정 경로(cell/cell_runtime/plan.make_plan) → mission.py 단계. rclpy·Isaac 없이 import 가능.
+"""셀 그래프 공정 경로(isaac/cell_runtime/plan.make_plan) → mission.py 단계. rclpy·Isaac 없이 import 가능.
 
 경로는 한 곳(plan.py)에서만 정한다(제어 로직 단일화, docs/RUNTIME_STRATEGY.md). mission.py는 빌더가 쓴
 scene/cell_runtime.json의 route를 읽어 같은 단계를 레인 추종으로 몬다(2026-12-01).
@@ -11,7 +11,7 @@ import os
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(REPO, "cell"))
+sys.path.insert(0, os.path.join(REPO, "isaac"))
 
 from cell_runtime.plan import make_plan  # noqa: E402
 

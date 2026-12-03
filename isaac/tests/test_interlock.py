@@ -1,6 +1,6 @@
 """레일 셀 인터록(cell_runtime/interlock.py) 시험 — Isaac 없이 돈다.
 
-    python3 -m pytest cell/tests/test_interlock.py -q
+    python3 -m pytest isaac/tests/test_interlock.py -q
 """
 import os
 import sys
