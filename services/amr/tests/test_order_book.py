@@ -20,11 +20,10 @@ def test_rejects_duplicates_bad_and_full():
     b = OrderBook()
     assert b.admit("")[0] is None
     b.admit("A")
-    assert b.admit("A")[0] is None
     assert b.admit("B", in_slot=4)[0] is None
     assert b.admit("B", in_slot=1)[0] is None             # 칸 1은 A가 예약
     b.admit("B")
-    b.admit("C")
+    b.admit("A")                                          # 같은 번호도 받는다(칸만 남아 있으면)
     entry, why = b.admit("D")
     assert entry is None and "남은 입고 칸" in why
 

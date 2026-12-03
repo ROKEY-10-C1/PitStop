@@ -17,7 +17,6 @@ class OrderBook:
         self.slots = tuple(slots)
         self.taken = set()          # 쓰였거나 예약된 입고 칸
         self.out_taken = set()      # 쓰였거나 예약된 출고 칸
-        self.ids = set()            # 받은 주문 번호(끝난 것 포함)
         self.charge_next = 1        # 다음 주문 AMR이 설 충전 칸
         self.blocked = None         # 막힌 이유(진행 중 실패·취소)
         self.history = []           # (order_id, code, message)
@@ -29,8 +28,6 @@ class OrderBook:
         order_id = (order_id or "").strip()
         if not order_id:
             return None, "주문 번호(order_id)가 비어 있음"
-        if order_id in self.ids:
-            return None, "이미 받은 주문 번호: %s" % order_id
         if in_slot:
             if in_slot not in self.slots:
                 return None, "입고 칸은 %s 중 하나(받은 값 %d)" % (list(self.slots), in_slot)
@@ -48,7 +45,6 @@ class OrderBook:
             return None, "출고 칸 %d은 이미 쓰였거나 예약됨" % out_slot
         self.taken.add(in_slot)
         self.out_taken.add(out_slot)
-        self.ids.add(order_id)
         return {"order_id": order_id, "in_slot": in_slot, "out_slot": out_slot, "charge_slot": 0}, ""
 
     def start(self, entry):
