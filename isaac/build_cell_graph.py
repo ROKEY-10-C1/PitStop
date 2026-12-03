@@ -57,7 +57,7 @@ CONFIG = "cell_runtime.json"
 GRAPH = "/World/CellGraph"
 # 같은 LAN(FastDDS 허용 10.10.0.x)에 다른 PC의 셀이 domain 177로 떠 있으면 /clock·상태 토픽이 섞인다(2026-11-29).
 # 혼자 시험할 때는 CN7_ROS_DOMAIN으로 다른 domain을 쓴다(시퀀서도 같은 값: tools/cell_sequencer.sh).
-DOMAIN_ID = int(os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 103(2026-12-03, 102는 다른 팀이 사용)
+DOMAIN_ID = int(os.environ.get("CN7_ROS_DOMAIN", "102"))   # 기본 102(2026-12-03, 103에서 되돌림)
 END_TIME_S = 1e6
 EXTENSIONS = ("isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "omni.graph.scriptnode", "isaacsim.sensors.physx")
 VERSION = str(time.time())                      # 그래프 재생성 시 cell_runtime 모듈 다시 읽기

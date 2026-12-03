@@ -4,7 +4,7 @@ set -eo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source /opt/ros/jazzy/setup.bash
 set -a; . ./.env; set +a
-export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-103}" PYTHONUNBUFFERED=1
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-102}" PYTHONUNBUFFERED=1
 # 공용 app venv(bash setup.sh app).
 PY="${CN7_COLLECTOR_PY:-$PWD/venvs/app/bin/python}"
 [ -x "$PY" ] || PY=/usr/bin/python3

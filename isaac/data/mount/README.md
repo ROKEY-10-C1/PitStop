@@ -6,7 +6,7 @@
 
 ```bash
 ./data/mount/tools/fetch_assets.sh     # 처음 한 번: RS080N USD 받기 (커밋하지 않음)
-./cell/run.sh --build --gui --play     # 차 전체(장착·체결·AMR): 레일 셀 통합 (기본 domain 103)
+./cell/run.sh --build --gui --play     # 차 전체(장착·체결·AMR): 레일 셀 통합 (기본 domain 102)
 services/amr/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서 (AMR은 /cmd_vel로만 움직인다)
 ```
 

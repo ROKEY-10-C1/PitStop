@@ -7,15 +7,15 @@
 
 ```bash
 # 터미널 1: 녹화하며 시뮬레이션 → 공정 끝(충전 칸 주차)에 이 폴더에 <날짜-시각>.npz로 저장하고 바로 실시간 재생(반복)
-CN7_RECORD=1 CN7_ROS_DOMAIN=103 ./isaac/run.sh --build --gui --play
+CN7_RECORD=1 CN7_ROS_DOMAIN=102 ./isaac/run.sh --build --gui --play
 # 터미널 2: AMR 노드, 시퀀서, 주문 실행
-CN7_ROS_DOMAIN=103 ./services/amr/run_cycle.sh --nodes-only
+CN7_ROS_DOMAIN=102 ./services/amr/run_cycle.sh --nodes-only
 ```
 
 ## 저장된 파일 재생
 
 ```bash
-CN7_ROS_DOMAIN=103 ./isaac/run.sh --build --gui --play --replay-file docs/replay/<파일>.npz
+CN7_ROS_DOMAIN=102 ./isaac/run.sh --build --gui --play --replay-file docs/replay/<파일>.npz
 ```
 
 - 장면을 열고 설비(물리 차·로봇)가 만들어지면 물리를 멈추고 파일을 재생한다. 시퀀서는 필요 없다.
