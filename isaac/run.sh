@@ -15,7 +15,7 @@ export LD_LIBRARY_PATH="$LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export PYTHONUNBUFFERED=1
 # 셀 그래프(build_cell_graph.py DOMAIN_ID)와 Isaac 안 rclpy 노드(배출구 카메라·비전 클라이언트·체결 모니터)를
 # 같은 도메인에 둔다. 그래프는 CN7_ROS_DOMAIN만 보고 rclpy는 ROS_DOMAIN_ID만 보므로 둘을 맞춘다(2026-12-02, 103 전환 때 어긋남).
-export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-102}"
+export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-103}"
 export ROS_DOMAIN_ID="$CN7_ROS_DOMAIN"
 # 장착 셀은 검증된 고정 셀(티칭 + 레이저)로 돈다. wheel_cell 모듈이 import될 때 읽으므로 시작 전에 정한다.
 REPO="$(dirname "$HERE")"

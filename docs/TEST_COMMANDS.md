@@ -23,14 +23,14 @@ services/amr/run_cycle.sh --nodes-only --wait
 ```bash
 cd ~/project/cn7-map
 ros_set
-export ROS_DOMAIN_ID=102
+export ROS_DOMAIN_ID=103
 python3 services/amr/cell_order.py CN7-001
 ```
 같은 번호를 다시 보내도 입고/출고 칸이 비어 있으면 받는다. 한 번에 최대 3건.
 
 ## 상태 확인
 ```bash
-ros_set; export ROS_DOMAIN_ID=102
+ros_set; export ROS_DOMAIN_ID=103
 ros2 action list | grep -E "cell/order|amr_task"
 ros2 topic list | grep tire_inspection
 ```

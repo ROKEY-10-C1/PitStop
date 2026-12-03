@@ -5,14 +5,14 @@
 #   services/amr/run_cycle.sh [--no-build] [--t-max 600] [--orders "CN7-001 CN7-002"]
 #   services/amr/run_cycle.sh --wait         # 띄우기만 하고 주문을 기다림(다른 터미널·관제에서 services/amr/cell_order.py로 보냄, Ctrl+C로 끝)
 #   services/amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서·디스패처만 띄움
-# 도메인: CN7_ROS_DOMAIN(기본 102). 셀·시퀀서·판별·비전·collector·모니터 모두 102로 통일(2026-12-03).
+# 도메인: CN7_ROS_DOMAIN(기본 103). 셀·시퀀서·판별·비전·collector·모니터 모두 103으로 통일(2026-12-03).
 # Isaac은 내장 Jazzy(isaac/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD=--build; TMAX=600; ISAAC=1; ORDERS="CN7-001"; WAIT=
 while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;;
     --orders) ORDERS="$2"; shift;; --wait) WAIT=1;; esac; shift; done
-export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-102}"
+export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-103}"
 LOG="${CN7_AMR_LOG:-$HOME/cn7_amr_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
 pids=()
 set -m   # 백그라운드 작업마다 별도 프로세스 그룹: Ctrl+C가 자식에게 직접 가지 않으니 cleanup이 그룹 단위로 정리한다
