@@ -18,6 +18,9 @@ STATION_KO = {"FL": "앞 왼쪽", "FR": "앞 오른쪽", "RL": "뒤 왼쪽", "RR
 STATION_EN = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
 
 
+HIDE_AFTER = 1.0      # 불량 사진을 띄운 뒤 패널 창을 숨기기까지(초, 2026-12-03 사용자: 1초 뒤 없앤다)
+
+
 def korean_font():
     import os
     return next((os.path.expanduser(f) for f in KOREAN_FONTS if os.path.exists(os.path.expanduser(f))), None)
@@ -133,6 +136,12 @@ class InspectionMonitor:
                                                    camera_path=camera_path, **kw)
         except Exception as error:      # 뷰포트 확장이 없으면 패널만
             print(f"[tire_inspection] 카메라 창을 못 만듦: {error}")
+        if grid is not None and self.viewport is not None:
+            try:                        # 생성 인자의 위치가 무시되는 경우가 있어 만든 뒤 다시 고정한다
+                self.viewport.position_x, self.viewport.position_y = px_cam, y_top
+                self.viewport.width, self.viewport.height = size
+            except Exception:
+                pass
         self.font_path = korean_font()
         self.ko = self.font_path is not None
         self._fonts = {}
@@ -152,6 +161,7 @@ class InspectionMonitor:
         self._last_defect = None
         self._defect = self._t("불량 사진: 아직 없음", "Last defect: none yet")
         self._last_view = None
+        self._shown_at = None      # 불량 사진을 띄운 시각: HIDE_AFTER초 뒤 창을 숨긴다
         self._last_text = None
         self._last_draw = -1.0
         self._sent = self._t("판별에 보낸 사진: 없음", "Image sent for checking: none")
@@ -188,12 +198,16 @@ class InspectionMonitor:
         last = ng[-1] if ng else None
         if last is not None and last is not self._last_view:
             self._last_view = last
+            self._shown_at = now
+            self.window.visible = True      # 새 불량이면 숨겼던 창을 다시 연다
             name = f"{last.get('tire_id')}@{last.get('frame', 0)}"
             rgb = station.view_cache.get(name)
             if rgb is None and station.last_view is not None:
                 rgb = station.last_view[1]
             if rgb is not None:
                 self._show(rgb, last.get("box"))
+        if self._shown_at is not None and now - self._shown_at >= HIDE_AFTER and self.window.visible:
+            self.window.visible = False     # 마지막 불량 사진은 그대로 두고 창만 숨긴다(다음 불량에 다시 열림)
         ins = station.inspector
         inside = sorted(getattr(ins, "pending", {}) or {})
         if inside:
@@ -233,6 +247,8 @@ class InspectionMonitor:
             ImageDraw.Draw(img).rectangle([x0 * w - pad, y0 * h - pad, x1 * w + pad, y1 * h + pad],
                                           outline=(255, 40, 40), width=4)
         data = _rgba(np.asarray(img))
+        print(f"[tire_inspection] 불량 사진 표시: 입력 {rgb.shape} {rgb.dtype} 평균 {float(np.mean(rgb[..., :3])):.1f}, "
+              f"박스 {box}")      # 진단용: 사진이 비는 원인 확인(빈 영상인지 표시 문제인지)
         try:
             self.provider.set_data_array(data, [data.shape[1], data.shape[0]])
         except AttributeError:      # 옛 Kit
