@@ -146,6 +146,9 @@ class Dispatcher(Node):
                 return False, "canceled", "AMR %d 미션 대기 중 취소" % entry["amr_k"]
             if waited % 10 < 2:
                 self.get_logger().info("AMR %d 미션 준비 대기 (%.0f s)" % (entry["amr_k"], waited))
+                # 클라이언트에도 알린다(아무 응답이 없어 멈춘 것처럼 보였다, 2026-12-03)
+                gh.publish_feedback(CellOrder.Feedback(stage=task, queue_position=0,
+                                                       leg="AMR %d 미션 준비 대기 %.0f s (위치 잡는 중)" % (entry["amr_k"], waited)))
 
         def fb(msg):
             f = msg.feedback

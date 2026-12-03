@@ -27,10 +27,11 @@ class Client(Node):
     def feedback(self, order):
         def cb(msg):
             f = msg.feedback
-            key = (f.stage, f.queue_position, f.leg_index)
+            key = (f.stage, f.queue_position, f.leg_index, f.leg if not f.leg_count else '')
             if self.last.get(order) != key:
                 self.last[order] = key
                 where = ('대기 %d번째' % f.queue_position if f.stage == 'queued'
+                         else f.leg if not f.leg_count             # 구간 정보 없음: 디스패처 알림(미션 준비 대기 등)
                          else '[%d/%d] %s' % (f.leg_index + 1, f.leg_count, f.leg))
                 self.get_logger().info('%s %s %s' % (order, f.stage, where))
         return cb
