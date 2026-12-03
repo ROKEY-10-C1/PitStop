@@ -39,7 +39,7 @@ def fasten_frame(a, meta):
     _paths()
     from scipy.spatial.transform import Rotation
     from wheel_fasten_sim import config
-    from wheel_fasten_sim.pose_estimator import estimate
+    from wheel_fasten_sim.pose_estimator import estimate, project
     from wheel_fasten_sim.vision import observation_consensus, reliable_hub_center
     from wheel_fasten_sim.vision_geometry import to_world
 
@@ -53,6 +53,9 @@ def fasten_frame(a, meta):
                    "failure_reason": result.failure_reason, "diagnostics": result.diagnostics},
         "center": None, "sample": None, "target": None, "consensus": None,
     }
+    if meta.get("display"):
+        points = result.measured_feature_points
+        out["tips_px"] = [] if points is None else project(points, a["k"])
     center = reliable_hub_center(result)
     if center is not None:
         out["center"] = np.asarray(center, float)
