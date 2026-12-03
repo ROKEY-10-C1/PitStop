@@ -79,18 +79,12 @@ class PickSteps:
             m = self.taught(f"{st.name}:pick" + (f":x{L.PICK_X:.3f}" if L.FLAT else ""), compute)
             ow, spin = np.array(m["ow"]), m["spin"]
             self.event("perception_model", note="no wrist camera: modelled measurement")
-        # the wheel x axis ends up at (180 - g) in the knuckle frame on the left (R_mount has a 180 deg turn about
-        # the hub axis) and at -g on the right, and must sit on a stud
-        g = ((180. if self.side > 0 else 0.)-hub_deg) % 72.
-        # the 5 holes leave 5 grip yaws; take the one with the jaws closest to across the flow (world y)
-        self.yaws = sorted((spin+g+72.*k for k in range(5)), key=lambda a: abs((a-90.+90.) % 180.-90.))
-        if STUD_SEARCH_DEG:
-            # 스터드 찾으며 돌리기 시험(2026-12-01 사용자): 스터드 각도를 모른다고 보니 설계 위상으로 돌려 집을 이유가 없다 →
-            # 조가 벨트를 가로지르게(world y) 그냥 집고, 허브 34 mm 앞 D405가 찾아 돌린다
-            self.yaws = [90., -90.]
+        # 스터드 각도를 모른다고 보고 설계 위상으로 돌려 집지 않는다: 조가 벨트를 가로지르게(world y) 그냥 집고,
+        # 허브 34 mm 앞 D405가 스터드를 찾아 돌린다(side_align의 STUD_SEARCH_DEG 탐색)
+        self.yaws = [90., -90.]
         self.ow_pick = ow
         self.pick_spin_world = spin                     # 집을 때 잰 회전각(실제 레이저가 그리퍼 기준으로 이어 씀)
-        self.event("measured", wheel_spin_deg=round(spin, 3), hub_deg=round(hub_deg, 3), grip_yaw_deg=round(g, 3),
+        self.event("measured", wheel_spin_deg=round(spin, 3), hub_deg=round(hub_deg, 3),
                    jaw_axis_deg=round(self.yaws[0] % 180., 2))
 
     def pick(self):

@@ -150,8 +150,8 @@ class AlignSteps:
             Rw = RG@R_GW
             x = Rh.T@Rw[:, 0]
             phi = degrees(atan2(x[1], x[0]))
-            # 스터드 찾으며 돌리기 시험(STUD_SEARCH_DEG): 설계 위상을 믿지 않으니 지금 위상 그대로(축·중심만 맞춤)
-            Rw_des = Rh@S.rot((0, 0, 1), phi if STUD_SEARCH_DEG else phi-((phi+36.) % 72.-36.))
+            # 설계 위상을 믿지 않으니 지금 위상 그대로(축·중심만 맞춤), 위상은 스터드 탐색이 맞춘다
+            Rw_des = Rh@S.rot((0, 0, 1), phi)
             RG_t = Rw_des@R_GW.T
             oG_t = oh+Rh@np.array([0, 0, gap])-RG_t@p_GW
             yield from self.move_joints(self.solve(RG_t, oG_t, self.q[:6]), scale=.2 if FAST else .08)
@@ -331,8 +331,8 @@ class AlignSteps:
         meas, axis_w = yield from shoot("s0")
         n_shots = 1
         searched = 0.
-        if meas is None and STUD_SEARCH_DEG:
-            # 찾으며 돌리기(2026-12-01 시험 셀, MOUNT_STUD_SEARCH_DEG): 34 mm에서 보이는 범위가 약 ±10°라 0 → +S → −S → +2S → −2S
+        if meas is None:
+            # 찾으며 돌리기(기본, 2026-12-03): 34 mm에서 보이는 범위가 약 ±10°라 0 → +S → −S → +2S → −2S
             # 자리에서 다시 찍고 보이면 멈춘다(S 16°면 ±42°를 덮음, 스터드 5개라 ±36°면 충분). 넓은 슈·아래 끝 손가락
             # (유일한 슈 모양)이라 큰 회전에도 조 손가락이 휠하우스 라이너에 안 걸린다
             ax_s = self.grip_frame()[0][:, 2] if axis_w is None else axis_w
@@ -353,7 +353,7 @@ class AlignSteps:
         def seq():
             return " -> ".join("%.2f" % abs(m) for m in hist)
         if meas is None:
-            self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): NOT FOUND\n(design value)")
+            self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): NOT FOUND\n(no rotation)")
             self.event("stud_phase", found=False, shots=n_shots)
             return R_t, o, p_G
         first = meas

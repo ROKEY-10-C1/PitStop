@@ -74,7 +74,7 @@ DOCK_MM = .0          # AMR 도킹 오차 시험: x·y·z 각 ±(mm), 차 한 �
 DOCK_YAW = .0    # AMR 진입 각 오차 ±(°), 차 가운데 기준 yaw
 STUD_VISION = True   # 허브 앞 D405 스터드 위상 측정·회전(2026-12-01)
 STUD_DONE_DEG = .3   # 이 안이면 끝(구멍 여유 약 ±1°)
-STUD_SEARCH_DEG = .0  # 스터드가 안 보이면 0→+S→−S→+2S→−2S 자리에서 다시 찍기(0 = 안 함)
+STUD_SEARCH_DEG = 16.  # 스터드가 안 보이면 0→+S→−S→+2S→−2S(16·32°) 자리에서 다시 찍기(항상 켬)
 LASER_SWEEP = False   # 확인 시험: 34 mm에서 돌리며 레이저 치우침 각도별 기록(시험 셀)
 STUD_LAT_MM = .1                                                      # 옆 어긋남이 이 안이면 스터드 위상을 본다
 STUD_ROT_SPEED = .05                                                  # 위상 회전 속도 배율
