@@ -61,3 +61,4 @@ judge_venv/
 venvs/app/
 venvs/judge/
 wheel_mount_sim/gain_tune/output/
+omnigraph/output/

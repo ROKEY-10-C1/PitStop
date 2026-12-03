@@ -29,6 +29,8 @@ ap.add_argument("--play", action="store_true", help="--gui에서도 바로 Play"
 ap.add_argument("--build", action="store_true", help="장면·그래프를 다시 빌드한다")
 ap.add_argument("--t-max", type=float, default=400., help="물리 시간 상한(s), 헤드리스")
 ap.add_argument("--replay-file", help="docs/replay/*.npz 기록을 실제 시간으로 재생(장면을 열고 설비가 생기면 물리를 멈춤)")
+ap.add_argument("--capture-view", action=argparse.BooleanOptionalAction, default=None,
+                help="녹화용 카메라와 센서 창만 표시 (녹화·재생 중 기본 켬)")
 ap.add_argument("--until-placed", action="store_true", help="출고 칸에 차를 내려놓으면 끝(빈 AMR 복귀 생략)")
 args = ap.parse_args()
 
@@ -42,6 +44,12 @@ if os.environ.get("CN7_KIT_PROFILE"):
               "--/plugins/carb.profiler-cpu.plugin/compressProfile=false",
               "--/plugins/carb.profiler-cpu.plugin/filePath=" + os.environ["CN7_KIT_PROFILE"]]
 os.environ["CN7_GUI"] = "1" if args.gui else "0"      # 설비가 GUI 전용 창(손목 RGB 등)을 만들지 정한다
+capture_view = args.gui and (args.capture_view if args.capture_view is not None else
+                             bool(args.replay_file) or os.environ.get("CN7_RECORD") == "1")
+os.environ["CN7_CAPTURE_VIEW"] = "1" if capture_view else "0"
+if capture_view:
+    _extra += ["--/app/viewport/forceHideFps=true", "--/app/viewport/grid/enabled=false",
+               "--/app/viewport/Viewport/Viewport0/hud/metrics/assembler/visible=false"]
 app = SimulationApp({"headless": not args.gui, "multi_gpu": False,
                      "width": 1600, "height": 900, "extra_args": _extra})
 
@@ -88,6 +96,11 @@ with Usd.EditContext(stage, stage.GetSessionLayer()):
         if not stage.GetPrimAtPath(robot).GetAttribute(PARK_ATTR):
             author_phase_zero_home(stage, robot, side)
 print("SCENE", stage.GetRootLayer().identifier, flush=True)
+resize_capture = None
+if capture_view:
+    from capture_view import frame_cell
+
+    resize_capture = frame_cell(stage)
 
 if os.environ.get("CN7_FABRIC") == "1":
     # PhysX → Fabric(omni.physx.fabric): 몸체 자세를 USD에 쓰지 않고 Fabric에만 쓴다. 화면은 Fabric을 그린다.
@@ -240,12 +253,15 @@ try:
         from replay import Player, Recorder, load as load_replay, save as save_replay
         if args.replay_file:
             replay_frames, replay_meta = load_replay(args.replay_file)
-            print("REPLAY file %s: %d frames, meta %s" % (args.replay_file, len(replay_frames), replay_meta), flush=True)
+            settings = {key: value for key, value in replay_meta.items() if not key.startswith("_")}
+            print("REPLAY file %s: %d frames, meta %s" % (args.replay_file, len(replay_frames), settings), flush=True)
             if not timeline.is_playing():
                 timeline.play()
         else:
             rec = Recorder(omni.usd.get_context().get_stage())
     while app.is_running():
+        if resize_capture is not None:
+            resize_capture()
         app.update()
         if replay_frames is not None and player is None:
             rt_ = runtime()
@@ -253,7 +269,7 @@ try:
                 timeline.pause()                       # 설비(물리 차·로봇)가 생겼으니 물리를 멈추고 파일을 재생
                 player = Player(omni.usd.get_context().get_stage(), replay_frames,
                                 float(os.environ.get("CN7_REPLAY_SPEED", "1.0")),
-                                replay_meta.get("_ui"), replay_meta.get("_ui_meta"))
+                                replay_meta.get("_ui"), replay_meta.get("_ui_meta"), replay_meta.get("_ui_images", ()))
                 replay_frames = None
             continue
         if player is not None:                         # 재생 중: 물리는 멈춤, 기록을 실제 시간으로
@@ -276,10 +292,11 @@ try:
                 out = os.path.join(out_dir, time.strftime("%Y%m%d-%H%M%S") + ".npz")
                 meta = {k: v for k, v in os.environ.items() if k.startswith(("CN7_", "MOUNT_"))}
                 meta["sim_s"] = round(timeline.get_current_time(), 2)
-                save_replay(rec.frames, out, meta, rec.ui, rec.ui_meta)
+                images = tuple(rec.ui_images)
+                save_replay(rec.frames, out, meta, rec.ui, rec.ui_meta, images)
                 print("RECORD saved: %s (%.1f MB)" % (out, os.path.getsize(out) / 1e6), flush=True)
                 player = Player(omni.usd.get_context().get_stage(), rec.frames,
-                                float(os.environ.get("CN7_REPLAY_SPEED", "1.0")), rec.ui, rec.ui_meta)
+                                float(os.environ.get("CN7_REPLAY_SPEED", "1.0")), rec.ui, rec.ui_meta, images)
                 continue
         if os.environ.get("CN7_PROFILE_STOP_S") and timeline.get_current_time() >= float(os.environ["CN7_PROFILE_STOP_S"]):
             reason = "profile_done"
