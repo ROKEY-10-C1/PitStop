@@ -57,7 +57,10 @@ class LiveOutletInspection:
         if station is None:
             try:
                 station = OutletStation(stage, self._active, on_replace=None)
-            except Exception:       # ROS 없음: 판정 없이 시간 초과 정책(pass)으로만 돈다
+            except Exception as error:       # ROS 없음: 판정 없이 시간 초과 정책(pass)으로만 돈다
+                import traceback
+                print(f"[tire_inspection] ROS 없이 시작합니다(이미지·판정 토픽 없음): {error!r}")
+                traceback.print_exc()
                 station = OutletStation(stage, self._active, on_replace=None, ros=False)
         self.outlet = station
         self.monitor = None
