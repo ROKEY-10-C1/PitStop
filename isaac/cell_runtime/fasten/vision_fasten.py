@@ -128,7 +128,7 @@ def observation_pose_hub(task):
 class VisionFasten:
     """한 체결 로봇의 관측 단계. plant._fasten_tick이 컨트롤러 대신 매 스텝 step(dt)를 부른다."""
 
-    def __init__(self, controller, dt):
+    def __init__(self, controller, dt, gui=False):
         self.f = controller
         self.dt = dt
         self.state = "IDLE"
@@ -138,6 +138,11 @@ class VisionFasten:
         self.trace = {}
         self.kept = []
         self.pending = None     # 비전 노드에 보낸 프레임(services.vision.vision_service), 응답 오면 _apply
+        self.view = None
+        if gui and ENABLED:
+            from .fasten_view import FastenView
+
+            self.view = FastenView()
 
     @staticmethod
     def wants(f):
@@ -368,6 +373,8 @@ class VisionFasten:
                           samples_rot=np.stack([r for _, _, r in self.samples]))
         meta = {"time_ns": int(self.time * 1e9), "frame": self.frames,
                 "limits": [f.config.entry_error, f.config.axis_error_deg, f.config.pattern_error_deg]}
+        if self.view is not None:
+            meta["display"] = True
         pending = client.call("fasten_frame", arrays, meta, robot="fasten_%s" % f.task.corner)
         pending.frame, pending.capture_s = self.frames, round(self.time, 4)
         return pending
@@ -377,6 +384,13 @@ class VisionFasten:
         from cell_runtime.fasten.fastening import Pose
         out = pending.value()
         rec = out["record"]
+        if self.view is not None and self.kept:
+            try:
+                self.view.show(self.f.task.corner, self.kept[-1][1], out)
+            except Exception as error:
+                carb.log_warn(f"[CellGraph] D455 체결 창 표시 실패: {error}")
+                self.view.hide()
+                self.view = None
         frame_record = {
             "frame": pending.frame, "quality": rec["quality"], "initial_studs": rec["initial_studs"],
             "recovered_studs": rec["recovered_studs"], "matched_studs": rec["matched_studs"],

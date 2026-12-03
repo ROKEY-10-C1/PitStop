@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 정밀도 분석</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .gauge { display: grid; grid-template-columns: 170px 1fr 150px; gap: 10px; align-items: center; font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--surf2); }
+  .gauge .tr { position: relative; height: 14px; background: var(--well); border-radius: 4px; }
+  .gauge .tr i { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 3px; }
+  .gauge .tr b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); left: 66.7%; }
+  .gauge .vl { text-align: right; color: var(--sub); }
+  #rows td, #rows th { white-space: nowrap; }
+  .note-box { background: var(--surf2); border-radius: 8px; padding: 10px 14px; font-size: 14px; color: var(--sub); line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div class="toolbar">
+    <div class="tabs" id="tabs"><button data-t="dock" class="on" type="button">도킹</button><button data-t="mount" type="button">장착</button><button data-t="fasten" type="button">체결</button></div>
+    <span class="muted" id="src">체결: 실시간 체결 feedback ctrl(이 서버를 켠 뒤) · 허용치 wheel_fasten_sim/config.py Settings</span>
+  </div>
+  <div id="vFasten" style="display: contents">
+    <section class="kpis">
+      <div class="kpi"><span class="lbl">측정한 체결</span><span id="kN" class="val">—</span><span class="sub">체결 완료·실패 1건 = 바퀴 하나</span></div>
+      <div class="kpi"><span class="lbl">너트 안착 오차 최대</span><span id="kSeat" class="val">—</span><span id="kSeatSub" class="sub">허용</span></div>
+      <div class="kpi"><span class="lbl">허용치 초과</span><span id="kOver" class="val">—</span><span class="sub">항목 · 건 합</span></div>
+      <div class="kpi"><span class="lbl">체결 실패</span><span id="kFail" class="val">—</span><span class="sub">ctrl FAILED</span></div>
+    </section>
+    <div class="row" style="flex: 1 1 auto; min-height: 0">
+      <section class="card" style="flex: 0 0 640px"><h2>항목별 최대 / 허용치 <span class="note">흰 선 = 허용치 · 막대 = 최대값</span></h2><div id="gauges"></div></section>
+      <section class="card"><h2>바퀴별 측정값 <span class="note">최신 위 · 빨강 = 허용치 초과 · 단위는 왼쪽 표와 같음</span></h2><div id="rows" class="scroll"></div></section>
+    </div>
+  </div>
+  <div id="vDock" style="display: none; flex: 1 1 auto; min-height: 0; gap: 12px">
+    <section class="card" style="flex: 0 0 560px"><h2>B 도킹 정차 위치 <span class="note">목표 = 가운데 · ±0.5 mm 칸</span></h2><svg id="scatter" viewBox="0 0 520 520" style="width: 100%; max-height: 640px"></svg></section>
+    <section class="card"><h2>실행별 도킹 <span class="note">중앙 DB events.work_station pose − 목표</span></h2><div class="note-box">시뮬레이션의 AMR은 목표 pose에 정차시키므로 차이가 거의 0이다. 실제 AMR 위치 추정 오차를 보려면 정차 직후의 측정 pose를 따로 기록해야 한다.</div><div id="docks" class="scroll"></div></section>
+  </div>
+  <div id="vMount" style="display: none; flex: 1 1 auto">
+    <section class="card" style="flex: 1 1 auto"><h2>장착 정밀도</h2>
+      <div class="note-box">장착 로봇 feedback에는 측정값이 없다(job · busy · last · rail_x). 허브-휠 정렬 오차를 보이려면 장착 제어가 정렬·삽입 뒤 측정값(예: 휠 중심 오차, 축 기울기)을 feedback에 실어야 한다. 기록이 생기면 체결 탭과 같은 표로 보인다.</div>
+      <div class="empty">기록 없음 · 추가 수집 필요(README 7.4 장착 정밀도)</div></section>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, table, empty, pill } = CT;
+const COLS = ["seat_error_mm", "nut_drift_mm", "position_error_mm", "axis_error_deg", "wheel_gap_mm", "wheel_tilt_deg"];
+let tab = "dock", stats = null;
+const f2 = (v) => (v == null ? "—" : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
+const bad = (k, v) => {
+  const s = stats && stats[k];
+  if (!s || s.tol == null || v == null) return false;
+  return s.min_rule ? v < s.tol : Math.abs(v) > s.tol;
+};
+
+async function fasten() {
+  const d = await CT.get("/api/live/precision");
+  stats = d.stats;
+  const st = d.stats, seat = st.seat_error_mm, over = Object.values(st).reduce((a, s) => a + s.over, 0);
+  $("kN").textContent = `${d.rows.length} 건`;
+  $("kSeat").textContent = seat.max == null ? "—" : `${f2(Math.abs(seat.max))} mm`;
+  $("kSeat").className = "val" + (seat.max != null && Math.abs(seat.max) > seat.tol ? " t-fault" : "");
+  $("kSeatSub").textContent = `허용 ${seat.tol ?? "—"} mm 이하`;
+  $("kOver").textContent = `${over} 건`;
+  $("kOver").className = "val" + (over ? " t-fault" : "");
+  const fails = d.rows.filter((r) => r.state === "FAILED").length;
+  $("kFail").textContent = `${fails} 건`;
+  $("kFail").className = "val" + (fails ? " t-fault" : "");
+  $("gauges").innerHTML = Object.entries(st).map(([k, s]) => {
+    const v = s.max == null ? null : Math.abs(s.max), scale = s.tol ? s.tol * 1.5 : Math.max(v || 1, 1);
+    const w = v == null ? 0 : Math.min(100, (100 * v) / scale), b = s.min_rule ? (s.n && Math.abs(s.max) < s.tol) : (v != null && s.tol != null && v > s.tol);
+    return `<div class="gauge"><span>${esc(s.name)}</span><span class="tr"><i style="width:${w}%;background:var(--${b ? "fault" : "ok"})"></i>${s.tol ? "<b></b>" : ""}</span>
+      <span class="vl num">${f2(v)} / ${s.tol == null ? "—" : (s.min_rule ? "≥ " : "≤ ") + s.tol} ${s.unit}${s.over ? ` <span class="t-fault">${s.over}건</span>` : ""}</span></div>`;
+  }).join("") + `<div class="muted" style="font-size:14px;margin-top:8px">스터드 최소 돌출은 허용치 이상이어야 하는 항목이다(막대는 최솟값).</div>`;
+  $("rows").innerHTML = d.rows.length ? table(["주문", "바퀴", "결과", "안착", "밀림", "진입", "축", "틈", "휠 기울기"],
+    d.rows.map((r) => [esc(r.order || "—"), esc(r.wheel), pill(r.state === "DONE" ? "완료" : "실패", r.state === "DONE" ? "ok" : "fault"),
+      ...COLS.map((k) => `<span class="${bad(k, r.m[k]) ? "t-fault" : ""}">${f2(r.m[k])}</span>`)]), [3, 4, 5, 6, 7, 8])
+    : empty("이 서버를 켠 뒤 끝난 체결이 없습니다 · 셀이 체결하면 바퀴마다 한 줄씩 생긴다");
+}
+
+async function dock() {
+  const d = await CT.get("/api/amr?period=all");
+  if (d.error) { $("docks").innerHTML = empty(d.error); return; }
+  const R = 0.5, S = 520, c = S / 2, px = (mm) => c + (mm / R) * (S / 2 - 30);
+  let g = `<rect x="30" y="30" width="${S - 60}" height="${S - 60}" fill="none" stroke="var(--line)"/>
+    <line x1="${c}" y1="20" x2="${c}" y2="${S - 20}" stroke="var(--line)"/><line x1="20" y1="${c}" x2="${S - 20}" y2="${c}" stroke="var(--line)"/>
+    <text x="${S - 30}" y="${c - 8}" fill="var(--dim)" font-size="14" text-anchor="end">+x(전방) ${R} mm</text>
+    <text x="${c + 8}" y="44" fill="var(--dim)" font-size="14">+y ${R} mm</text>`;
+  g += d.docks.map((p) => `<circle cx="${px(Math.max(-R, Math.min(R, p.dx_mm)))}" cy="${S - px(Math.max(-R, Math.min(R, p.dy_mm)))}" r="6" fill="var(--wait)" opacity=".8"><title>#${p.run_no} Δx ${p.dx_mm.toFixed(3)} Δy ${p.dy_mm.toFixed(3)} mm</title></circle>`).join("");
+  $("scatter").innerHTML = g;
+  $("docks").innerHTML = table(["실행", "Δx mm", "Δy mm", "Δyaw °"], d.docks.map((p) => [`#${p.run_no}`, p.dx_mm.toFixed(3), p.dy_mm.toFixed(3), p.dyaw_deg.toFixed(4)]), [1, 2, 3]);
+}
+
+function show(t) {
+  tab = t;
+  for (const b of $("tabs").children) b.className = b.dataset.t === t ? "on" : "";
+  $("vFasten").style.display = t === "fasten" ? "contents" : "none";
+  $("vDock").style.display = t === "dock" ? "flex" : "none";
+  $("vMount").style.display = t === "mount" ? "flex" : "none";
+  $("src").textContent = { fasten: "체결: 실시간 체결 feedback ctrl(이 서버를 켠 뒤) · 허용치 wheel_fasten_sim/config.py Settings",
+    dock: "도킹: 중앙 DB events.work_station", mount: "장착: 데이터 없음" }[t];
+  if (t === "dock") dock();
+}
+$("tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.t); };
+CT.start();
+show("dock");
+fasten();
+setInterval(() => tab === "fasten" && fasten(), 2000);
+</script>
+</body>
+</html>

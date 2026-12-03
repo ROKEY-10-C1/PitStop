@@ -27,7 +27,6 @@ EVERY = 4                                   # 창 글자·보이기는 4스텝�
                                             # 4스텝마다 옮기니 화면은 매 스텝 그려져 확대 창이 덜덜 떨려 보였다)
 TITLE = {"Left": "Wrist RGB L", "Right": "Wrist RGB R"}   # Isaac UI 글꼴에 한글이 없다(?? 로 보임)
 LASER_TITLE = {"Left": "Laser L", "Right": "Laser R"}
-WIN_W, WIN_H = 540, 360                     # 2026-12-01 사용자 배치: 앱 창 오른쪽, L 위·R 아래
 PILOT_CLEAR_MM = .08                        # 파일럿–보어 반경 여유(params: Ø66.94 / Ø67.1)
 
 
@@ -63,7 +62,9 @@ class MountSensors:
             self.rigs[side] = (cam, laser)
         self.stage = stage
         self.gui, self.windows, self.n, self.cam_until = gui, {}, 0, {}
-        self.laser_until, self.laser_last, self.zoom_ops = {}, {}, {}
+        self.laser_until, self.laser_last = {}, {}
+        # Replay pauses as soon as the plant binds, before the first sensor step.
+        self.zoom_ops = {side: self._zoom_camera(unit.label) for side, unit in units.items()}
         carb.log_warn("[CellGraph] 장착 센서 %s: 실제 측정 %s (카메라 켜질 때만 RGB 창)" % (sorted(self.rigs), self.measuring))
 
     def step(self):
@@ -78,7 +79,7 @@ class MountSensors:
             cam.follow(RG, oG)
             beam = u.phase in LASER_PHASES
             laser.follow(RG, oG, beam_on=beam)
-            self._follow_zoom(side, u.label, RG, oG)
+            self._follow_zoom(side, RG, oG)
             if not ui_now:
                 continue
             t = u.env.t
@@ -90,14 +91,13 @@ class MountSensors:
                 self.cam_until[side] = t + HOLD_S
             if hasattr(cam, "illum"):
                 cam.illum(at_hub)
-            px_cam, px_laser, py = _corner(u.label)
             self._window(("cam", side), TITLE.get(u.label, "Wrist RGB " + u.label), cam.path,
-                         t <= self.cam_until.get(side, -1.), px_cam, py,
+                         t <= self.cam_until.get(side, -1.),
                          self._camera_text(u, RG, oG))
             if u.phase in LASER_WINDOW_PHASES:
                 self.laser_until[side] = t + HOLD_S
             self._window(("laser", side), LASER_TITLE.get(u.label, "Laser " + u.label), self.zoom_path(u.label),
-                         t <= self.laser_until.get(side, -1.), px_laser, py,
+                         t <= self.laser_until.get(side, -1.),
                          self._laser_text(side, u, beam))
 
     # ---- 화면 수치
@@ -157,16 +157,19 @@ class MountSensors:
     def zoom_path(self, label):
         return f"/World/MountCams/LaserZoom{label}"
 
-    def _follow_zoom(self, side, label, RG, oG):
+    def _zoom_camera(self, label):
         from pxr import Gf, UsdGeom
-        op = self.zoom_ops.get(side)
-        if op is None:
-            cam = UsdGeom.Camera.Define(self.stage, self.zoom_path(label))
-            cam.CreateFocalLengthAttr(30.)                     # 확대(단독 Hub back은 24 mm)
-            cam.CreateClippingRangeAttr(Gf.Vec2f(.02, 20.))
-            xf = UsdGeom.Xformable(cam)
-            xf.ClearXformOpOrder()
-            op = self.zoom_ops[side] = xf.AddTransformOp()
+
+        cam = UsdGeom.Camera.Define(self.stage, self.zoom_path(label))
+        cam.CreateFocalLengthAttr(30.)                     # 확대(단독 Hub back은 24 mm)
+        cam.CreateClippingRangeAttr(Gf.Vec2f(.02, 20.))
+        xf = UsdGeom.Xformable(cam)
+        xf.ClearXformOpOrder()
+        return xf.AddTransformOp()
+
+    def _follow_zoom(self, side, RG, oG):
+        from pxr import Gf
+
         RG, oG = np.asarray(RG, float), np.asarray(oG, float)
         eye, tgt = oG + RG @ np.array(self.ZOOM_G[:3]), oG + RG @ np.array(self.ZOOM_G[3:])
         fwd = (tgt - eye) / np.linalg.norm(tgt - eye)
@@ -176,60 +179,70 @@ class MountSensors:
         m = Gf.Matrix4d(1.)
         m.SetRotateOnly(Gf.Matrix3d(*np.column_stack((x, y, -fwd)).T.ravel()))
         m.SetTranslateOnly(Gf.Vec3d(*eye))
-        op.Set(m)
+        self.zoom_ops[side].Set(m)
 
-    def _window(self, key, title, path, on, px, py, text=""):
+    def _window(self, key, title, path, on, text=""):
         if not self.gui:
             return
-        if not window("%s:%s" % key, title, path, on, px, py, text):
+        if not window("%s:%s" % key, title, path, on, text):
             self.gui = False
 
     def close(self):
         close_windows()
 
 
-def _corner(label):
-    """앱 창 오른쪽 2×2(2026-12-01 사용자 배치): 왼쪽 열 손목 카메라, 오른쪽 열 레이저, 위 줄 L, 아래 줄 R.
-    허브 앞에서는 카메라·레이저 창이 같이 떠서 나란히 둔다. 반환 (카메라 x, 레이저 x, y)."""
+def _app_size():
     try:
         import omni.appwindow
         w = omni.appwindow.get_default_app_window()
-        W, H = w.get_width(), w.get_height()
+        return w.get_width(), w.get_height()
     except Exception:
-        W, H = 1920, 1080
-    px_laser = W - WIN_W - 50
-    px_cam = px_laser - WIN_W - 6
-    y_r = H - WIN_H - 60
-    y = y_r if label == "Right" else y_r - WIN_H - 8
-    return px_cam, px_laser, y
+        return 1920, 1080
 
 
 def grid():
-    """로봇팔 창 2×2 자리: (카메라 열 x, 레이저 열 x, 위 줄 y, 창 폭, 창 높이). 배출구 타이어 판별 창도 같은 자리에 띄운다
-    (isaac/tire_station/monitor.py, 2026-12-02 사용자). 판별은 장착 집기 전에 끝나 로봇팔 창과 거의 겹치지 않는다."""
-    px_cam, px_laser, y_top = _corner("Left")
-    return px_cam, px_laser, y_top, WIN_W, WIN_H
+    """Separate layout for the outlet inspection monitor in the editor."""
+    app_w, app_h = _app_size()
+    width, height = 540, 360
+    return app_w - 2 * width - 56, app_w - width - 50, app_h - 2 * height - 68, width, height
 
 
-def place(key):
-    """창 key('cam:L'·'laser:R')의 지금 앱 창 기준 2×2 자리 (x, y). 재생은 녹화 때 위치 대신 이것을 쓴다:
-    2026-12-02 사용자: 리플레이에서 카메라 창이 뜰 때마다 화면을 가리고 이상하게 보임 → 12/01 녹화는 옛 가운데
-    배치(x 304/850)를 담고 있어 창 4개가 메인 화면 한가운데를 덮었다."""
-    kind, _, side = key.partition(":")
-    px_cam, px_laser, py = _corner("Right" if side == "R" else "Left")
-    return (px_laser if kind == "laser" else px_cam), py
+def _panel_size(app_w):
+    width = min(290, int(app_w * .19))
+    height = min(215, int(width * .8))
+    return width, height
 
 
 # ---- 창(모듈 수준): 실행 중에는 MountSensors가, 녹화 재생(isaac/replay.py)에서는 Player가 같은 함수로 띄운다
-UI = {}                                     # key → dict(title, path, px, py, on, text): 녹화기가 매 프레임 읽는다
+UI = {}                                     # key → 창 상태 및 선택적 JPEG: 녹화기가 매 프레임 읽는다
 _WINDOWS = {}
+_IMAGE_WINDOWS = {}
 _WARM = {}                                  # key → 렌더를 켠 시각(창을 보이기 전 데우는 중)
 WARM_S = .6                                 # 렌더를 켠 뒤 창을 보이기까지(실제 s): 첫 검은·회색 프레임을 가린다
 
 
-def window(key, title, path, on, px, py, text=""):
+def arrange_windows():
+    """Pack only active panels from the right edge, two per column."""
+    active = sorted(key for key, state in UI.items() if state["on"])
+    app_w, app_h = _app_size()
+    width, height = _panel_size(app_w)
+    bottom = 4 if os.environ.get("CN7_CAPTURE_VIEW") == "1" else 36
+    for index, key in enumerate(active):
+        item = _WINDOWS.get(key) or _IMAGE_WINDOWS.get(key)
+        if item is None:
+            continue
+        column, slot = divmod(index, 2)
+        row = min(2, len(active) - 2 * column) - slot - 1
+        win = item[0]
+        win.position_x = app_w - width - 4 - column * (width + 6)
+        win.position_y = app_h - height - bottom - row * (height + 6)
+        win.width, win.height = width, height
+
+
+def window(key, title, path, on, text=""):
     """센서가 켜진 동안만 창을 보이고 렌더한다(글자 수치 겹쳐 표시). 꺼지면 창을 숨기고 렌더를 멈춘다. 실패하면 False."""
-    UI[key] = dict(title=title, path=path, px=px, py=py, on=bool(on), text=text if on else UI.get(key, {}).get("text", ""))
+    previous = UI.get(key, {})
+    UI[key] = dict(title=title, path=path, on=bool(on), text=text if on else previous.get("text", ""))
     item = _WINDOWS.get(key)
     if item is None:
         if not on:
@@ -237,14 +250,22 @@ def window(key, title, path, on, px, py, text=""):
         try:
             import omni.ui as ui
             from omni.kit.viewport.utility import create_viewport_window
-            win = create_viewport_window(title, width=WIN_W, height=WIN_H, position_x=px, position_y=py,
-                                         camera_path=path)
+            flags = ui.WINDOW_FLAGS_NO_SCROLLBAR
+            if os.environ.get("CN7_CAPTURE_VIEW") == "1":
+                flags |= ui.WINDOW_FLAGS_NO_TITLE_BAR | ui.WINDOW_FLAGS_NO_DOCKING
+            width, height = _panel_size(_app_size()[0])
+            win = create_viewport_window(title, width=width, height=height, camera_path=path, flags=flags)
+            if os.environ.get("CN7_CAPTURE_VIEW") == "1":
+                from capture_view import hide_viewport_controls
+
+                hide_viewport_controls(win)
             with win.get_frame("cn7_value"):
                 with ui.VStack():
                     ui.Spacer()                                     # 글자는 오른쪽 아래(위는 뷰포트 도구 막대)
-                    label = ui.Label("", height=0, alignment=ui.Alignment.RIGHT_BOTTOM,
-                                     style={"font_size": 16, "color": 0xFF40FF40, "margin": 6})
+                    label = ui.Label("", height=0, alignment=ui.Alignment.RIGHT_BOTTOM, word_wrap=True,
+                                     style={"font_size": 12, "color": 0xFF40FF40, "margin": 4})
         except Exception as error:
+            UI.pop(key, None)
             carb.log_warn("[CellGraph] 센서 창 실패: %s" % error)
             return False
         win.visible = False                                 # 아래에서 렌더를 데운 뒤 보인다
@@ -255,14 +276,13 @@ def window(key, title, path, on, px, py, text=""):
     vp = getattr(win, "viewport_api", None)
     if not on:
         _WARM.pop(key, None)
-        if win.visible:
-            win.visible = False
-            if vp is not None:
-                vp.updates_enabled = False
+        win.visible = False
+        if vp is not None and vp.updates_enabled:
+            vp.updates_enabled = False
     elif not win.visible:
         # 2026-12-02 사용자: 'Wrist RGB R'을 켤 때마다 화면이 이상해짐. 앱 화면을 찍어 보니 렌더를 다시 켠 첫 프레임이
         # 검거나(FPS 0) 회색으로 나왔고, 다시 뜬 창이 옛 자리(다른 창 위)에 겹쳤다. 그래서 렌더를 먼저 켜고 WARM_S 뒤에
-        # 정해진 2×2 자리에 보인다. 뷰포트 해상도는 창 크기로 줄인다(기본 1280×720을 렌더해 메인 화면 FPS를 깎았다).
+        # 정해진 자리에 보인다. 뷰포트 해상도는 창 크기로 줄인다(기본 1280×720을 렌더해 메인 화면 FPS를 깎았다).
         import time
         now = time.monotonic()
         t0 = _WARM.setdefault(key, now)
@@ -270,21 +290,64 @@ def window(key, title, path, on, px, py, text=""):
             vp.updates_enabled = True
         if vp is not None and now == t0:                    # 해상도는 데우기 시작 때 한 번만(매 틱 넣으면 렌더 버퍼를 다시 잡음)
             try:
-                vp.resolution = (WIN_W, WIN_H)
+                vp.resolution = _panel_size(_app_size()[0])
             except Exception:
                 pass
         if now - t0 >= WARM_S:
             _WARM.pop(key, None)
-            win.position_x, win.position_y, win.width, win.height = px, py, WIN_W, WIN_H
             win.visible = True
+    if bool(on) != previous.get("on", False):
+        arrange_windows()
     return True
 
 
+def image_window(key, title, on, text="", image=None):
+    """Show a captured RGB frame without starting a second camera renderer."""
+    item = _IMAGE_WINDOWS.get(key)
+    was_on = UI.get(key, {}).get("on", False)
+    if on:
+        import cv2
+        import omni.ui as ui
+
+        if item is None:
+            width, height = _panel_size(_app_size()[0])
+            flags = ui.WINDOW_FLAGS_NO_DOCKING | ui.WINDOW_FLAGS_NO_SCROLLBAR
+            if os.environ.get("CN7_CAPTURE_VIEW") == "1":
+                flags |= ui.WINDOW_FLAGS_NO_TITLE_BAR | ui.WINDOW_FLAGS_NO_MOVE | ui.WINDOW_FLAGS_NO_RESIZE
+            win = ui.Window(title, width=width, height=height, visible=False, flags=flags)
+            provider = ui.ByteImageProvider()
+            with win.frame:
+                with ui.VStack(spacing=4, style={"margin": 6}):
+                    ui.ImageWithProvider(provider, fill_policy=ui.IwpFillPolicy.IWP_PRESERVE_ASPECT_FIT)
+                    label = ui.Label("", height=19, style={"font_size": 14})
+            item = _IMAGE_WINDOWS[key] = (win, provider, label, None)
+        win, provider, label, previous = item
+        if image is not previous:
+            bgr = cv2.imdecode(np.frombuffer(image, dtype=np.uint8), cv2.IMREAD_COLOR)
+            rgba = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGBA)
+            size = [rgba.shape[1], rgba.shape[0]]
+            try:
+                provider.set_data_array(rgba, size)
+            except AttributeError:
+                provider.set_bytes_data(rgba.ravel().tolist(), size)
+            _IMAGE_WINDOWS[key] = (win, provider, label, image)
+        if label.text != text:
+            label.text = text
+        win.visible = True
+    elif item is not None:
+        item[0].visible = False
+    UI[key] = dict(title=title, kind="image", on=bool(on), text=text, image=image if on else None)
+    if bool(on) != was_on:
+        arrange_windows()
+
+
 def close_windows():
-    for win, _ in _WINDOWS.values():
+    for win, *_ in (*_WINDOWS.values(), *_IMAGE_WINDOWS.values()):
         try:
             win.destroy()
         except Exception:
             pass
     _WINDOWS.clear()
+    _IMAGE_WINDOWS.clear()
+    _WARM.clear()
     UI.clear()

@@ -11,7 +11,7 @@ R 2.27, 장착이 항상 -x 쪽, 간격 2.5 m 이상). 평벨트 정지점은 P+
 허가(/wheel_cell/amr_release)는 /amr_<k>/work_station의 amr·order·cycle·station에 4개 플래그를 붙여 보낸다.
 시뮬레이터도 내부 인터록(체결 완료·후륜 유지)을 따로 확인하므로, 허가가 일러도 조건이 될 때까지 기다린다.
 
-    ./cell/tools/cell_sequencer.sh [--timeout 120]
+    isaac/tools/cell_sequencer.sh [--timeout 120]
 시간은 /clock(시뮬레이션 시간) 기준이다.
 외부 일시정지(/cell/hold true)면 셀이 /cell/hold_state를 holding·held로 알린다. 그동안은 명령 응답 제한 시간을 세지
 않는다(일시정지가 길어도 timeout으로 끝나지 않음). 시퀀서는 명령을 그대로 보내고, 셀이 받아 두었다가 풀리면 시작한다.

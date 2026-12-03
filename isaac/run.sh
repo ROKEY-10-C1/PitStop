@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # OmniGraph 셀 standalone 실행기. ROS2 브리지 내장 Jazzy 라이브러리를 프로세스 시작 전에 경로에 넣는다.
 # (실행 중에 ros_env.py로 미리 올리는 방식은 체결 장면을 렌더할 때 Isaac이 죽는다.)
-#   ./cell/run.sh [--build] [--gui [--play]] [--t-max 400]
-#   ./cell/run.sh --isaac      # Isaac Sim 앱(GUI)을 같은 환경으로 띄움 → cell_scene.usda 열고 Play
+#   ./isaac/run.sh [--build] [--gui [--play]] [--t-max 400]
+#   ./isaac/run.sh --isaac      # Isaac Sim 앱(GUI)을 같은 환경으로 띄움 → cell_scene.usda 열고 Play
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ISAAC="${ISAAC_SIM:-$HOME/isaacsim}"

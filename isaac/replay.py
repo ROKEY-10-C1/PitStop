@@ -10,6 +10,7 @@
 """
 import math
 import time
+from base64 import b64decode, b64encode
 
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
@@ -43,8 +44,9 @@ class Recorder:
         self.scan_t = -1.
         self.watch_vis = []
         self.sensor_prims = []               # 장착 센서 외형·카메라(/World/MountCams, USD 자세)
-        self.ui = []                         # 프레임마다 센서 창 상태 {key: [보임, 글자]}
-        self.ui_meta = {}                    # key → 창 제목·카메라·위치
+        self.ui = []                         # 프레임마다 센서 창 상태 {key: [보임, 글자, 선택적 이미지 번호]}
+        self.ui_meta = {}                    # key → 창 제목·종류·뷰포트 설정
+        self.ui_images = {}                  # JPEG → 번호, 같은 카메라 프레임은 한 번만 저장
 
     def _scan(self):
         cache = UsdGeom.XformCache()
@@ -102,8 +104,10 @@ class Recorder:
         try:
             from cell_runtime.mount import sensors
             for key, w in sensors.UI.items():
-                self.ui_meta[key] = dict(title=w["title"], path=w["path"], px=w["px"], py=w["py"])
+                self.ui_meta[key] = {k: w[k] for k in ("title", "kind", "path") if k in w}
                 ui[key] = [w["on"], w["text"]]
+                if w.get("image") is not None:
+                    ui[key].append(self.ui_images.setdefault(w["image"], len(self.ui_images)))
         except Exception:
             pass
         self.ui.append(ui)
@@ -118,9 +122,10 @@ class Recorder:
 
 
 class Player:
-    def __init__(self, stage, frames, speed=1., ui=None, ui_meta=None):
+    def __init__(self, stage, frames, speed=1., ui=None, ui_meta=None, ui_images=()):
         self.stage, self.frames, self.speed = stage, frames, speed
         self.ui, self.ui_meta = ui or [], ui_meta or {}
+        self.ui_images = ui_images
         self.layer = stage.GetSessionLayer()
         self.authored = {}                                   # path → 원래 session에 있던 (order, visibility)
         self.wall0 = time.perf_counter()
@@ -163,7 +168,7 @@ class Player:
               len(self.paths), speed), flush=True)
 
     def _windows(self):
-        """녹화한 센서 창(손목 RGB·레이저 확대)을 그 프레임 상태로: 보이기·글자."""
+        """녹화한 센서 창을 그 프레임의 보이기·글자·이미지 상태로 되돌린다."""
         if self.index >= len(self.ui):
             return
         try:
@@ -172,16 +177,22 @@ class Player:
             return
         state = self.ui[self.index]
         for key, m in self.ui_meta.items():
-            on, text = state.get(key, [False, ""])
-            px, py = sensors.place(key)                     # 녹화 때 위치(옛 배치일 수 있음) 대신 지금 2×2 자리
-            sensors.window(key, m["title"], m["path"], on, px, py, text)
+            on, text, *image_id = state.get(key, [False, ""])
+            if m.get("kind") == "image":
+                image = self.ui_images[image_id[0]] if on and image_id else None
+                sensors.image_window(key, m["title"], image is not None, text, image)
+            else:
+                sensors.window(key, m["title"], m["path"], on, text)
 
     def clear(self):
         """재생이 쓴 값을 지우고 원래 session 값으로 되돌린다(다음 Play가 원래 자세에서 시작하도록)."""
         try:
             from cell_runtime.mount import sensors
             for key, m in self.ui_meta.items():
-                sensors.window(key, m["title"], m["path"], False, m["px"], m["py"])
+                if m.get("kind") == "image":
+                    sensors.image_window(key, m["title"], False)
+                else:
+                    sensors.window(key, m["title"], m["path"], False)
         except Exception:
             pass
         with Sdf.ChangeBlock():
@@ -235,7 +246,7 @@ class Player:
 
 
 # ---- 파일 저장·불러오기 (docs/replay/*.npz) ----
-def save(frames, path, meta=None, ui=None, ui_meta=None):
+def save(frames, path, meta=None, ui=None, ui_meta=None, ui_images=()):
     """기록을 압축 npz로: 시각(N), 경로(P), World 행렬(N, P, 4, 4, 없으면 NaN), 보이기(N, V: 1 보임, 0 숨김, 255 없음)."""
     import json
     import numpy as np
@@ -252,7 +263,9 @@ def save(frames, path, meta=None, ui=None, ui_meta=None):
             vis[k, vi[p]] = 0 if token == "invisible" else 1
     np.savez_compressed(path, t=np.array([f[0] for f in frames]), paths=np.array(paths), mats=mats,
                         vpaths=np.array(vpaths), vis=vis, meta=np.array(json.dumps(meta or {}, ensure_ascii=False)),
-                        ui=np.array(json.dumps({"frames": ui or [], "meta": ui_meta or {}}, ensure_ascii=False)))
+                        ui=np.array(json.dumps({"frames": ui or [], "meta": ui_meta or {},
+                                                "images": [b64encode(jpeg).decode("ascii") for jpeg in ui_images]},
+                                               ensure_ascii=False)))
 
 
 def load(path):
@@ -271,4 +284,5 @@ def load(path):
     if "ui" in d.files:                                     # 센서 창(2026-12-01부터 기록)
         u = json.loads(str(d["ui"]))
         meta["_ui"], meta["_ui_meta"] = u.get("frames", []), u.get("meta", {})
+        meta["_ui_images"] = tuple(b64decode(s) for s in u.get("images", ()))
     return frames, meta

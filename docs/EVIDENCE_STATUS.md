@@ -21,7 +21,7 @@
 
 ### 수집 전 원본과 이후 실행 로그
 
-- 체결 벤치 `/home/rokey/cn7_fasten_bench/results/`, RGB-D `/home/rokey/cn7-vision-recordings/`, 비전 실패 `/home/rokey/cn7_vision_fail/`, 고정 캐리지 `/home/rokey/cn7_opt/wheel_fasten_sim/optimization/results/`.
+- 체결 반복 시험의 신규 결과는 `wheel_fasten_sim/bench/results/`에 남긴다. 이전 체결 시험 저장소와 결과는 `/home/rokey/cn7_fasten_archive/cn7_fasten_bench/`에 보관했다(마지막 커밋 `e191370`, 로컬 미추적 결과 포함). RGB-D `/home/rokey/cn7-vision-recordings/`, 비전 실패 `/home/rokey/cn7_vision_fail/`, 고정 캐리지 `/home/rokey/cn7_opt/wheel_fasten_sim/optimization/results/`.
 - AMR 및 통합 로그 `/home/rokey/cn7_amr_logs/`. 새 사이클은 `amr_nav/run_cycle.sh`가 `CN7_AMR_LOG` 또는 기본 `~/cn7_amr_logs/cycle_<시각>/`에 남긴다. OmniGraph 설비 이벤트는 `CN7_OUT_DIR/plant/events.jsonl`을 우선 확인한다. 임시 진단은 `/tmp/cn7-*`, ROS2 노드 로그는 `/home/rokey/.ros/log/`에 남을 수 있다.
 - 과거 묶음 `/home/rokey/cn7_logs.tar.gz`, `/home/rokey/cn7_amr_logs_1202.tar.gz`, `/home/rokey/rail_runs.tgz`. 각 묶음은 `raw/05_integrated/archives/`에도 있다.
 - 중앙 수집기 기록은 [실행·수집 문서](RUNTIME_STRATEGY.md)의 PostgreSQL `runs`, `step_results`, `wheel_results`, `events`를 확인한다. 원본 MCAP 위치는 `recordings.bucket`과 `recordings.object_key`로 찾는다. 중앙 저장소의 실제 보유 파일은 이번 로컬 회수에서 확인하지 않았다.
@@ -60,6 +60,11 @@
 - `20261202-195834-GHT3eT` (`e67008f`, 같은 시드): 별도 작업 트리에 로컬 RS080N 장착 자산이 없어 설비 생성 중 종료됐다. 실패 원인과 초기 기록은 해당 실행 폴더의 `result.json`, `isaac.log`, `fasten.jsonl`에 있다.
 - `20261202-204451-rcdOXt` (`f14ee3c`, 같은 시드): 새 `bring` 요청이 기존 `discharge` 시간 초과 상태 때문에 거절됐다. `task.log`에 거절 사유, `fasten.jsonl`에 초기 상태와 체결 요청 두 건만 기록됐다.
 - `20261202-210349-uR90Qd` (`f14ee3c` + 계측 패치, 시드 `1350363886`, ROS 도메인 197): 4륜 체결과 좌우 재장전 모두 `done`. `fasten.jsonl`에 비전 시도 4건, 스핀들 샘플 540건, 작업 판정 6건을 확보했다. 21:24에 요청에 따라 중단했다(종료 코드 143). 전체 사이클 최종 `RESULT`는 기록되지 않았으므로 전체 복귀 시간의 근거로 사용하지 않는다. `result.json`과 상위 인덱스에 종료 기록을 보관했다.
+
+## 2026-12-03 체결 반복 시험 이전 검증
+
+- 원본 `wheel_fasten_sim/bench/results/20261203-095928-vIQHNW/`. 기준 `2edc105` 작업 트리에서 새 시험 스크립트와 구형 코드 정리 적용 상태로 실행했다. 시드 `1350363886`, 도메인 `199`, D455 로컬 계산, 기본 자산 게인, `--runs 1 --corners all`. `meta.json`에 실행 설정과 생성 장면 해시가 있다.
+- `runs.jsonl`의 최종 상태는 `done`이다. `fasten.jsonl`에서 4륜 체결과 좌우 재장전 완료 6건을 확인했다. 완료 시각은 시뮬레이션 48.75초였고, 코너별 참값 기준 최대 안착 오차는 FL 0.0793, FR 0.0980, RL 0.1224, RR 0.1372 mm였다. 시험 전후 통합 셀 생성 파일 세 개의 SHA-256이 일치했다.
 
 ## 다음 작업 우선순위
 

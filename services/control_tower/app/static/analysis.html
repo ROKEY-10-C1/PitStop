@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 데이터 분석</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .view { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; gap: 12px; }
+  .view.on { display: flex; }
+  .chart { width: 100%; display: block; }
+  .rbar { display: inline-block; position: relative; width: 120px; height: 12px; background: var(--well); border-radius: 3px; vertical-align: middle; margin-right: 8px; }
+  .rbar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+  .rbar b { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line); }
+  .dl { display: flex; gap: 8px; align-items: center; }
+  .dl a { font-size: 14px; color: var(--text); text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; background: var(--surf2); }
+  .dl a:hover { border-color: var(--wait); }
+  tr.pick td { background: var(--surf2); }
+  .hint { font-size: 14px; color: var(--muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div class="toolbar">
+    <div>
+      <div class="tabs" id="tabs">
+        <button data-v="trend" class="on" type="button">추세</button><button data-v="causes" type="button">원인</button>
+        <button data-v="stall" type="button">정체 기준</button><button data-v="failures" type="button">실패 패턴</button>
+        <button data-v="quality" type="button">데이터 품질</button>
+      </div>
+      <div class="tabs" id="period" style="margin-left: 14px"><button data-p="7d" type="button">최근 7일</button><button data-p="all" class="on" type="button">전체</button></div>
+    </div>
+    <div class="dl"><span class="muted">CSV</span><a id="csvRuns" href="#">실행별 구성</a><a id="csvSteps" href="#">단계 기록</a><a id="csvStall" href="#">정체 기준</a></div>
+  </div>
+
+  <div id="trend" class="view on">
+    <section class="kpis">
+      <div class="kpi"><span class="lbl">끝난 실행</span><span id="tRuns" class="val">—</span><span id="tRunsSub" class="sub">—</span></div>
+      <div class="kpi"><span class="lbl">첫 성공 사이클</span><span id="tFirst" class="val">—</span><span class="sub">기간 안 첫 성공</span></div>
+      <div class="kpi"><span class="lbl">최근 성공 사이클</span><span id="tLast" class="val">—</span><span id="tLastSub" class="sub">—</span></div>
+      <div class="kpi"><span class="lbl">가장 짧은 사이클</span><span id="tBest" class="val">—</span><span class="sub">성공 실행</span></div>
+    </section>
+    <section class="card" style="flex: 0 0 auto"><h2>실행별 사이클 <span class="note">초록 성공 · 빨강 중단(멈춘 시각) · 선 = 성공 실행 이동 평균(3)</span></h2><svg id="tChart" class="chart" viewBox="0 0 1360 300"></svg></section>
+    <section class="card" style="flex: 1 1 auto; min-height: 0"><h2>날짜별 <span class="note">실행 수 · 평균 사이클(성공)</span></h2><div id="tDays" class="scroll"></div></section>
+  </div>
+
+  <div id="causes" class="view">
+    <div class="row" style="flex: 1 1 auto; min-height: 0">
+      <section class="card" style="flex: 0 0 720px"><h2>사이클과 구성 요소의 관계 <span class="note">성공 실행 · 줄을 누르면 오른쪽 그림</span></h2>
+        <div id="cTable" class="scroll"></div>
+        <div class="hint">r = 순위 상관(Spearman, 1에 가까울수록 같이 늘어남) · 기울기 = 중앙값 기울기(Theil–Sen, 그 요소 1 s당 사이클 s). 이상값 하나에 흔들리지 않는 방법을 쓴다. 구성 요소는 겹쳐 돌기도 해서 합이 사이클과 같지 않고, 상관은 원인을 증명하지 않는다.</div></section>
+      <section class="card"><h2 id="cTitle">—</h2><svg id="cChart" class="chart" viewBox="0 0 620 460"></svg></section>
+    </div>
+  </div>
+
+  <div id="stall" class="view">
+    <section class="card" style="flex: 1 1 auto; min-height: 0"><h2>정체 알람 기준 점검 <span class="note" id="sRule"></span></h2><div id="sTable" class="scroll"></div></section>
+  </div>
+
+  <div id="failures" class="view">
+    <section class="kpis">
+      <div class="kpi"><span class="lbl">중단·고장 실행</span><span id="fBad" class="val">—</span><span id="fBadSub" class="sub">—</span></div>
+      <div class="kpi"><span class="lbl">가장 많이 멈춘 곳</span><span id="fTop" class="val" style="font-size: 22px">—</span><span id="fTopSub" class="sub">—</span></div>
+    </section>
+    <div class="row" style="flex: 1 1 auto; min-height: 0">
+      <section class="card" style="flex: 1.3 1 0"><h2>멈춘 곳 <span class="note">기록 끊김 = 실패 응답 없이 실행이 끝남(수동 정지·셀 재시작 가능성)</span></h2><div id="fGroups" class="scroll"></div></section>
+      <section class="card"><h2>실패 응답 코드 <span class="note">회색 = 재시도(알람 아님)</span></h2><div id="fCodes" class="scroll"></div></section>
+    </div>
+  </div>
+
+  <div id="quality" class="view">
+    <section class="card" style="flex: 1 1 auto; min-height: 0"><h2>기록 점검 <span class="note">전체 기간 · 수집기(collector)·DB 기록의 빈 곳</span></h2><div id="qTable" class="scroll"></div></section>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, table, empty, pill } = CT;
+let view = "trend", period = "all", causeData = null, pickKey = null;
+const s1 = (v) => (v == null ? "—" : `${v.toFixed(1)} s`);
+const s0 = (v) => (v == null ? "—" : `${v.toFixed(0)} s`);
+
+function axes(W, H, L, B, xmax, ymax, xlab, ylab, xticks, yticks) {
+  let g = `<line x1="${L}" y1="${H - B}" x2="${W - 10}" y2="${H - B}" stroke="var(--line)"/><line x1="${L}" y1="10" x2="${L}" y2="${H - B}" stroke="var(--line)"/>`;
+  for (const t of yticks) {
+    const y = H - B - ((H - B - 10) * t) / ymax;
+    g += `<line x1="${L}" y1="${y}" x2="${W - 10}" y2="${y}" stroke="var(--line)" opacity=".35"/><text x="${L - 8}" y="${y + 5}" fill="var(--dim)" font-size="14" text-anchor="end">${t}</text>`;
+  }
+  for (const [v, lab] of xticks) g += `<text x="${L + ((W - L - 10) * v) / xmax}" y="${H - B + 20}" fill="var(--dim)" font-size="14" text-anchor="middle">${lab}</text>`;
+  g += `<text x="${W - 10}" y="${H - B - 8}" fill="var(--muted)" font-size="14" text-anchor="end">${xlab} →</text><text x="${L + 6}" y="24" fill="var(--muted)" font-size="14">${ylab}</text>`;
+  return g;
+}
+const nice = (m) => { const s = [10, 20, 50, 100, 200, 500]; const st = s.find((x) => m / x <= 6) || 1000; return [st, Math.ceil(m / st) * st]; };
+
+async function trend() {
+  const d = await CT.get(`/api/analysis/trend?period=${period}`);
+  if (d.error) { $("tDays").innerHTML = empty(d.error); return; }
+  const k = d.kpi;
+  $("tRuns").textContent = `${k.runs} 회`;
+  $("tRunsSub").textContent = `성공 ${k.ok} · 중단 ${k.runs - k.ok}`;
+  $("tFirst").textContent = s1(k.first_ok);
+  $("tLast").textContent = s1(k.last_ok);
+  $("tLastSub").textContent = k.first_ok && k.last_ok ? `첫 성공 대비 ${k.last_ok - k.first_ok > 0 ? "+" : ""}${(k.last_ok - k.first_ok).toFixed(0)} s` : "—";
+  $("tBest").textContent = s1(k.best);
+  const W = 1360, H = 300, L = 56, B = 34, runs = d.runs.filter((r) => r.cycle_s != null);
+  const cap = 700, [st, ymax] = nice(Math.min(cap, Math.max(100, ...runs.map((r) => r.cycle_s))));
+  const n = runs.length, X = (i) => L + ((W - L - 10) * (i + 0.5)) / Math.max(n, 1), Y = (v) => H - B - ((H - B - 10) * Math.min(v, ymax)) / ymax;
+  const yt = []; for (let t = 0; t <= ymax; t += st) yt.push(t);
+  const xt = runs.map((r, i) => [i + 0.5, i % Math.ceil(n / 16) === 0 ? `#${r.run_no}` : ""]).filter((x) => x[1]);
+  let g = axes(W, H, L, B, n, ymax, "실행", "사이클 s", xt, yt);
+  const ok = runs.map((r, i) => [i, r]).filter(([, r]) => r.result === "ok");
+  const ma = ok.map(([i], j) => { const w = ok.slice(Math.max(0, j - 2), j + 1); return [i, w.reduce((s, [, r]) => s + r.cycle_s, 0) / w.length]; });
+  if (ma.length > 1) g += `<polyline points="${ma.map(([i, v]) => `${X(i)},${Y(v)}`).join(" ")}" fill="none" stroke="var(--ok)" stroke-width="2" opacity=".7"/>`;
+  g += runs.map((r, i) => `<circle cx="${X(i)}" cy="${Y(r.cycle_s)}" r="${r.result === "ok" ? 6 : 4.5}" fill="var(--${r.result === "ok" ? "ok" : "fault"})" opacity="${r.result === "ok" ? 1 : .7}">
+    <title>#${r.run_no} ${r.day} · ${r.result} · ${r.cycle_s.toFixed(1)} s${r.cycle_s > ymax ? " (위로 잘림)" : ""}</title></circle>${r.cycle_s > ymax ? `<text x="${X(i)}" y="20" fill="var(--dim)" font-size="14" text-anchor="middle">↑</text>` : ""}`).join("");
+  $("tChart").innerHTML = g;
+  $("tDays").innerHTML = table(["날짜", "실행", "성공", "중단", "평균 사이클(성공)"], d.days.map((x) => [x.day, x.ok + x.bad, x.ok, x.bad, s1(x.mean_cycle_s)]), [1, 2, 3, 4]);
+}
+
+function causeChart(key) {
+  const d = causeData, f = d.factors.find((x) => x.key === key);
+  pickKey = key;
+  document.querySelectorAll("#cTable tbody tr").forEach((tr) => tr.classList.toggle("pick", tr.dataset.key === key));
+  $("cTitle").innerHTML = `${esc(f.name)} ↔ 사이클 <span class="note">점 = 성공 실행 ${f.n}개${f.few ? " · 표본 적음" : ""}</span>`;
+  const pts = d.points.filter((p) => p[key] != null);
+  if (!pts.length) { $("cChart").innerHTML = ""; return; }
+  const W = 620, H = 460, L = 56, B = 34;
+  const [xs, xmax] = nice(Math.max(1, ...pts.map((p) => p[key]))), [ys, ymax] = nice(Math.max(100, ...pts.map((p) => p.cycle_s)));
+  const xt = []; for (let t = 0; t <= xmax; t += xs) xt.push([t, `${t}`]);
+  const yt = []; for (let t = 0; t <= ymax; t += ys) yt.push(t);
+  const X = (v) => L + ((W - L - 10) * v) / xmax, Y = (v) => H - B - ((H - B - 10) * v) / ymax;
+  let g = axes(W, H, L, B, xmax, ymax, `${f.name} s`, "사이클 s", xt, yt);
+  if (f.slope != null && f.intercept != null) {          // 중앙값 기울기·절편 선(이상값에 끌리지 않음), 그림 안으로 자른다
+    const a = Math.min(...pts.map((p) => p[key])), b = Math.max(...pts.map((p) => p[key]));
+    const y = (v) => Math.max(0, Math.min(ymax, f.intercept + f.slope * v));
+    g += `<line x1="${X(a)}" y1="${Y(y(a))}" x2="${X(b)}" y2="${Y(y(b))}" stroke="var(--wait)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  }
+  g += pts.map((p) => `<circle cx="${X(p[key])}" cy="${Y(p.cycle_s)}" r="7" fill="var(--ok)" opacity=".85"><title>#${p.run_no} · ${f.name} ${p[key].toFixed(1)} s · 사이클 ${p.cycle_s.toFixed(1)} s</title></circle>`).join("");
+  $("cChart").innerHTML = g;
+}
+
+async function causes() {
+  const d = await CT.get(`/api/analysis/causes?period=${period}`);
+  if (d.error) { $("cTable").innerHTML = empty(d.error); return; }
+  causeData = d;
+  const rb = (r) => r == null ? "" : `<span class="rbar"><b></b><i style="${r >= 0 ? "left:50%" : `left:${50 + 50 * r}%`};width:${50 * Math.abs(r)}%;background:var(--${r >= 0 ? "stall" : "wait"})"></i></span>`;
+  $("cTable").innerHTML = table(["구성 요소", "상관 r", "기울기", "평균", "최대", "실행"], d.factors.map((f) => [
+    esc(f.name) + (f.few ? ' <span class="muted">· 표본 적음</span>' : ""),
+    f.r == null ? "—" : `${rb(f.r)}<span class="num ${f.few ? "muted" : ""}">${f.r.toFixed(2)}</span>`,
+    f.slope == null ? "—" : `${f.slope.toFixed(2)}`, s0(f.mean), s0(f.max), f.n]), [2, 3, 4, 5]);
+  document.querySelectorAll("#cTable tbody tr").forEach((tr, i) => { tr.dataset.key = d.factors[i].key; tr.className = "click"; });
+  causeChart(pickKey && d.factors.some((f) => f.key === pickKey) ? pickKey : d.factors[0].key);
+}
+
+async function stall() {
+  const d = await CT.get(`/api/analysis/stall?period=${period}`);
+  if (d.error) { $("sTable").innerHTML = empty(d.error); return; }
+  $("sRule").textContent = d.rule;
+  $("sTable").innerHTML = table(["단계", "건", "p50", "p95", "p99", "최대", "지금 기준", "제안", "판단"], d.steps.map((m) => {
+    const tone = !m.note ? "none" : m.note.startsWith("너무") ? "fault" : m.note.startsWith("여유") ? "stall" : m.keep ? "none" : "ok";
+    return [esc(m.name), m.n, s1(m.p50), s1(m.p95), s1(m.p99), s1(m.max), m.current == null ? "—" : `${m.current} s`,
+      m.suggest == null ? "—" : `<b>${m.suggest} s</b>`, m.keep ? `<span class="muted">${esc(m.note)}</span>` : pill(m.note || "—", tone)];
+  }), [1, 2, 3, 4, 5, 6, 7]);
+}
+
+async function failures() {
+  const d = await CT.get(`/api/analysis/failures?period=${period}`);
+  if (d.error) { $("fGroups").innerHTML = empty(d.error); return; }
+  $("fBad").textContent = `${d.bad} / ${d.ended}`;
+  $("fBad").className = "val" + (d.bad ? " t-fault" : "");
+  $("fBadSub").textContent = d.ended ? `끝난 실행의 ${((100 * d.bad) / d.ended).toFixed(0)} %` : "—";
+  const top = d.groups[0];
+  $("fTop").textContent = top ? top.where : "—";
+  $("fTopSub").textContent = top ? `${top.n}회 · ${top.code}` : "—";
+  const m = Math.max(1, ...d.groups.map((g) => g.n));
+  $("fGroups").innerHTML = d.groups.length ? table(["멈춘 곳", "코드", "회", "실행"], d.groups.map((g) => [esc(g.where), `<span class="num">${esc(g.code)}</span>`,
+    `<span class="rbar" style="width:90px"><i style="left:0;width:${(100 * g.n) / m}%;background:var(--fault)"></i></span>${g.n}`,
+    `<span class="muted">${g.runs.slice(0, 8).map((x) => "#" + x).join(" ")}${g.runs.length > 8 ? " …" : ""}</span>`]), [2]) : empty("중단 실행 없음");
+  $("fCodes").innerHTML = table(["코드", "장치", "회"], d.codes.map((c) => [`<span class="num ${c.retry ? "muted" : "t-fault"}">${esc(c.code)}</span>`, esc(c.device), c.n]), [2]);
+}
+
+async function quality() {
+  const d = await CT.get("/api/analysis/quality");
+  if (d.error) { $("qTable").innerHTML = empty(d.error); return; }
+  $("qTable").innerHTML = table(["점검", "결과", "해당 실행", "영향"], d.checks.map((c) => [esc(c.name),
+    c.n ? pill(c.of ? `${c.n} / ${c.of}` : `${c.n} 건`, "stall") : pill("없음", "ok"),
+    `<span class="muted">${c.runs.map((x) => "#" + x).join(" ")}</span>`, `<span class="hint">${esc(c.impact)}</span>`]));
+}
+
+const LOAD = { trend, causes, stall, failures, quality };
+function show(v) {
+  view = v;
+  for (const b of $("tabs").children) b.className = b.dataset.v === v ? "on" : "";
+  for (const k of Object.keys(LOAD)) $(k).classList.toggle("on", k === v);
+  LOAD[v]();
+}
+function links() {
+  $("csvRuns").href = `/api/analysis/export?kind=runs&period=${period}`;
+  $("csvSteps").href = `/api/analysis/export?kind=steps&period=${period}`;
+  $("csvStall").href = `/api/analysis/export?kind=stall&period=${period}`;
+}
+$("tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.v); };
+$("period").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  period = b.dataset.p;
+  for (const x of $("period").children) x.className = x === b ? "on" : "";
+  links();
+  LOAD[view]();
+};
+document.addEventListener("click", (e) => { const tr = e.target.closest("#cTable tbody tr"); if (tr) causeChart(tr.dataset.key); });
+CT.start();
+links();
+show("trend");
+</script>
+</body>
+</html>

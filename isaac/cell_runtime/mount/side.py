@@ -229,6 +229,7 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         return np.asarray(R), np.asarray(p)
 
     def refine(self, q, Rt, pt, iters=6):
+        """관절각 q를 목표 플랜지 자세(Rt, pt)로 가우스-뉴턴(수치 야코비안)으로 몇 번 다듬는다."""
         q = np.asarray(q, float).copy()
 
         def err(R, p):
@@ -247,6 +248,9 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         return q
 
     def candidates(self, R_G, o_G, warm, n=40):
+        """그리퍼 목표 자세 → 플랜지(link6) 목표(로봇 보정 bias 반영) → Lula IK를 여러 초기값(직전 관절각, J1 −170~170° 20° 간격,
+        무작위 n개)으로 풀고 refine으로 다듬은 뒤, 순기구학으로 위치 1 mm·자세 0.5° 안인 해만 남긴다(Lula 'ok'만으로는 공구축이
+        180° 뒤집힌 해가 섞였다). 반환 (해 목록, (Rf, of))."""
         Rf, of = S.flange_pose(R_G, o_G)
         Rf, of = self.bias["R"].T@Rf, of-self.bias["p"]
         out = []
@@ -274,6 +278,8 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         return good, (Rf, of)
 
     def solve(self, R_G, o_G, warm, key=None):
+        """IK 해 하나: 직전 관절각(warm)에서 푼 해 중 모든 관절 변화가 0.5 rad 미만인 것이 있으면 그것을 쓴다. 없으면 candidates로
+        후보를 넓혀 key(없으면 관절 변화 최소, 운반은 swing_key·집기는 pick_key)로 고른다. 해가 없으면 StopSide('ik')."""
         qs, _ = self.candidates(R_G, o_G, warm, n=0)
         close = [q for q in qs if np.max(np.abs(q-warm)) < .5]
         if close and key is None:
@@ -341,6 +347,8 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
             yield
 
     def move_joints(self, q_goal, scale=None):
+        """관절 공간 이동: 5차 다항식(10s³ − 15s⁴ + 6s⁵)이라 출발·정지에서 속도·가속이 0이다. 시간은 가장 느린 관절이
+        VMAX × scale를 넘지 않게(최소 0.4 s) 잡고 다항식 최대 속도비 1.875를 곱한다."""
         scale = scale or self.prof.speed
         q0 = self.q[:6].copy()
         T = max(float(np.max(np.abs(q_goal-q0)/(VMAX*scale))), .4)*1.875
@@ -353,6 +361,8 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
             yield
 
     def move_line(self, R_G, o0, o1, speed, stop=None):
+        """그리퍼를 자세 R_G로 o0 → o1 직선 이동(speed m/s). 60 Hz마다 IK를 풀고 그 사이 물리 스텝은 관절각을 선형 보간한다.
+        정속으로 바로 출발·정지한다(가속 제한 없음, 트러블슈팅 TS-24). stop()이 참이면 그 자리에서 멈추고 self.stopped_at에 남긴다."""
         Lm = float(np.linalg.norm(np.asarray(o1)-np.asarray(o0)))
         n = max(int(Lm/speed*60), 1)
         q_prev = self.q[:6].copy()
@@ -389,6 +399,9 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
             self._bottom_force(S.BOTTOM["f_lock"])
 
     def release_retract(self):
+        """놓기와 후퇴: (압입 끝에서 축력은 이미 RELEASE_FORCE로 낮춰 둠) 조를 열되 OPEN_CLEAR(조당 22 mm)에서 멈춘다(끝까지 열면
+        휠하우스 라이너에 걸림). 열리는 동안은 힘 유지 제어를 하지 않는다. 그다음 허브 축을 따라 스터드를 벗어날 때까지 천천히,
+        그 뒤 450 mm 경유점까지 직선 후퇴한다."""
         FAST = self.prof.fast
         self.phase = "release"
         oh, axis, stop_at, RG_t = self.oh, self.axis, self.stop_at, self.RG_t
@@ -503,7 +516,9 @@ class MountSide(PickSteps, AlignSteps, InsertSteps):
         self.phase = "done"
 
     def run_cycle(self, judge=True):
-        """Phase-1 order of the steps."""
+        """장착 한 바퀴의 단계 순서: 준비 → 타이어 대기 → 집기 전 손목 D405 측정 → 집기 → 운반(허브 120 mm 앞) →
+        레이저 정렬(align) → 탐색 접근·휠–허브 상대 정렬·스터드 위상·순응 압입(insert) → 놓고 후퇴 → 복귀 → 판정.
+        단계마다 제너레이터라 tick()이 물리 스텝마다 한 칸씩 진행한다(로봇 제어기의 한 주기)."""
         yield from self.prepare()
         yield from self.wait_tire()
         yield from self.measure_pick()

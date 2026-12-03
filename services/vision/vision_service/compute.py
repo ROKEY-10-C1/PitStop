@@ -39,7 +39,7 @@ def fasten_frame(a, meta):
     _paths()
     from scipy.spatial.transform import Rotation
     from common.fasten import config
-    from common.fasten.pose_estimator import estimate
+    from common.fasten.pose_estimator import estimate, project
     from common.fasten.vision import observation_consensus, reliable_hub_center
     from common.fasten.vision_geometry import to_world
 
@@ -53,6 +53,9 @@ def fasten_frame(a, meta):
                    "failure_reason": result.failure_reason, "diagnostics": result.diagnostics},
         "center": None, "sample": None, "target": None, "consensus": None,
     }
+    if meta.get("display"):
+        points = result.measured_feature_points
+        out["tips_px"] = [] if points is None else project(points, a["k"])
     center = reliable_hub_center(result)
     if center is not None:
         out["center"] = np.asarray(center, float)

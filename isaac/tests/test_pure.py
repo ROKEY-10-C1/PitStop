@@ -1,6 +1,6 @@
 """Isaac 없이 도는 cell_runtime 순수 로직 시험.
 
-Isaac PC에서: python3 -m pytest /tmp/cn7_build/omnigraph/tests -q  (로컬 PC에서는 돌리지 않는다)
+Isaac PC에서: python3 -m pytest <복제본>/isaac/tests -q  (로컬 PC에서는 돌리지 않는다)
 """
 import math
 import os

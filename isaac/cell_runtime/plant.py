@@ -235,7 +235,8 @@ class CellPlant:
             if self.fasten_log:
                 controller.run_down_evidence = self._spindle_recorder(side, controller)
         from .fasten.vision_fasten import VisionFasten           # 손목 D455 비전 체결(CN7_FASTEN_VISION=0이면 참값)
-        self.vision = {side: VisionFasten(f, self.env.DT) for side, f in self.fasten.items()}
+        gui = _gui()
+        self.vision = {side: VisionFasten(f, self.env.DT, gui=gui) for side, f in self.fasten.items()}
         self.stations = {s.name: s for s in env.cell.stations}
         for side, u in self.units.items():                 # 베이스가 IK 기준과 맞는지 (캐리지 고정 관절 검사)
             R, p = env.pose(u.prefix + "/Arm/base_link")
@@ -271,7 +272,7 @@ class CellPlant:
         try:                                                # 장착 센서 외형·손목 RGB 창(보이기만, 측정·물리 영향 없음)
             from .mount.sensors import MountSensors
             with self.edit():
-                self.sensors = MountSensors(self.stage, self.units, _gui())
+                self.sensors = MountSensors(self.stage, self.units, gui)
         except Exception as error:
             carb.log_warn("[CellGraph] 장착 센서 외형 실패: %s" % error)
             self.sensors = None
@@ -442,7 +443,8 @@ class CellPlant:
                 self.inspection.close()
             seed = None if OUTLET_DEFECT_SEED is None else "%s/%d" % (OUTLET_DEFECT_SEED, self.inspect_car)
             self.inspection = LiveOutletInspection(self.stage, self.stations, self.inspect_car, start=self._now(),
-                                                   defect_rate=OUTLET_DEFECT_RATE, seed=seed)
+                                                   defect_rate=OUTLET_DEFECT_RATE, seed=seed,
+                                                   monitor=_gui() and os.environ.get("CN7_CAPTURE_VIEW") != "1")
             bad = {t: d for t, d in self.inspection.truth.items() if d}
             carb.log_warn("[CellGraph] 배출구 판별 시작: 차 %d, 결함 타이어 %s" % (self.inspect_car, bad or "없음"))
         except Exception as error:      # 판별이 안 돼도 공정은 돈다
@@ -876,6 +878,8 @@ class CellPlant:
                     self.premove[side] = False              # 재장전이 시작되면 컨트롤러가 이어받는다
         for side, f in self.fasten.items():
             v = self.vision.get(side) if hasattr(self, "vision") else None
+            if v is not None and v.view is not None:
+                v.view.tick(self.env.DT)
             if self.fasten_log:
                 self._record_fasten_state(side, f)
             if v is not None and (v.active or v.wants(f)):

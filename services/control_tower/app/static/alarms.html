@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 장애 관리</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .al-main { flex: 1 1 auto; min-height: 0; display: flex; gap: 12px; }
+  .al-list { flex: 0 0 420px; }
+  .al-item { border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+  .al-item.sel { background: var(--surf2); }
+  .al-item .l1 { display: flex; justify-content: space-between; gap: 8px; }
+  .al-item .l2 { font-size: 16px; font-weight: 600; }
+  .al-item .l3 { font-size: 14px; color: var(--muted); }
+  .al-detail { flex: 1 1 auto; }
+  .al-detail .big { font-size: 22px; font-weight: 700; }
+  .todo { background: var(--surf2); border-radius: 8px; padding: 12px 14px; font-size: 16px; line-height: 1.6; }
+  .flow { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+  .flow .on { font-weight: 700; }
+  .al-bottom { flex: 0 0 250px; display: flex; gap: 12px; min-height: 0; }
+  .al-bottom .card { flex: 1 1 0; }
+  .ev { font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--surf2); display: flex; gap: 10px; }
+  .ev .tm { color: var(--dim); flex: 0 0 64px; }
+  .ev .sv { flex: 0 0 auto; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div class="tabs" role="tablist">
+    <button id="tabLive" class="on" type="button">활성 알람 · 이력</button>
+    <button id="tabRule" type="button">대응 기준</button>
+  </div>
+
+  <div id="viewLive" class="pg-body" style="display: contents">
+    <section class="kpis">
+      <div class="kpi"><span class="lbl">활성</span><span id="kActive" class="val">0 건</span><span id="kActiveSub" class="sub">—</span></div>
+      <div class="kpi"><span class="lbl">확인 대기</span><span id="kUnack" class="val">0 건</span><span class="sub">발생했지만 아직 아무도 확인하지 않음</span></div>
+      <div class="kpi"><span class="lbl">오늘 발생</span><span id="kToday" class="val">0 건</span><span class="sub">이 서버를 켠 뒤 · 오늘</span></div>
+      <div class="kpi"><span class="lbl">평균 해제 시간</span><span id="kMean" class="val">—</span><span class="sub">발생 → 해제 · sim 시각</span></div>
+    </section>
+    <div class="al-main">
+      <section class="card al-list"><h2>활성 알람 <span class="note">심각도 순</span></h2><div id="list" class="scroll" style="display: flex; flex-direction: column; gap: 8px"></div></section>
+      <section class="card al-detail" id="detail"></section>
+    </div>
+    <div class="al-bottom">
+      <section class="card"><h2>발생 이력 <span class="note">최근 100건</span></h2><div id="hist" class="scroll"></div></section>
+      <section class="card" style="flex: 0 0 520px"><h2>사건 기록 <span class="note">최신 위</span></h2><div id="events" class="scroll"></div></section>
+    </div>
+  </div>
+
+  <div id="viewRule" style="display: none; flex: 1 1 auto; min-height: 0; gap: 12px">
+    <section class="card" style="flex: 1 1 auto"><h2>오류 → 원인 문장 · 대응 <span class="note">model.py FAIL_TEXT · README 7.2절</span></h2><div id="rules" class="scroll"></div></section>
+    <section class="card" style="flex: 0 0 380px"><h2>정체 기준 <span class="note">명령 → 응답 최대 sim s</span></h2><div id="limits" class="scroll"></div></section>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, mmss, clock, sev, table, empty, SEV_TONE, TONE_VAR } = CT;
+let selected = null, data = null;
+const STEP_KO = { prepare: "준비", wait_tire: "타이어 대기", pick: "파지", stage: "세워 대기", transfer: "허브로 이동", align: "정렬",
+  insert: "삽입", release: "놓기", home: "복귀", judge: "장착 판정", tighten: "체결", reload: "너트 재장전", move: "장착 캐리지 이동", frail: "체결 캐리지 이동" };
+
+function tone(a) { return SEV_TONE[a.severity] || "stall"; }
+
+function item(a) {
+  const c = `var(${TONE_VAR[tone(a)]})`;
+  return `<div class="al-item${a.id === selected ? " sel" : ""}" style="border-left-color:${c}" data-id="${a.id}">
+    <div class="l1">${sev(a.severity)}<span class="num muted">${mmss(a.elapsed)} · ${a.state}</span></div>
+    <div class="l2">${esc(a.device)} · ${esc(a.task)}</div><div class="l3">${esc(a.cause)}</div></div>`;
+}
+
+function detail(a) {
+  if (!a) return `<h2>알람 상세</h2>${empty("활성 알람이 없습니다 · 셀 정상")}`;
+  const steps = ["발생", "확인", "해제"].map((s) => `<span class="${s === a.state ? "on t-" + tone(a) : "muted"}">${s}</span>`).join("<span class=muted>→</span>");
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`;
+  return `<h2>알람 상세 <span class="note">#${a.id}</span></h2>
+    <div style="display:flex;gap:12px;align-items:center">${sev(a.severity)}<span class="big">${esc(a.device)} · ${esc(a.task)}</span></div>
+    <div style="display:flex;gap:16px;min-height:0">
+      <div style="flex:1 1 0">
+        ${kv("발생 원인", esc(a.cause))}${kv("공정 영향", esc(a.impact))}
+        ${kv("발생 시각", `${clock(a.start_wall)} · sim ${mmss(a.start_sim)}`)}
+        ${kv("경과 시간", `<span class="num t-${tone(a)}">${mmss(a.elapsed)}</span>`)}
+        ${kv("관련 기록", `주문 ${esc(a.order || "—")}`)}
+      </div>
+      <div style="flex:1 1 0;display:flex;flex-direction:column;gap:10px">
+        <div class="todo"><div class="muted">대응 안내</div>${esc(a.todo)}</div>
+        <div class="flow">처리 상태 ${steps}</div>
+        <div><button class="btn" id="ack" ${a.state !== "발생" ? "disabled" : ""}>${a.state === "발생" ? "확인함으로 표시" : "확인됨"}</button>
+        <span class="muted"> 화면 안 기록만 남는다. 셀에 명령을 보내지 않는다.</span></div>
+      </div>
+    </div>`;
+}
+
+function render() {
+  if (!data) return;
+  const k = data.kpi;
+  $("kActive").textContent = `${k.active} 건`;
+  $("kActive").className = "val" + (data.active.length ? " t-" + tone(data.active[0]) : "");
+  $("kActiveSub").textContent = data.active.map((a) => a.severity).join(" · ") || "없음";
+  $("kUnack").textContent = `${k.unacked} 건`;
+  $("kUnack").className = "val" + (k.unacked ? " t-stall" : "");
+  $("kToday").textContent = `${k.today} 건`;
+  $("kMean").textContent = k.mean_clear_s == null ? "—" : mmss(k.mean_clear_s);
+  if (!data.active.some((a) => a.id === selected)) selected = data.active.length ? data.active[0].id : null;
+  $("list").innerHTML = data.active.map(item).join("") || empty("활성 알람 없음");
+  $("detail").innerHTML = detail(data.active.find((a) => a.id === selected));
+  const ack = $("ack");
+  if (ack) ack.onclick = async () => { await CT.post(`/api/alarms/${selected}/ack`); poll(); };
+  $("hist").innerHTML = data.history.length ? table(["발생", "심각도", "장치 · 작업", "원인", "상태", "지속"],
+    data.history.map((h) => [clock(h.start_wall), sev(h.severity), `${esc(h.device)} · ${esc(h.task)}`, esc(h.cause),
+      esc(h.state), mmss(h.end_sim != null ? h.end_sim - h.start_sim : h.elapsed)]), [5]) : empty("아직 발생한 알람이 없습니다");
+  $("events").innerHTML = data.events.length ? data.events.map((e) =>
+    `<div class="ev"><span class="tm num">${clock(e.wall)}</span><span class="sv t-${SEV_TONE[e.severity] || "none"}">${esc(e.severity)}</span><span>${esc(e.text)}</span></div>`).join("")
+    : empty("사건 없음");
+  $("rules").innerHTML = table(["원본", "심각도", "보이는 원인", "대응"], data.table.map((r) =>
+    [`<span class="num">${esc(r.code)}</span>`, r.severity === "재시도" ? '<span class="muted">재시도</span>' : sev(r.severity), esc(r.cause), esc(r.todo)]));
+  $("limits").innerHTML = table(["단계", "기준"], Object.entries(data.limits).map(([s, v]) => [esc(STEP_KO[s] || s), `${v} s`]), [1]);
+}
+
+document.addEventListener("click", (e) => {
+  const it = e.target.closest(".al-item");
+  if (it) { selected = Number(it.dataset.id); render(); }
+});
+function view(rule) {
+  $("tabLive").className = rule ? "" : "on";
+  $("tabRule").className = rule ? "on" : "";
+  $("viewLive").style.display = rule ? "none" : "contents";
+  $("viewRule").style.display = rule ? "flex" : "none";
+}
+$("tabLive").onclick = () => view(false);
+$("tabRule").onclick = () => view(true);
+
+async function poll() {
+  try { data = await CT.get("/api/alarms"); render(); } catch (err) { /* 머리줄이 서버 끊김을 보인다 */ }
+}
+CT.start(() => poll(), 1000);
+</script>
+</body>
+</html>

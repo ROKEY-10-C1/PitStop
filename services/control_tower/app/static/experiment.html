@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 실험 및 비교</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .cmp { display: flex; flex-direction: column; gap: 8px; }
+  .cmp .it { display: grid; grid-template-columns: 150px 1fr 90px; gap: 10px; align-items: center; font-size: 14px; }
+  .cmp .nm { color: var(--sub); }
+  .cmp .bars { display: flex; flex-direction: column; gap: 2px; }
+  .cmp .bars i { display: block; height: 9px; border-radius: 2px; }
+  .cmp .df { text-align: right; }
+  .better { color: var(--ok); }
+  .same { color: var(--muted); }
+  .worse { color: var(--fault); }
+  .ab { display: inline-block; width: 18px; text-align: center; border-radius: 4px; font-size: 14px; font-weight: 700; margin-right: 6px; }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div class="toolbar">
+    <div><span class="ab" style="background: var(--muted); color: var(--bg)">A</span><span class="muted">기준</span><span id="pa"></span>
+      <span class="ab" style="background: var(--wait); color: var(--bg); margin-left: 14px">B</span><span class="muted">비교</span><span id="pb"></span></div>
+    <span class="muted">성공 실행끼리 · 음수(초록) = B가 빠름 · — = 한쪽에만 있는 단계 · 원격 파라미터 실험은 관제 화면에서 하지 않는다</span>
+  </div>
+  <section class="kpis" id="kpis"></section>
+  <div class="row" style="flex: 1 1 auto; min-height: 0">
+    <section class="card" style="flex: 0 0 560px"><h2>장치별 바쁜 시간 <span class="note">회색 A · 파랑 B</span></h2><div id="busy" class="cmp scroll"></div></section>
+    <section class="card"><h2>단계 시간 차이 <span class="note">차이가 큰 순 · 같은 장치·바퀴·단계끼리</span></h2><div id="steps" class="scroll"></div></section>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, table, empty } = CT;
+let A = null, B = null, ready = false, seq = 0;
+const s1 = (v) => (v == null ? "—" : `${v.toFixed(1)} s`);
+const diff = (a, b) => {
+  if (a == null || b == null) return '<span class="muted">—</span>';
+  const d = b - a, c = Math.abs(d) < 0.05 ? "same" : d < 0 ? "better" : "worse";
+  return `<span class="num ${c}">${d > 0 ? "+" : ""}${d.toFixed(1)} s</span>`;
+};
+
+async function load() {
+  if (!ready || !A || !B) return;
+  const my = ++seq;
+  const d = await CT.get(`/api/experiment/compare?a=${A}&b=${B}`);
+  if (my !== seq) return;                 // 그 사이 선택이 바뀌었으면 늦게 온 결과는 버린다
+  if (d.error) { $("steps").innerHTML = empty(d.error); return; }
+  $("kpis").innerHTML = d.kpi.map((k) => `<div class="kpi"><span class="lbl">${esc(k.name)}</span>
+    <span class="val">${diff(k.a, k.b)}</span><span class="sub">A ${s1(k.a)} → B ${s1(k.b)}</span></div>`).join("")
+    + `<div class="kpi"><span class="lbl">결과</span><span class="val" style="font-size:22px">#${d.a.run_no} → #${d.b.run_no}</span><span class="sub">${d.a.result} → ${d.b.result}</span></div>`;
+  const m = Math.max(1, ...d.busy.flatMap((x) => [x.a, x.b]));
+  $("busy").innerHTML = d.busy.map((x) => `<div class="it"><span class="nm">${esc(x.name)}</span>
+    <span class="bars"><i style="width:${(100 * x.a) / m}%;background:var(--muted)"></i><i style="width:${(100 * x.b) / m}%;background:var(--wait)"></i></span>
+    <span class="df">${diff(x.a, x.b)}</span></div>`).join("");
+  $("steps").innerHTML = d.steps.length ? table(["장치", "바퀴", "단계", "A", "B", "B − A"],
+    d.steps.map((r) => [esc(r.device), esc(r.wheel), esc(r.step), s1(r.a), s1(r.b), diff(r.a, r.b)]), [3, 4, 5]) : empty("단계 기록 없음");
+}
+
+CT.start();
+(async () => {
+  const sa = await CT.runPicker($("pa"), (id) => { A = id; load(); }, "ok");
+  const sb = await CT.runPicker($("pb"), (id) => { B = id; load(); }, "ok");
+  if (sa && sa.options.length > 1) { sa.selectedIndex = 1; A = sa.value; }      // 기본: 바로 앞 실행 → 최근 실행
+  ready = true;
+  load();
+})();
+</script>
+</body>
+</html>

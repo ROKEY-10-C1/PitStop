@@ -76,6 +76,16 @@ class Runtime:
 
     def close(self):
         self.stop_sub = None
+        self.close_plant_sensors()
+
+    def close_plant_sensors(self):
+        if self.plant is None:
+            return
+        from .sensors import close_windows
+
+        for vision in getattr(self.plant, "vision", {}).values():
+            vision.release()
+        close_windows()
 
     def clear_plant(self):
         """설비 live 레이어를 session에서 떼고, session에 남은 설비 쪽 변경을 지운다."""
@@ -110,8 +120,7 @@ class Runtime:
         self.deferred.clear()
         self.hold_state = None
         self.io.set("HoldPub", "inputs:data", "")
-        if getattr(self.plant, "sensors", None) is not None:
-            self.plant.sensors.close()         # 손목 RGB 창 닫기(다음 Play에 새로 만든다)
+        self.close_plant_sensors()
         if self.plant_cfg:
             self.clear_plant()                 # 설비·체결 관절·장전 너트·drive 목표·보이기를 원래대로
         self.plant = None                      # 다음 Play의 첫 물리 스텝에 새로 만든다
