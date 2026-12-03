@@ -36,11 +36,16 @@
 - collector: AMR 1~3의 `state`·`work_station`·`safety`(이벤트 원천 이름은 그대로 `amr`). 시스템 모니터: AMR 1 신호 ID는 그대로
   (`wire.station`·`wire.amr`·`wire.amr_fb`, 토픽만 `/amr_1/…`), AMR 2·3은 `wire.<신호>.amr_<k>`. 저장된 옛 `/amr/…` 토픽은
   불러올 때 기본값으로 바꾼다. 액추에이터 수집 `station_topic` → `station_topics`(3개). B 차량을 실은 AMR의 상태만 그 차에 쓴다
-- Isaac 시험(2026-12-02, 10.10.0.1, 도메인 103, 로그 `~/cn7_amr_logs/order_2ns`): 주문 CN7-001 → bring 7/7 → `picked`·`docked`(도킹 0.03 mm, -0.001°),
-  AMCL·mission·디스패처가 `/amr_1/…`로 정상 동작. discharge 1/13(B 작업 대기, sim 202 s)에서 사용자가 종료해 **끝(`charging`·`done`)은 미확인**
-- 시험 중 알게 된 것: 10.10.0.2에는 팀원 `gain_tune/mount_ab.py` Isaac 3개가 GPU를 써서 제 Isaac이 렌더 중 죽었다(그래서 10.10.0.1로).
-  Isaac이 겹쳐 뜨면 sim 시간이 0.1 s에서 안 흐른다(옛 프로세스는 SIGTERM으로 안 죽어 SIGKILL). 속도 실시간 x0.28(GUI), 전체 약 40분
-- 다음: 같은 시험을 끝까지(`done`) → 커밋·push. pm2 collector·시스템 모니터는 새 코드로 다시 띄워야 `/amr_<k>/`를 받는다
+- Isaac 시험 통과(2026-12-03, 10.10.0.1, 도메인 103, 헤드리스 `amr_nav/run_cycle.sh`, main 4ec51d7, 로그 `~/cn7_amr_logs/order_4`):
+  주문 CN7-001 → `/amr_1/…` 토픽으로 picked → docked(도킹 0.03 mm) → undocked → placed → charging, **결과 `done`**(입고 1 → 출고 1, 충전 칸 1).
+  RESULT `route_done`, sim 345.6 s, 실제 1170 s(x0.29), 휠 4개 mounted, 후륜 체결 RL·RR DONE(너트 5, 안착 오차 0.12·0.08 mm)
+- 시험 중 알게 된 것:
+  - 첫 두 시도는 비전 노드 무응답(`wheel vision failed`, 배출구 판별 timeout)으로 B 허가가 안 나가 `discharge timeout`. 원인은 10.10.0.1 복제본에
+    `omnigraph/run.sh`의 `ROS_DOMAIN_ID=CN7_ROS_DOMAIN` 맞춤(fce1ffc)이 없어 Isaac 안 rclpy가 다른 도메인에 있던 것. main에 맞추니 해결
+  - 10.10.0.2에는 팀원 `gain_tune/mount_ab.py` Isaac 3개가 GPU를 써서 제 Isaac이 렌더 중 죽었다(그래서 10.10.0.1로).
+    Isaac이 겹쳐 뜨면 sim 시간이 0.1 s에서 안 흐른다(옛 프로세스는 SIGTERM으로 안 죽어 SIGKILL)
+  - 헤드리스여도 속도는 GUI와 같다(x0.29~0.31). `런타임 파이썬 6.3 s / 물리 10 s`: 병목은 렌더가 아니라 셀 제어 파이썬(구성요소별 측정은 아직 없음)
+- 다음: pm2 collector·시스템 모니터는 새 코드로 다시 띄워야 `/amr_<k>/`를 받는다. 이어서 3단계
 
 
 AMR k(1~3)마다 바뀌는 이름. 셀 공용 토픽(`/clock`, 로봇·레일, `/cell/*`, `/wheel_cell/*`, `/tire_inspection/*`)은 그대로.
