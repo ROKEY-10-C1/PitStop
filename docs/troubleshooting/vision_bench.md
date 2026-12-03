@@ -7,7 +7,7 @@
 
 ## 1. 같은 설정을 반복해도 분포가 안 나옴
 - **원인**: 고정 셀(타이어 36°, 허브 고정, 잡음 시드 42, 도킹 오차 없음)이라 결과가 소수점까지 같다.
-- **조치**: 단독 장착 시험(`wheel_mount_sim/mount_bench.py`)을 시드만 바꿔 반복하는 벤치 `wheel_mount_sim/bench/run_bench.sh`.
+- **조치**: 단독 장착 시험(`data/mount/mount_bench.py`)을 시드만 바꿔 반복하는 벤치 `data/mount/bench/run_bench.sh`.
   타이어 회전각은 시드마다 랜덤(cell.py), 허브는 고정(`config/fixed.json`).
 
 ## 2. 반복이 느림 (회당 약 70 s, Isaac 시작 22 s 포함)
@@ -16,16 +16,16 @@
 
 ## 3. 단독 GUI에서 그리퍼 손가락이 두 개로 보임
 - **원인**: 단독 실행기의 보이기용 복사본 목록에 세 번째 손가락 `JawB`가 빠져 있었다(물리는 세 개, `bottom_mm` 기록됨).
-- **조치**: `cn7_common/mount/env.py` `_make_proxies`에 `JawB` 추가(보이기만).
+- **조치**: `control/mount/env.py` `_make_proxies`에 `JawB` 추가(보이기만).
 
 ## 4. 집을 때 그리퍼가 스토퍼·뒤 타이어에 걸림
 - **원인**: 단독 장면은 옛 롤러 + V 정지판이라 롤러가 뒤 타이어를 앞 타이어에 붙여 줄 세웠다. 레일 셀은 평벨트라 간격이 유지된다.
-- **조치**: 레일 셀 평벨트 생성(`author_flat_belt`)을 `cn7_common/mount/cell_layout.py`로 옮기고 정지점을 인자로(레일 셀은 같은
+- **조치**: 레일 셀 평벨트 생성(`author_flat_belt`)을 `control/mount/cell_layout.py`로 옮기고 정지점을 인자로(레일 셀은 같은
   값 1.89). 단독 벤치는 `MOUNT_FLAT_BELT=1`로 고정 로봇 앞에 같은 평벨트. 결과 롤러 39/40 → 평벨트 40/40, 미끄러짐 p95 1.13 → 0.78 mm.
 
 ## 5. 비전 모델 복사본이 Isaac에서 import 실패
 - **원인**: 복사한 `config.py`가 Isaac 내장 cv2 패키지의 `config.py`와 이름이 같아 `import config`가 cv2 쪽을 불렀다.
-- **조치**: `wheel_mount_sim/vision/vision_config.py`로 이름 변경.
+- **조치**: `control/mount/vision/vision_config.py`로 이름 변경.
 
 ## 6. 손목 카메라가 빈 영상(크기 0)만 받음
 - **원인**: NEW_FRAME 이벤트에서 읽었는데 새 렌더 제품의 주석기 데이터가 아직 비어 있었다.
@@ -148,7 +148,7 @@
   ([display.md](display.md) 8절). 실제 센서 측정 코드(`vision/`, `side_pick`·`side_align`의 `env.wrist`·`env.laser` 분기)는 남겼다.
 
 ## 22. 정답 대신 실제 센서로 장착 (2026-12-01)
-사용자 기준: 허브 좌표가 매번 정확히 주어지더라도 정답이라고 가정하지 않고 비전 + 레이저로 찾는다. 제어 코드(`cn7_common/mount`)에서
+사용자 기준: 허브 좌표가 매번 정확히 주어지더라도 정답이라고 가정하지 않고 비전 + 레이저로 찾는다. 제어 코드(`control/mount`)에서
 타이어·휠·허브 정답 읽기를 뺐다(정답은 평가 기록에만, `_true`·`true_*`·`err_mm` 이벤트 값). 로봇 자기 자세(관절 엔코더·캘리브레이션)는
 로봇이 아는 값으로 둔다.
 
@@ -167,7 +167,7 @@
   어림 후 다시 정밀 측정. 접근 시작에 빈 공간에서 478 N이 읽혀 허브 측정을 건너뛰던 것 → 측정 위치까지 왔으면 항상 잰다. 걸림
   재시도가 설계값으로 되돌리던 것 → 물러난 자리에서 허브를 다시 잰다.
 
-시험 셀(`wheel_mount_sim/mount_test.py`, `bench/run_mount_test.sh`, 장착 구간만 1회 약 100 s), 10 시드 × 전륜 2 = 20바퀴:
+시험 셀(`data/mount/mount_test.py`, `bench/run_mount_test.sh`, 장착 구간만 1회 약 100 s), 10 시드 × 전륜 2 = 20바퀴:
 
 | | 허브 설계값 오차 0 | ±2 mm · 0.5° · 위상 0.5° |
 |---|---|---|
@@ -205,7 +205,7 @@
    잰 틈으로 34 mm 자리에 선다. 파일럿 끝은 실제 틈 약 36–40 mm부터 보인다.
 2. **순서**: 스터드 위상은 옆 어긋남이 0.1 mm 안으로 들어온 뒤 잰다(옆 맞춤 완료 기준 10 µm는 레이저 잡음 ±25 µm보다 작아 패스를 다
    쓰고 스터드 확인을 건너뛰곤 했다).
-3. **스터드 위상(D405, 허브 34 mm 앞)**(`side_align.stud_align`, `wheel_mount_sim/vision/stud_phase.py`): 깊이 영상 → 레이저가 잰 허브
+3. **스터드 위상(D405, 허브 34 mm 앞)**(`side_align.stud_align`, `control/mount/vision/stud_phase.py`): 깊이 영상 → 레이저가 잰 허브
    중심·축·거리로 3D 점 → 스터드 끝 높이(허브 면 + 30 mm) 화소 중 더 깊은 면과 맞닿은 가장자리 → 설계 패턴(PCD 114.3, 5개)을 위상만
    바꿔 맞춤. 0.3°를 넘으면 그만큼 돌리고 다시 찍는다(최대 2번). 34 mm에서 스터드 끝은 휠 면 4 mm 뒤라 돌려도 닿지 않는다.
    - 측정만 시험(위상 오차 2/5/10/15/20°): ±5° 안 정확도 0.2°, 10–15°는 일부만 보여 0.3–1.1°, 약 12°를 넘으면 디스크 뒤로 숨는다.
@@ -249,7 +249,7 @@
 기본 전제는 스터드 각도 고정(브레이크)이라 집을 때 위상을 맞춘다(23절). 이 절은 스터드 각도를 모를 때(브레이크 풀림·허브 교체)를
 대비한 시험 셀 전용 옵션이다. 기본값은 그대로이고, **파일럿 끝 72조각만 기본값을 바꿨다**.
 
-**옵션**(`wheel_mount_sim/bench/run_mount_test.sh`에 환경값으로)
+**옵션**(`data/mount/bench/run_mount_test.sh`에 환경값으로)
 
 | 옵션 | 내용 |
 |---|---|
@@ -295,5 +295,5 @@
 
 - 남은 일: 파일럿 끝 72조각을 기본 모드 시험 셀·통합 셀로 확인(압입 접촉·PhysX 시간), 찾기 시간 줄이기(회전 속도 0.05배, 간격),
   받침 없는 넓은 슈의 이송 관성 확인(통합 셀 이송 경로).
-- 결과 폴더: `wheel_mount_sim/bench/output/wide_search`(8조각), `wide_search2`(72조각), `laser_sweep`·`laser_sweep2`·`laser_sweep3`.
+- 결과 폴더: `data/mount/bench/output/wide_search`(8조각), `wide_search2`(72조각), `laser_sweep`·`laser_sweep2`·`laser_sweep3`.
 

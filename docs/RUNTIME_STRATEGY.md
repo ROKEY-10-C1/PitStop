@@ -9,11 +9,11 @@
 - 셀은 **ROS2 기반 분산 구조**로 간다. Isaac Sim은 "공장 설비와 로봇 제어기" 역할만 하고, 공정 순서·주행 계획·비전·데이터 저장은 밖의 ROS2 노드가 맡는다.
 - 실행 진입점은 같은 장면(OmniGraph 포함) 하나에 두 가지다. 둘 다 ROS2 송수신은 그래프의 C++ 노드가 맡는다(`spin_once` 없음).
   - **GUI Play**: 시연·수동 확인. Play/Stop 반복.
-  - **헤드리스 런처**(`omnigraph/run_headless.py` 계획, [체결 로봇 설계](superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)): 반복 실행, 시드, 정량 측정, 녹화.
+  - **헤드리스 런처**(`cell/run_headless.py` 계획, [체결 로봇 설계](superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)): 반복 실행, 시드, 정량 측정, 녹화.
 - **ROS2는 항상 켠다.** 모드 차이는 명령을 누가 내리느냐다.
   - **통합 모드**: 외부 시퀀서·Nav2가 ROS2로 명령한다. 시연, 다중 PC 검증.
   - **검증 모드**: Isaac 안의 자동 순서(`AUTO`)가 진행하고 ROS2로는 발행만 한다. 명령 도착 타이밍이 물리 결과를 바꾸지 않으므로 같은 시드면 같은 결과다. 정밀도 회귀, 성공률 반복 측정.
-- **제어 로직은 하나만 둔다.** 기준은 `omnigraph/cell_runtime/`(`plan.py`, `robots.py`, `amr.py`, 로봇 칸 `RobotSlot`)이다. `wheel_cell`의 standalone 루프에 따로 구현하지 않고, 필요한 로직은 이쪽으로 옮긴다.
+- **제어 로직은 하나만 둔다.** 기준은 `cell/cell_runtime/`(`plan.py`, `robots.py`, `amr.py`, 로봇 칸 `RobotSlot`)이다. `wheel_cell`의 standalone 루프에 따로 구현하지 않고, 필요한 로직은 이쪽으로 옮긴다.
 
 ## 1.1 시스템 아키텍처
 
@@ -54,7 +54,7 @@
 | ⑨ 중앙 DB | 모든 Isaac PC의 기록을 한곳에 보관, 대시보드·분석의 원본 | 제어에 끼어들기 |
 
 ### 인터페이스 규칙
-- 토픽 이름과 메시지 형식은 한 곳에서 정의한다. `cn7_common/contract.py`(셀 전체 계약)를 Isaac 쪽과 ROS2 노드가 같이 읽는다(장착 단독 `ros2_config.py`는 2026-12-02에 지웠다).
+- 토픽 이름과 메시지 형식은 한 곳에서 정의한다. `control/contract.py`(셀 전체 계약)를 Isaac 쪽과 ROS2 노드가 같이 읽는다(장착 단독 `ros2_config.py`는 2026-12-02에 지웠다).
 - 로봇 단계 명령은 지금 형식(`<wheel>:<step>` → `<wheel>:<step>:done|fail:<r>|busy`)을 유지한다. 형식이 굳으면 ROS2 action(목표·피드백·취소)으로 옮기는 것을 검토한다.
 - 단계가 끝날 때 ②가 `/cell/step_result`(JSON: `run_id`, `seed`, `sim_time`, actor, wheel, step, attempt, result, fail_code, metrics)를 1번 발행한다. 상태 토픽(done/fail)은 제어용, step_result는 기록용으로 나눈다.
 - 시간은 모두 `/clock` 기준 sim time. DB의 `started_at`만 벽시계 시간이다.
@@ -73,19 +73,19 @@
 | 성공률·소요 시간 정량 측정, 실패 원인·한계 분석 | 35에 포함 | 헤드리스 검증 모드 반복 실행 + 기록 writer |
 | `git clone`과 README만으로 재현, 절대 경로 없음 | 20 | 헤드리스 런처 한 줄 실행, 상대 경로 |
 | 챌린지 (데이터 분석, ML, 성능 개선 리포트) | 5 | 반복 실행 + DB 분석 |
-| AI 비전 (감지 결과가 동작에 반영) | 10 | ⑦ 비전 노드(2026-12-02): 인식 PC(10.10.0.4)에서 타이어 판별(`tire_anomaly/inspection/run_judge.sh`)과 손목 카메라 비전(`cn7_common/vision_service/run_vision.sh`, 체결 D455 스터드·장착 D405 휠/스터드 위상)을 띄운다. Isaac은 찍을 때만 RGB-D를 보내고 결과로 로봇을 움직인다. 검증 모드는 `CN7_VISION_REMOTE=0`(같은 계산을 Isaac 안에서) |
-| 최종 영상 | 발표 | Standalone `--record` (`wheel_cell/launch.py`) |
+| AI 비전 (감지 결과가 동작에 반영) | 10 | ⑦ 비전 노드(2026-12-02): 인식 PC(10.10.0.4)에서 타이어 판별(`tire_anomaly/inspection/run_judge.sh`)과 손목 카메라 비전(`control/vision_service/run_vision.sh`, 체결 D455 스터드·장착 D405 휠/스터드 위상)을 띄운다. Isaac은 찍을 때만 RGB-D를 보내고 결과로 로봇을 움직인다. 검증 모드는 `CN7_VISION_REMOTE=0`(같은 계산을 Isaac 안에서) |
+| 최종 영상 | 발표 | Standalone `--record` (`scene_build/launch.py`) |
 
-정량 기준은 [장착 목표](../wheel_mount_sim/docs/GOALS.md)의 지표(바퀴 1개 ≤ 25 s, 첫 시도 성공률 등)를 그대로 쓴다.
+정량 기준은 [장착 목표](../data/mount/docs/GOALS.md)의 지표(바퀴 1개 ≤ 25 s, 첫 시도 성공률 등)를 그대로 쓴다.
 
 ## 3. 구현 규칙
 
 ### Standalone (검증·측정)
-- 물리 스텝은 스크립트가 직접 돌린다(`SimulationContext`/`World`). 물리를 여러 번 스텝하고 렌더는 N스텝에 한 번 한다. 검증 실행은 렌더를 끄고, 녹화할 때만 렌더 주기를 영상 fps에 맞춘다. 지금 `wheel_cell/play.py`는 timeline + `app.update()` 구조라 렌더에 물리가 묶여 있다.
+- 물리 스텝은 스크립트가 직접 돌린다(`SimulationContext`/`World`). 물리를 여러 번 스텝하고 렌더는 N스텝에 한 번 한다. 검증 실행은 렌더를 끄고, 녹화할 때만 렌더 주기를 영상 fps에 맞춘다. 지금 `scene_build/play.py`는 timeline + `app.update()` 구조라 렌더에 물리가 묶여 있다.
 - 한 프로세스에서 반복 실행한다(`--runs N`). 무대는 한 번만 열고, 실행마다 live 레이어를 비운 뒤 셀을 다시 만든다.
 - 실행마다 결과 JSON 한 줄을 남긴다: `run_id`, `seed`, `config_hash`, `git_commit`, 바퀴별 결과·간격·기울기·단계별 시간·재시도·실패 유형.
 - 고장 주입(타이어 각도·위치, 정렬 오프셋, 마찰 범위, 공급 지연)은 `--config` JSON으로 넣는다.
-- Isaac Sim은 한 번에 하나만 돌린다. 두 개를 동시에 돌리면 결과가 달라진다(GOALS.md 4.3). `wheel_cell/regress.py`의 기본 병렬 4개는 1개로 바꾸거나 한 프로세스 순차 실행으로 대체한다.
+- Isaac Sim은 한 번에 하나만 돌린다. 두 개를 동시에 돌리면 결과가 달라진다(GOALS.md 4.3). `scene_build/regress.py`의 기본 병렬 4개는 1개로 바꾸거나 한 프로세스 순차 실행으로 대체한다.
 - 장착 정밀도 회귀 시험은 ROS 없이 돌린다. ROS·Nav2가 끼면 같은 시드에서도 결과가 달라진다.
 
 ### OmniGraph·ROS2 (시연·통합)
@@ -97,7 +97,7 @@
 
 ### AMR 주행
 - 지금은 고정 레인 추종이다. Nav2 MPPI는 시험에서 레인을 벗어나 차를 돌린 적이 있다([공정 시나리오](PROCESS_SCENARIO.md)).
-- **2026-12-01 실제 구조 구동 추가(`amr_nav/`):** Isaac AMR은 (2026-12-02부터 이 방식만, 설정 없음) `cmd_vel`·`lift_cmd`만 따르고(2026-12-02부터 AMR 토픽은 모두 `/amr_<k>/…`, mission·Nav2는 네임스페이스 `/amr_<k>`, TF도 `/amr_<k>/tf` — `cn7_common/amr_topics.py`)(사양 속도·가속 한계, 0.5 s 타임아웃, 안전 라이다·B 인터록은 Isaac 쪽), `amr_nav/mission.py`가 같은 `plan.py` 경로를 레인 추종으로 몬다. 위치는 Nav2 map_server + AMCL(지도 + 앞왼쪽 라이다 + 오도메트리), B 정밀 도킹 마지막 0.3 m만 `ground_truth`를 도크 마커 대신 쓴다. Nav2와 mission은 Isaac PC에서 함께 돈다(사용자 결정). 2026-12-01 사용자 결정으로 기본 실행도 이 지도 방식(`CN7_AMR_DRIVE` 기본 `ros`), 예전 내장 경로는 `plan`. 실행법 [amr_nav](../amr_nav/README.md).
+- **2026-12-01 실제 구조 구동 추가(`amr/`):** Isaac AMR은 (2026-12-02부터 이 방식만, 설정 없음) `cmd_vel`·`lift_cmd`만 따르고(2026-12-02부터 AMR 토픽은 모두 `/amr_<k>/…`, mission·Nav2는 네임스페이스 `/amr_<k>`, TF도 `/amr_<k>/tf` — `control/amr_topics.py`)(사양 속도·가속 한계, 0.5 s 타임아웃, 안전 라이다·B 인터록은 Isaac 쪽), `amr/mission.py`가 같은 `plan.py` 경로를 레인 추종으로 몬다. 위치는 Nav2 map_server + AMCL(지도 + 앞왼쪽 라이다 + 오도메트리), B 정밀 도킹 마지막 0.3 m만 `ground_truth`를 도크 마커 대신 쓴다. Nav2와 mission은 Isaac PC에서 함께 돈다(사용자 결정). 2026-12-01 사용자 결정으로 기본 실행도 이 지도 방식(`CN7_AMR_DRIVE` 기본 `ros`), 예전 내장 경로는 `plan`. 실행법 [amr](../amr/README.md).
 - 자유 주행(장애물 회피)을 넣을 때:
   - 역할을 나눈다. Nav2로 정차점 근처까지 가고, 별도 도킹 제어기(레인 추종이나 opennav_docking 류)로 mm 단위 정렬을 한 뒤 클램프를 닫는다. 허브 정렬은 AMR 책임이다(AGENTS.md).
   - footprint는 적재 여부에 따라 바꾼다. 차체를 실으면 AMR보다 훨씬 크다.
@@ -131,7 +131,7 @@
 
 단계 이름:
 - 장착: `approach`, `grip`, `lift`, `pull_in`, `upright`, `align`, `insert`, `release`, `retract`, `return` (GOALS.md 셀 단계표)
-- 체결: 독립 B→C 시험의 [체결 제어 흐름](../wheel_fasten_sim/README.md#공정과-모듈) 참고
+- 체결: 독립 B→C 시험의 [체결 제어 흐름](../data/fasten/README.md#공정과-모듈) 참고
 - AMR: `pick_buffer`, `travel`, `dock_B`, `undock`, `place_buffer`
 
 ```sql
@@ -238,7 +238,7 @@ ROS2 토픽
 
 ## 4. 할 일 (순서)
 
-1. `wheel_cell`(standalone)과 `omnigraph/cell_runtime`의 로직이 어디서 겹치는지 비교하고, 공용 모듈로 합칠 범위를 정한다.
+1. `wheel_cell`(standalone)과 `cell/cell_runtime`의 로직이 어디서 겹치는지 비교하고, 공용 모듈로 합칠 범위를 정한다.
 2. Standalone에 물리 직접 스텝, `--runs N`, 결과 JSON 출력을 붙인다.
 3. 랜덤 스폰(타이어 각도·위치)과 고장 주입을 시드와 `--config`로 제어한다.
 4. 관제 PC에 PostgreSQL(apt, systemd)을 띄우고, 결과 sink와 백그라운드 writer(로컬 outbox → 중앙 전송)를 만든다. collector는 외부 노드 데이터가 필요해질 때 추가한다.

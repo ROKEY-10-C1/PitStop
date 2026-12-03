@@ -5,8 +5,8 @@
 #   bash setup.sh judge    # 타이어 판별(torch, CUDA 12.8 기준)만
 #   bash setup.sh check    # 설치 없이 이 PC에 빠진 것만 점검(Isaac Sim·ROS·Nav2·GPU·venv)
 #   CN7_APP_VENV=/경로 CN7_JUDGE_VENV=/경로 bash setup.sh   # 위치 변경(기본은 저장소 루트 venvs/app, venvs/judge)
-#   ISAAC_SIM=/opt/isaacsim bash setup.sh check   # Isaac Sim 위치(기본 ~/isaacsim, omnigraph/run.sh와 같다)
-# Isaac Sim 통합 셀(omnigraph/run.sh)은 Isaac 내장 Python을 쓰므로 여기서 만들지 않는다.
+#   ISAAC_SIM=/opt/isaacsim bash setup.sh check   # Isaac Sim 위치(기본 ~/isaacsim, cell/run.sh와 같다)
+# Isaac Sim 통합 셀(cell/run.sh)은 Isaac 내장 Python을 쓰므로 여기서 만들지 않는다.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")" && pwd)
 APP_VENV=${CN7_APP_VENV:-$REPO/venvs/app}

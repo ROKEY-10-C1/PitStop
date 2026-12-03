@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate map/assets/*/*.usd from the built scene (run ./map/wheel_cell/build.sh first).
+# Regenerate map/assets/*/*.usd from the built scene (run ./scene_build/build.sh first).
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 sim_dir="${ISAAC_SIM_ROOT:-$HOME/isaacsim}"

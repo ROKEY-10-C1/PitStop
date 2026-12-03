@@ -11,7 +11,7 @@
 |---|
 | ![AMR과 바퀴](images/amr_wheel.png) |
 
-장착·체결 로봇은 둘 다 고정식 Kawasaki RS080N이며, 로봇 에셋은 [`wheel_fasten_sim/assets/RS080N.usdc`](../wheel_fasten_sim/assets/RS080N.usdc)(URDF `rs080n.urdf`, Kawasaki `khi_robot` 메시)를 씁니다.
+장착·체결 로봇은 둘 다 고정식 Kawasaki RS080N이며, 로봇 에셋은 [`data/fasten/assets/RS080N.usdc`](../data/fasten/assets/RS080N.usdc)(URDF `rs080n.urdf`, Kawasaki `khi_robot` 메시)를 씁니다.
 
 ## 값의 기준 파일
 
@@ -19,11 +19,11 @@
 
 | 파일 | 담당 | 쓰는 곳 |
 |---|---|---|
-| [`wheel_cell/physical_data.py`](../wheel_cell/physical_data.py) | 질량(차체·바퀴·AMR·리프트), AMR 속도·크기, 컨베이어, 패드·가이드 마찰 | 라이브 셀, 에셋 생성, AMR URDF |
-| [`wheel_cell/fitment.py`](../wheel_cell/fitment.py) | 차체 치수(전장·전폭·축거·윤거), 휠·허브 맞춤 치수(PCD, 보어, 파일럿, 스터드, 오프셋) | 라이브 셀, 장면 생성 |
-| [`wheel_cell/process.py`](../wheel_cell/process.py) | 공정 위치(허브 높이, 도크 위치, 로봇 위치), 타이어 규격 `CN7_R16` | 라이브 셀, 장면, 장착 시뮬 |
-| [`wheel_cell/cell_config.py`](../wheel_cell/cell_config.py) · [`calibration.json`](../wheel_cell/calibration.json) | 실측 전 추정값(현가, 베어링, 타이어 강성, 센서 잡음)과 실측 방법 | 라이브 셀 |
-| [`wheel_mount_sim/params.py`](../wheel_mount_sim/params.py) · [`PARAMS_table.md`](../wheel_mount_sim/PARAMS_table.md) | 장착 시뮬 값(값마다 근거 종류: 카탈로그·순정·문헌·계산·모델·추정) | 장착 단독 시뮬, 셀 통합 시 라이브 셀 값 일부를 덮어씀(`wheel_mount_sim/cell_mount.py`) |
+| [`control/cell/physical_data.py`](../control/cell/physical_data.py) | 질량(차체·바퀴·AMR·리프트), AMR 속도·크기, 컨베이어, 패드·가이드 마찰 | 라이브 셀, 에셋 생성, AMR URDF |
+| [`control/cell/fitment.py`](../control/cell/fitment.py) | 차체 치수(전장·전폭·축거·윤거), 휠·허브 맞춤 치수(PCD, 보어, 파일럿, 스터드, 오프셋) | 라이브 셀, 장면 생성 |
+| [`control/cell/process.py`](../control/cell/process.py) | 공정 위치(허브 높이, 도크 위치, 로봇 위치), 타이어 규격 `CN7_R16` | 라이브 셀, 장면, 장착 시뮬 |
+| [`control/cell/cell_config.py`](../control/cell/cell_config.py) · [`calibration.json`](../scene_build/calibration.json) | 실측 전 추정값(현가, 베어링, 타이어 강성, 센서 잡음)과 실측 방법 | 라이브 셀 |
+| [`control/mount/params.py`](../control/mount/params.py) · [`PARAMS_table.md`](../data/mount/PARAMS_table.md) | 장착 시뮬 값(값마다 근거 종류: 카탈로그·순정·문헌·계산·모델·추정) | 장착 단독 시뮬, 셀 통합 시 라이브 셀 값 일부를 덮어씀(`wheel_mount_sim/cell_mount.py`) |
 
 ## 1. AMR — KUKA KMP 1500 omniMove
 
@@ -37,7 +37,7 @@
 | 속도 | 직진 1.0 m/s, 대각·횡 0.56 m/s | 사양서 "Velocity" |
 | 리프트 | 행정 최대 200 mm, 최대 50 mm/s | 사양서 "Lift table height max. 200 mm", "Lifting speed max. 50 mm/s" |
 | 바퀴 | 메카넘 Ø310 mm × 4 (위치 x ±0.72, y ±0.31 m는 추정) | 사양서 "Wheel diameter 310 mm" |
-| 안전 스캐너 | SICK S300 × 2, 대각선 두 모서리 (기종은 같은 계열 자료로 채택) | [`wheel_cell/README.md`](../wheel_cell/README.md#kmp-1500-urdf-ros-2--isaac-urdf-importer용) |
+| 안전 스캐너 | SICK S300 × 2, 대각선 두 모서리 (기종은 같은 계열 자료로 채택) | [`scene_build/README.md`](../scene_build/README.md#kmp-1500-urdf-ros-2--isaac-urdf-importer용) |
 
 ### 물리 설정
 
@@ -49,7 +49,7 @@
 | 도크 클램프 | B 정차점에 4개, y 방향 직선 관절, 행정 0.284 m(열림 0.72 → 닫힘 0.436 m), 속도 0.12 m/s, 강성 2 MN/m, 최대 20 kN(닫히면 잠기는 클램프로 본 추정값) | 없음 |
 | 충돌 | 차대 2.0 × 0.8 × 0.33 m 상자 | 차대 2.0 × 0.8 × 0.47 m 상자, 행거는 새들 레일과 받침 패드 |
 
-견인계수 0.4, 가속 0.25 m/s²는 추정값입니다(`calibration.json` `amr_traction_coefficient`). ROS 2용 URDF는 `wheel_cell/assets/kmp1500.urdf`이고 `wheel_cell/kmp1500_urdf.py`가 같은 `physical_data.py` 값으로 만듭니다(리프트 0–200 mm).
+견인계수 0.4, 가속 0.25 m/s²는 추정값입니다(`calibration.json` `amr_traction_coefficient`). ROS 2용 URDF는 `scene_build/assets/kmp1500.urdf`이고 `scene_build/kmp1500_urdf.py`가 같은 `physical_data.py` 값으로 만듭니다(리프트 0–200 mm).
 
 ## 2. 차체 — 현대 아반떼 CN7 페이스리프트 G1.6 IVT (16인치)
 
@@ -79,7 +79,7 @@
 
 장착 시뮬을 셀에 통합하면(`CELL_MOUNT_SIM` 기본 켜짐) 오른쪽 열의 값으로 덮어씁니다. 끄려면 `CELL_MOUNT_SIM=0`.
 
-| 항목 | 셀 원래 값 (`corner.py`, `cell_config.py`) | 장착 시뮬 통합 후 (`wheel_mount_sim/params.py`) | 근거 |
+| 항목 | 셀 원래 값 (`corner.py`, `cell_config.py`) | 장착 시뮬 통합 후 (`control/mount/params.py`) | 근거 |
 |---|---|---|---|
 | 허브 질량 | 6.5 kg | 같음 | 추정 |
 | 너클 질량 | 11 kg | 같음 | 추정 |
@@ -104,7 +104,7 @@
 | 스터드·너트 | M12 × 1.5, 공칭 체결 토크 107–127 N·m | 순정 | [현대차 매뉴얼](https://ownersmanual.hyundai.com/full_webhelp/CN7/2025/en_GN/idf379ca53e75.html) |
 | 볼트 구멍 | Ø13.4 mm, 너트 시트 입구 Ø22.4 mm | 모델 (CN7 도면 없음) | `fitment.py` |
 | 장착면(웹) 두께 | 14 mm (보어 길이 최악 경우) | 모델 | `fitment.py` |
-| 허브 쪽 보어 모따기 | 1.5 mm × 45° | 추정 | `wheel_mount_sim/params.py` |
+| 허브 쪽 보어 모따기 | 1.5 mm × 45° | 추정 | `control/mount/params.py` |
 | 질량 | **17.1 kg** = 타이어 8.0 + 림 9.1 | 카탈로그 + 문헌 | 림 9.1 kg은 wheel-size.com 한 곳의 값(검증 안 됨, 하중 쪽으로 보수적) |
 
 ### 허브 맞춤 치수 (차량 쪽)
@@ -138,7 +138,7 @@
 | 앞뒤 위치결정 블록 2개 | x ±1.885 (차체 끝), 0.06 × 0.20 × 0.06 m | 같음 |
 | 도크 클램프 4개 | B 정차점 바닥 설비, AMR 차대를 양옆(y)에서 잡음. 앞뒤 두 쌍(x ±0.40 m)이 회전도 막음 | 최대 20 kN, 2 MN/m (추정, 2026-11-28 전에는 400 N, 12 kN/m) |
 
-**장착 하중 확인 (2026-11-28)**: 차체를 동적으로 풀고(AMR·리프트는 고정) 시드 42로 앞바퀴 좌우를 장착했습니다. 미는 힘은 설정 145 N, 기록된 최대 156 N이었고 오른쪽 걸림 재시도도 1번 있었습니다. 차체 변위는 최대 x 0.0027 · y 0.0034 · z 0.0001 mm, 요 0.0001°였습니다. 손계산으로도 받침 마찰만으로 옆으로 약 3,170 N(마찰계수 0.27로 낮게 잡음)을 버텨 미는 힘의 약 20배입니다. 결과는 `wheel_mount_sim/output/cell/cardyn42/`(커밋 안 함)에 있습니다.
+**장착 하중 확인 (2026-11-28)**: 차체를 동적으로 풀고(AMR·리프트는 고정) 시드 42로 앞바퀴 좌우를 장착했습니다. 미는 힘은 설정 145 N, 기록된 최대 156 N이었고 오른쪽 걸림 재시도도 1번 있었습니다. 차체 변위는 최대 x 0.0027 · y 0.0034 · z 0.0001 mm, 요 0.0001°였습니다. 손계산으로도 받침 마찰만으로 옆으로 약 3,170 N(마찰계수 0.27로 낮게 잡음)을 버텨 미는 힘의 약 20배입니다. 결과는 `data/mount/output/cell/cardyn42/`(커밋 안 함)에 있습니다.
 
 **AMR 고정 확인 (2026-11-28, 당시 A·B·C 정차 구조의 기록)**: 이번에는 AMR을 고정하지 않고 차·AMR만 물리로 둔 셀에서, A 정차 중 앞 왼쪽 허브에 −y로 145 N을 0.3초 가했습니다(옛 도구 `isaac_live_ros.py`, 2026-11-30 삭제). 차는 행거 위에서 움직이지 않았습니다(0 mm). 그런데 클램프가 없으면 AMR이 차째 바닥에서 밀려, 허브가 y −8.4 mm까지 갔다가 −4.5 mm에 남았습니다(AMR y −3.5 mm, 방향 최대 −0.22°). AMR 주행 서보는 속도만 맞추고 원래 자리로 돌아오지 않기 때문입니다. 정차점 클램프를 닫고 잠그면 허브 이동은 0.1 mm 이하였습니다. 이전 클램프 값(12 kN/m, 400 N)은 스프링처럼 동작해 145 N에 약 3 mm 밀리므로 잠금 값으로 바꿨습니다. B·C 클램프를 넣은 라이브 셀은 `check_physics.sh --layout-probe`로 A·B·C 정차(오차 0.3 mm 이내)와 출차(58.3 s)를 통과했습니다.
 
@@ -158,7 +158,7 @@
 
 ## 값 대조 결과
 
-2026-11-28에 위 기준 파일, `wheel_cell/README.md`, `wheel_cell/HANDOVER.md`, `wheel_mount_sim/` 문서, 에셋 USD를 서로 대조했습니다.
+2026-11-28에 위 기준 파일, `scene_build/README.md`, `scene_build/HANDOVER.md`, `wheel_mount_sim/` 문서, 에셋 USD를 서로 대조했습니다.
 
 **일치하는 값**: 전장·전폭·축거·윤거, 공차중량, 차체 질량 1,196.6 kg(에셋 제외), 바퀴 17.1 kg(에셋 제외), 타이어 규격·외경, 림 6.5J ET46, 보어 Ø67.1, PCD 5 × 114.3, M12 × 1.5, 볼트 구멍 Ø13.4, 파일럿 Ø66.94 × 12, 웹 14 mm, 스터드 돌출 30 mm, 허브 높이 0.94 m, 허브·너클 질량, AMR 질량·크기·속도.
 
@@ -191,8 +191,8 @@ map/assets/
 
 | 기존 파일 | 쓰임 |
 |---|---|
-| `wheel_cell/assets/tire_example.usda` | 타이어 고무만 있는 메시. 바퀴 에셋의 `Tire`가 이 메시입니다 |
-| `wheel_cell/assets/d455_tool.usda` | D455 원본 메시. `wheel_fasten_sim/assets/RealSense_D455.usd`가 이 메시입니다 |
+| `scene_build/assets/tire_example.usda` | 타이어 고무만 있는 메시. 바퀴 에셋의 `Tire`가 이 메시입니다 |
+| `scene_build/assets/d455_tool.usda` | D455 원본 메시. `data/fasten/assets/RealSense_D455.usd`가 이 메시입니다 |
 
 ## 에셋 한눈에 보기
 
@@ -201,7 +201,7 @@ map/assets/
 | AMR | `amr/KUKA_KMP1500_AMR.usd` | KUKA KMP 1500 omniMove | 차대 711 kg + 승강부 144 kg |
 | 차체 | `vehicle/Hyundai_Avante_CN7_Body.usd` | 현대 아반떼 CN7 페이스리프트 G1.6 IVT | 1,196.6 kg |
 | 바퀴 | `vehicle/CN7_Wheel_205-55R16.usd` | 205/55 R16 타이어 + 6.5J × 16 휠 | 17.1 kg |
-| 카메라 | `wheel_fasten_sim/assets/RealSense_D455.usd` | Intel RealSense D455 (브래킷 포함), 124 × 29 × 26 mm | 0.116 kg |
+| 카메라 | `data/fasten/assets/RealSense_D455.usd` | Intel RealSense D455 (브래킷 포함), 124 × 29 × 26 mm | 0.116 kg |
 
 규격은 위 1–3절을 보세요.
 
@@ -259,7 +259,7 @@ car.GetVariantSet("wheels").SetVariantSelection("mounted")
 ## 다시 만들기와 검증
 
 ```bash
-./map/wheel_cell/build.sh        # 장면을 먼저 최신으로 (형상·치수를 바꿨을 때만)
+./scene_build/build.sh        # 장면을 먼저 최신으로 (형상·치수를 바꿨을 때만)
 ./map/assets/build_assets.sh     # 장면에서 에셋을 다시 뽑기
 ./map/assets/check_assets.sh     # CPU PhysX 동작 시험
 ```
@@ -279,6 +279,6 @@ car.GetVariantSet("wheels").SetVariantSelection("mounted")
 - 에셋 파일은 2026-11-28에 다시 만들어 확정 질량(차체 1,196.6 kg, 바퀴 17.1 kg)을 담았습니다. 차체 에셋(주문 1번 차)에는 본넷 미쿠 데칼과 그림 파일 `miku_decal.png`가 함께 들어갑니다. 라이브 셀은 에셋이 아니라 `physical_data.py` 값을 씁니다.
 - 차체의 무게중심·관성은 실제 차량 값으로 교정되지 않았습니다. 에셋의 현가 장치는 움직이지 않는 외형입니다.
 - 볼트 구멍, 파일럿, 웹 두께, 스터드 돌출은 CN7 도면이 없어 모델값이고, 허브 플랜지 69 mm도 공개 자료 한 곳의 값입니다. 실측이 필요합니다.
-- 현가·베어링·타이어 강성과 마찰계수 대부분은 추정값입니다. 실측 방법은 `wheel_cell/calibration.json`에 있습니다.
-- 정밀 삽입 시험용 허브·볼트 충돌(0.08 mm 여유)은 라이브 셀 코드(`wheel_cell/corner.py`)와 장착 시뮬에만 있고, 이 에셋의 충돌은 거친 근사입니다.
+- 현가·베어링·타이어 강성과 마찰계수 대부분은 추정값입니다. 실측 방법은 `scene_build/calibration.json`에 있습니다.
+- 정밀 삽입 시험용 허브·볼트 충돌(0.08 mm 여유)은 라이브 셀 코드(`scene_build/corner.py`)와 장착 시뮬에만 있고, 이 에셋의 충돌은 거친 근사입니다.
 - AMR 메카넘 구동, 너트 체결 토크, 타이어 변형은 에셋에 들어 있지 않습니다.

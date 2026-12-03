@@ -1,5 +1,3 @@
-# 로컬 AMR 작업 (amr_part, 옛 이름 amr_test) (Isaac 맵 + Nav2/RViz) — 커밋하지 않음
-amr_part/
 
 # 개인 진행 기록 (choongman) — 커밋하지 않음
 choongman/
@@ -26,7 +24,7 @@ log/
 *.swp
 .DS_Store
 
-# omnigraph/build_cell_graph.py가 만드는 장면·설정 (빌드 산출물)
+# cell/build_cell_graph.py가 만드는 장면·설정 (빌드 산출물)
 scene/cell_overlay.usda
 scene/cell_scene.usda
 scene/cell_runtime.json
@@ -38,7 +36,6 @@ scene/cell_runtime.json
 docs/replay/*.npz
 
 # 반복 벤치 결과(크기 큼)
-wheel_mount_sim/bench/output/
 
 # 배출구 판별: 학습된 모델과 생성 데이터는 저장소에 넣지 않는다
 tire_anomaly/models/*
@@ -46,9 +43,6 @@ tire_anomaly/models/*
 !tire_anomaly/models/yolo11n_mapcap2/
 tire_anomaly/output/
 # 반복 벤치 결과 (크기 큼)
-wheel_mount_sim/bench/output/
-wheel_fasten_sim/benchmark_results/
-wheel_fasten_sim/spindle_benchmark_results/
 
 # 실행 로그
 *.log
@@ -59,3 +53,6 @@ venv/
 judge_venv/
 venvs/app/
 venvs/judge/
+
+# 개인 시험 결과(lab/ 아래 output·결과 폴더)
+lab/**/output/

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlsplit
 
-from cn7_common.contract import ROBOT_KINDS, SIDE_NAMES, robot_topics
+from control.contract import ROBOT_KINDS, SIDE_NAMES, robot_topics
 
 EVENTS_TOPIC = "/wheel_cell/events"
 STRING = "std_msgs/msg/String"

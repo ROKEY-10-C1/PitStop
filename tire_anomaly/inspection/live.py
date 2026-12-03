@@ -1,4 +1,4 @@
-"""라이브 셀(omnigraph CellPlant)에 붙이는 배출구 판별.
+"""라이브 셀(cell CellPlant)에 붙이는 배출구 판별.
 
 라이브 셀은 타이어를 처음부터 B1 벨트(물리)에 두되, 판별을 시작하면 숨긴다. 1F 배출구는 물리로 돌지 않으므로, 도킹해서
 물리 셀이 켜질 때 네 자리 타이어를 배출구 카메라 구간에 차례로 흘리는 **보이기만 하는 프록시**로 촬영·판정한다.
@@ -31,7 +31,7 @@ CLOSE_AFTER_S = 5.0      # 이 차 타이어가 모두 통과한 뒤 판별 창�
 class LiveOutletInspection:
     def __init__(self, stage, stations, car=1, *, start=0.0, gap=4.2, speed=None, station=None, root=None,
                  defect_rate=0.0, defects=None, seed=None, monitor=True):
-        from cn7_common.cell import process
+        from control.cell import process
 
         self.stage = stage
         self.defect_rate = float(defect_rate)
@@ -112,7 +112,7 @@ class LiveOutletInspection:
         return self.rng.choice(CLASSES)
 
     def _z(self, x):
-        from cn7_common.cell.process import CN7_R16, belt_height
+        from control.cell.process import CN7_R16, belt_height
         return belt_height(x) + CN7_R16.width / 2
 
     def _active(self):
@@ -126,8 +126,8 @@ class LiveOutletInspection:
 
         from pxr import UsdGeom
 
-        from cn7_common.cell import process
-        from cn7_common.cell.layout import LAYOUT
+        from control.cell import process
+        from control.cell.layout import LAYOUT
 
         xf = UsdGeom.XformCache().GetLocalToWorldTransform(self.stage.GetPrimAtPath(self.stations[name].tire))
         xd, yd, zd = (float(v) for v in xf.ExtractTranslation())

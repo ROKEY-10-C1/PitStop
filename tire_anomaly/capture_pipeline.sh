@@ -66,7 +66,7 @@ fi
 
 if [ -z "${SKIP_BUILD:-}" ]; then
   say "맵 빌드(모든 타이어 불량) 시작"
-  (cd "$REPO" && env -i HOME="$HOME" PATH=/usr/bin:/bin bash wheel_cell/build.sh --random-rejects 1.0 --reject-seed 11) >> "$LOG" 2>&1
+  (cd "$REPO" && env -i HOME="$HOME" PATH=/usr/bin:/bin bash scene_build/build.sh --random-rejects 1.0 --reject-seed 11) >> "$LOG" 2>&1
   rc=$?; say "빌드 끝 rc=$rc"; [ $rc -eq 0 ] || exit $rc
 fi
 rm -rf "$CAP"

@@ -33,7 +33,7 @@ VIEW_KEEP = 60     # 한 타이어 10 Hz x 약 1.3 s = 13장, 판정이 늦어�
 
 def outlet_zone():
     """센서(카메라 중심) ± INSPECT_HALF 촬영 구간(x)."""
-    from cn7_common.cell.process import INSPECT_HALF, TIRE_OUTLET_MOUTH_X
+    from control.cell.process import INSPECT_HALF, TIRE_OUTLET_MOUTH_X
     return TIRE_OUTLET_MOUTH_X - INSPECT_HALF, TIRE_OUTLET_MOUTH_X + INSPECT_HALF
 
 

@@ -4,7 +4,7 @@
 
 ## 방식
 
-- `scene.py`: pxr 기반 USD 장면. 카메라 위치는 `wheel_cell/build.py`와 같고, 초점거리는 기본 23 mm(셀 카메라 18 mm보다 확대, `--focal`로 변경)다. 해상도는 기본 1920×1080이다. 흠집이 5~14 mm라 18 mm·720p에서는 3~8 px밖에 안 됐다. 타이어와 림(배럴·센터웹·스포크) 메시는 `assets/vehicle/CN7_Wheel_205-55R16.usd`에서 가져온다. `omni`를 import하지 않아 Isaac 없이 구조 검사가 가능하다.
+- `scene.py`: pxr 기반 USD 장면. 카메라 위치는 `scene_build/build.py`와 같고, 초점거리는 기본 23 mm(셀 카메라 18 mm보다 확대, `--focal`로 변경)다. 해상도는 기본 1920×1080이다. 흠집이 5~14 mm라 18 mm·720p에서는 3~8 px밖에 안 됐다. 타이어와 림(배럴·센터웹·스포크) 메시는 `assets/vehicle/CN7_Wheel_205-55R16.usd`에서 가져온다. `omni`를 import하지 않아 Isaac 없이 구조 검사가 가능하다.
 - `generate.py`: Isaac Replicator로 `rgb`와 `bounding_box_2d_tight`를 프레임별 읽어 PNG + YOLO txt + `metadata.jsonl`을 쓴다.
 - 물리 스텝 없이 파라미터만 바꿔 곧바로 렌더한다.
 
@@ -156,7 +156,7 @@ python3 -m pytest tire_anomaly/tests/test_anomaly.py -q   # AUROC 계산, crop, 
 
 SDG 단계의 모델 비교(검증 200장, mAP50/mAP50-95/ms)는 YOLO11n 1.000/0.821/1.4, YOLO11s 0.992/0.795/3.9, YOLO11m 0.999/0.810/10.6, RT-DETR-l 1.000/0.901/16.1이다. 그중 가장 빠른 YOLO11n을 골랐다(검증이 쉬워 우열이 없었기 때문이다. 최종 모델은 위 5단계에서 맵 400개로 다시 골랐다).
 
-### 맵 결함 (`wheel_cell/visuals.py`, 빌드 `--random-rejects`)
+### 맵 결함 (`scene_build/visuals.py`, 빌드 `--random-rejects`)
 
 | 클래스 | 위치 | 모양 |
 |---|---|---|
@@ -382,10 +382,10 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 | `inspection/view.py` | 모델 입력 만들기(Isaac·판별 노드 공용) |
 | `inspection/outlet_station.py` | Isaac 쪽: Replicator 촬영, 내장 rclpy 송수신, 불량 prim 숨김(리플레이는 키프레임) |
 | `inspection/replay_station.py` | 리플레이 맵에 붙이기: Isaac GUI에서 `start()` |
-| `inspection/live.py` | 라이브 셀(`omnigraph/cell_runtime/plant.py`)에 붙이기 |
+| `inspection/live.py` | 라이브 셀(`cell/cell_runtime/plant.py`)에 붙이기 |
 | `inspection/judge_node.py` | 판별 노드(관제 PC). 장별 판정 → `FrameVote`(NG 2장 이상) |
 | `inspection/setup_judge.sh`, `run_judge.sh` | 관제 PC venv 설치·실행 |
-| `wheel_cell/build.py --outlet-rejects` | 리플레이에 불량·교체를 미리 굽기 |
+| `scene_build/build.py --outlet-rejects` | 리플레이에 불량·교체를 미리 굽기 |
 | `collectors/inspection.py` | 판정 기록: `tire_inspections`(장 수·NG 장 수) + MinIO 이미지(판정이 고른 장) |
 
 ### 판별 노드 (ROS2 Jazzy가 있는 PC — 관제 PC 또는 아이작 PC)
@@ -397,7 +397,7 @@ CN7_JUDGE_BACKEND=anomalib bash tire_anomaly/inspection/run_judge.sh   # PatchCo
 STUB=1 bash tire_anomaly/inspection/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
 ```
 
-별도 터미널에서 시스템 ROS를 쓰고, omnigraph 그래프와 도메인·RMW를 맞춘다. `setup_judge.sh`는 venv를 `--system-site-packages`로 만들고, `run_judge.sh`는 기존 venv에서도 `rclpy`를 찾도록 ROS 경로를 넣는다.
+별도 터미널에서 시스템 ROS를 쓰고, cell 그래프와 도메인·RMW를 맞춘다. `setup_judge.sh`는 venv를 `--system-site-packages`로 만들고, `run_judge.sh`는 기존 venv에서도 `rclpy`를 찾도록 ROS 경로를 넣는다.
 
 가상환경은 **PC마다 새로 만든다**(저장소 루트 `venvs/judge`, git 제외; `bash setup.sh judge`로도 만든다). venv 안에는 절대경로와 플랫폼별 바이너리가 들어 있어 통째로 복사하면 다른 PC에서 깨진다. 옛 `~/.cn7/judge_venv`가 있으면 계속 인식한다. 모델 파일도 마찬가지로 각 PC에서 복사하거나 경로를 지정한다.
 

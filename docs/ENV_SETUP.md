@@ -6,7 +6,7 @@
 |---|---|---|---|
 | app | `venvs/app` | 모니터, collector, control_tower 캡처, AMR 맵 도구(`usd_to_map.py`), pytest | `bash setup.sh app` |
 | judge | `venvs/judge` | 타이어 판별·비전 서비스(torch, CUDA 12.8) | `bash setup.sh judge` |
-| Isaac 내장 | `$ISAAC_SIM`(기본 `~/isaacsim`)의 `python.sh` | 통합 셀(`omnigraph/run.sh`) | Isaac Sim 설치 |
+| Isaac 내장 | `$ISAAC_SIM`(기본 `~/isaacsim`)의 `python.sh` | 통합 셀(`cell/run.sh`) | Isaac Sim 설치 |
 
 app·judge는 `--system-site-packages`로 만들어 시스템 ROS 2 Jazzy의 `rclpy`를 쓴다. 그래서 numpy는 1.x(`venvs/requirements-app.txt`가 `<2`로 고정)다. numpy 2를 넣으면 `rclpy`·`cv_bridge`가 깨질 수 있다. 통합 셀(Isaac + Nav2 + 시퀀서)은 venv 없이 시스템 `python3`와 Isaac 내장 Python으로 돈다.
 
@@ -24,7 +24,7 @@ bash setup.sh app        # 가벼운 app venv
 bash setup.sh judge      # 판별 venv(torch 수 GB, GPU 있는 PC)
 ```
 
-- Isaac Sim 5.x는 `~/isaacsim`에 풀거나 `export ISAAC_SIM=/경로`로 알려 준다(`omnigraph/run.sh`가 읽는다). Isaac이 없는 PC(관제 PC 등)는 `check`의 Isaac 항목을 무시한다.
+- Isaac Sim 5.x는 `~/isaacsim`에 풀거나 `export ISAAC_SIM=/경로`로 알려 준다(`cell/run.sh`가 읽는다). Isaac이 없는 PC(관제 PC 등)는 `check`의 Isaac 항목을 무시한다.
 - Isaac PC는 `bash setup.sh`(인자 없음)로 app과 judge를 한 번에 만든다.
 - 이미 환경이 있으면 다시 실행해도 안전하다(venv를 덮어쓰지 않고 패키지만 맞춘다).
 - 판별 모델(`model.pt`)은 git에 없다. 받은 파일을 `CN7_JUDGE_MODEL_SRC=<경로> bash setup.sh judge`로 복사한다.
@@ -37,19 +37,19 @@ deactivate 2>/dev/null          # 켜 둔 venv가 있으면 끈다
 export CN7_ROS_DOMAIN=102       # 기본 102. 운영 노드(collector 등)와 같게 맞춘다
 
 # 통합 셀 한 번에: Isaac + Nav2 + mission + 시퀀서 + 주문 디스패처, 주문 1건 후 결과 출력
-amr_nav/run_cycle.sh [--no-build] [--t-max 600] [--orders "CN7-001 CN7-002"]
+amr/run_cycle.sh [--no-build] [--t-max 600] [--orders "CN7-001 CN7-002"]
 
 # 띄워만 두고 주문은 다른 터미널·관제에서
-amr_nav/run_cycle.sh --wait
-amr_nav/cell_order.py CN7-001
+amr/run_cycle.sh --wait
+amr/cell_order.py CN7-001
 
 # 셀만 GUI로 보고 싶을 때(Isaac 내장 ROS)
-./omnigraph/run.sh --build --gui --play
-./omnigraph/run.sh --isaac                  # Isaac Sim 앱만 같은 환경으로 띄움
-amr_nav/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서(시스템 ROS)
+./cell/run.sh --build --gui --play
+./cell/run.sh --isaac                  # Isaac Sim 앱만 같은 환경으로 띄움
+amr/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서(시스템 ROS)
 ```
 
-- 첫 실행은 `amr_nav/ws`를 `colcon build`한다(`cn7_fleet_msgs`). 로그는 `~/cn7_amr_logs/cycle_<시각>/`에 쌓인다.
+- 첫 실행은 `amr/ws`를 `colcon build`한다(`cn7_fleet_msgs`). 로그는 `~/cn7_amr_logs/cycle_<시각>/`에 쌓인다.
 - 시스템 ROS와 Isaac 내장 ROS는 서로 다른 터미널·프로세스에서 쓴다. 도메인·RMW는 기존 Bash 환경에서 상속한다.
 - 첫 시작은 셰이더·자산 캐시 때문에 오래 걸린다(`[CellGraph]` 로그가 나올 때까지 최대 6분 대기).
 
@@ -58,7 +58,7 @@ amr_nav/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission�
 ```bash
 # 타이어 판별·비전 서비스 (judge venv)
 bash tire_anomaly/inspection/run_judge.sh
-bash cn7_common/vision_service/run_vision.sh
+bash control/vision_service/run_vision.sh
 
 # collector (관제 PC, pm2가 실행). 직접 시험은:
 set -a; . ./.env; set +a
@@ -69,8 +69,8 @@ source /opt/ros/jazzy/setup.bash
 venvs/app/bin/cn7-monitor            # 이 PC에 화면이 없으면 QT_QPA_PLATFORM=offscreen
 
 # AMR 맵 변환, 시험
-venvs/app/bin/python amr_nav/usd_to_map.py scene/wheel_cell.usda <출력 폴더> --z-min 0.05 --z-max 2.0
-venvs/app/bin/python -m pytest amr_nav/tests -q
+venvs/app/bin/python amr/usd_to_map.py scene/wheel_cell.usda <출력 폴더> --z-min 0.05 --z-max 2.0
+venvs/app/bin/python -m pytest amr/tests -q
 ```
 
 ## 4. 막혔을 때

@@ -3,8 +3,8 @@
 ## 원칙
 
 - **정밀 설정과 빠른 설정을 나눈다**(2026-11-30 결정, 같은 날 "물리 결과를 바꾸는 개선은 모두 기각"을 고침).
-  - 정밀: USD 실행기 `run.sh`, `CELL_CONFIG=wheel_mount_sim/config/fixed.json`. **안착·체결·사이클 시간 판정은 항상 이것으로.**
-  - 빠른: Fabric 실행기 `run_fabric.sh`, `CELL_CONFIG=wheel_mount_sim/config/fast.json`(fixed + 휠 웹 충돌체 병합). 보기·시연용.
+  - 정밀: USD 실행기 `run.sh`, `CELL_CONFIG=data/mount/config/fixed.json`. **안착·체결·사이클 시간 판정은 항상 이것으로.**
+  - 빠른: Fabric 실행기 `run_fabric.sh`, `CELL_CONFIG=data/mount/config/fast.json`(fixed + 휠 웹 충돌체 병합). 보기·시연용.
 - 빠른 설정에 넣어도 되는 것: 위험이 낮은 **휠 웹 충돌체 병합**, **실제로 서로 움직이지 않는 물체끼리 접촉 쌍 끄기**.
   솔버 반복(64/8)·물리 주기(240 Hz)·CCD·GPU 물리는 계속 안 바꾼다(0.05 mm 파일럿 여유에서 끼임·관통 위험, 재검증 비용이 큼).
 - 빠른 설정 항목을 기본값(정밀)으로 올리려면 같은 seed들로 정밀·빠른을 돌려 seated/jammed와 사이클 시간이 같아야 한다.
@@ -19,8 +19,8 @@
 
 ## 구조
 
-- **USD 실행기** `./omnigraph/run.sh`: PhysX(CPU, 240 Hz)가 매 스텝 모든 몸체 자세를 USD에 쓰고(`updateToUsd`), 화면은 USD를 그린다.
-- **Fabric 실행기** `./omnigraph/run_fabric.sh`(`CN7_FABRIC=1`): `omni.physx.fabric`, USD 쓰기 끔. 제어 코드는 자세를 PhysX에서
+- **USD 실행기** `./cell/run.sh`: PhysX(CPU, 240 Hz)가 매 스텝 모든 몸체 자세를 USD에 쓰고(`updateToUsd`), 화면은 USD를 그린다.
+- **Fabric 실행기** `./cell/run_fabric.sh`(`CN7_FABRIC=1`): `omni.physx.fabric`, USD 쓰기 끔. 제어 코드는 자세를 PhysX에서
   직접 읽으므로 동작은 같다. 추가 설정(이 실행기만):
   - 한 프레임에 물리 1스텝(`CN7_STEPS_PER_FRAME`, 기본 1): Isaac 루프 러너 고정 스텝(`omni.kit.loop` `set_manual_step_size`)을
     1/240 s로. 타임라인 프레임률만 바꿔서는 안 바뀌었다(기본 1/60 s = 4스텝/프레임, FPS 10의 원인).
@@ -65,7 +65,7 @@
 - **셀 입구 전 물리 차·허브 키네마틱**(`CN7_CELL_ONLY_PHYSICS=1`, `plant.hold_car/release_car`): AMR이 셀 입구(게이트 단계)에
   오면 원래 값으로 되돌린다. 도킹 전에 차가 패드에 자리 잡는다. 벨트 위 바퀴·타이어는 셀 안 일이라 그대로. (실행 확인 전)
 
-## 녹화 후 재생 (`CN7_RECORD=1`, `omnigraph/replay.py`)
+## 녹화 후 재생 (`CN7_RECORD=1`, `cell/replay.py`)
 
 - 시뮬 30 Hz마다 강체 PhysX 자세·운동학 물체(AMR·차) World 행렬·보이기 상태를 기록하고, 공정이 끝나면 물리를 멈추고 실제 시간
   1.0배(`CN7_REPLAY_SPEED`)로 반복 재생. 물리는 바꾸지 않는다.
@@ -78,4 +78,4 @@
   실시간으로 보는 것은 **녹화 후 재생**(물리 결과 그대로, 화면만 1배)으로 분리한다.
 - **현실 값과 시뮬 모델 값을 나눈다**: 위치·공차·힘·순서·그리퍼 구조·속도는 현실로 가져가는 값(시뮬 사정으로 바꾸지 않음),
   접촉 여유·충돌체 분할·절전·드라이브 감쇠·레이어 처리는 PhysX 전용 값. 시뮬에서만 생기는 현상은 모델 쪽에서 고친다
-  (`cn7_common/mount/params.py`의 값별 출처 표기 `catalogue/estimate/model/derived`를 기준으로 정리할 것).
+  (`control/mount/params.py`의 값별 출처 표기 `catalogue/estimate/model/derived`를 기준으로 정리할 것).

@@ -1,0 +1,38 @@
+# AMR 차량 이송 작업. 서버: amr/mission.py ({ns}/amr_task), 클라이언트: 관제 cc_gateway, amr/amr_task.py
+#
+# task
+#   "bring"      다음 입고 칸에서 차량을 적재해 A·B·C까지. A·B 이동 허가를 기다리고 C에서 stage "docked".
+#                빈 차가 입고 통로 끝 또는 출고 통로 끝(앞 차를 내려놓은 자리)에 있을 때만 받는다.
+#   "discharge"  C 이동 허가 후 전방 출차, 동쪽 통로로 입고와 같은 번호의 출고 칸에 내려놓는다 (0 = 자동).
+# 이어서 하기: 앞 작업이 중간에 멈췄으면(stage "fault") 같은 task를 다시 보내면 저장된 계획으로 멈춘 구간부터 한다.
+#   칸 번호는 0으로 두거나 저장된 값과 같아야 한다. 다른 task는 거절.
+string task
+uint8 in_slot
+uint8 out_slot
+string order_id
+---
+bool success
+string code            # done | rejected | dock_failed | timeout | estop | canceled | interrupted | error
+string message
+string stage           # 끝난 뒤 AMR 상태: idle | docked | fault
+string leg             # 마지막으로 하던 구간
+int32 leg_index
+int32 leg_count
+bool carrying
+float64 lift           # m, URDF lift_joint
+float64 x              # map 기준 위치
+float64 y
+float64 yaw
+float64 dock_error_mm  # bring 성공 때 도킹 확인 오차, 아니면 -1
+float64 dock_error_deg
+---
+string leg
+int32 leg_index
+int32 leg_count
+string phase           # move | lift | dock | wait
+bool resumed           # 이어서 하는 중
+bool carrying
+float64 lift
+float64 x
+float64 y
+float64 yaw

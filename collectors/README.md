@@ -32,7 +32,7 @@ collector 안에서 같이 돈다. 장착·체결 로봇 4칸의 단계(`FL:pick
 - 한도: 버킷(`mcli du`, 60 s마다 다시 잼)이 `CN7_REC_MAX_GB`(기본 50) 이상이면 새 녹화를 건너뛴다(쓰지도 올리지도 않음). 보관 기간 만료로 줄면 다시 녹화한다. 사용량을 못 재면(MinIO 꺼짐) 막지 않는다. 바뀔 때 `녹화 멈춤`/`녹화 다시 시작` 로그
 - 10 s 로그에 `녹화 올림 N 대기 N 포기 N 한도초과 N`이 붙고, 멈춘 동안은 `(멈춤)`
 
-규칙: [설계 4.1절](../docs/superpowers/specs/2026-11-30-cell-data-collector-design.md). 토픽 이름은 `cn7_common/contract.py`.
+규칙: [설계 4.1절](../docs/superpowers/specs/2026-11-30-cell-data-collector-design.md). 토픽 이름은 `control/contract.py`.
 
 ```bash
 cd ~/project/cn7-map

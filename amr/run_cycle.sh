@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# 통합 셀 사이클 (Isaac PC): Isaac + Nav2 AMCL + mission.py + 셀 시퀀서 + 주문 디스패처(/cell/order 액션).
+# 주문(액션)이 들어오면 공정이 진행된다(2026-12-02). 기본은 주문 CN7-001 한 건을 보내고 결과를 기다린다.
+# 로그는 $CN7_AMR_LOG(기본 ~/cn7_amr_logs/cycle_<시각>/).
+#   amr/run_cycle.sh [--no-build] [--t-max 600] [--orders "CN7-001 CN7-002"]
+#   amr/run_cycle.sh --wait         # 띄우기만 하고 주문을 기다림(다른 터미널·관제에서 amr/cell_order.py로 보냄, Ctrl+C로 끝)
+#   amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서·디스패처만 띄움
+# 도메인: CN7_ROS_DOMAIN(기본 102). 셀·시퀀서·판별·비전·collector·모니터 모두 102로 통일(2026-12-02).
+# Isaac은 내장 Jazzy(cell/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
+set -eo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD=--build; TMAX=600; ISAAC=1; ORDERS="CN7-001"; WAIT=
+while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;;
+    --orders) ORDERS="$2"; shift;; --wait) WAIT=1;; esac; shift; done
+export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-102}"
+LOG="${CN7_AMR_LOG:-$HOME/cn7_amr_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
+pids=()
+cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+trap cleanup EXIT
+
+if [ -n "$ISAAC" ]; then
+    "$REPO/cell/run.sh" $BUILD --t-max "$TMAX" > "$LOG/isaac.log" 2>&1 & pids+=($!)
+    echo "Isaac 시작 대기 (첫 [CellGraph] 로그)..."
+    for _ in $(seq 1 180); do grep -q "\[CellGraph\]" "$LOG/isaac.log" 2>/dev/null && break; sleep 2; done
+fi
+
+ros() {  # 시스템 ROS 2 Jazzy 환경에서 명령 하나 (켜 둔 venv의 python3는 빼고)
+    ( unset LD_LIBRARY_PATH PYTHONPATH AMENT_PREFIX_PATH VIRTUAL_ENV
+      PATH="$(printf %s "$PATH" | tr : '\n' | grep -Ev '/(\.venv|venvs)/' | paste -sd:)"
+      source /opt/ros/jazzy/setup.bash
+      source "$REPO/amr/ws/install/setup.bash"
+      export ROS_DOMAIN_ID="$CN7_ROS_DOMAIN"
+      "$@" )
+}
+bg() {  # 로그 파일, 명령...: 백그라운드로 띄우고 종료 정리 목록(pids)에 넣는다
+    local out="$1"; shift
+    "$@" > "$out" 2>&1 & pids+=($!)
+}
+MSGS="$REPO/amr/ws/src/cn7_fleet_msgs"
+if [ ! -f "$REPO/amr/ws/install/setup.bash" ] || [ -n "$(find "$MSGS" -newer "$REPO/amr/ws/install/setup.bash" -type f)" ]; then
+    # action 메시지 cn7_fleet_msgs (처음 한 번, 메시지가 바뀌면 다시). venv의 python3를 피해 시스템 PATH로 빌드한다
+    ( unset LD_LIBRARY_PATH PYTHONPATH AMENT_PREFIX_PATH VIRTUAL_ENV; export PATH=/usr/bin:/bin
+      source /opt/ros/jazzy/setup.bash
+      cd "$REPO/amr/ws" && colcon build --base-paths src > "$LOG/colcon.log" 2>&1 )
+fi
+# AMR 1의 노드는 네임스페이스 /amr_1, TF는 /amr_1/tf (control/amr_topics.py, 2026-12-02)
+NS=amr_1; NSR=(-r "__ns:=/$NS" -r /tf:=tf -r /tf_static:=tf_static)
+LOC_LAUNCH="$REPO/amr/launch/localization.launch.py"
+LOC_TRIES=3; LOC_WAIT=60   # 시도 횟수, 시도마다 active를 기다리는 시간(s)
+
+# localization(map_server·amcl)은 lifecycle manager가 순서대로 켠다. 응답이 한 번 유실되면 manager가 멈춰 amcl이 꺼진 채로 남고
+# (map→odom TF 없음 → mission.py가 위치를 못 잡아 action 서버가 안 열림, 2026-12-03 order_7) → 둘이 active가 될 때까지 확인하고 아니면 다시 띄운다
+loc_active() { local n; for n in map_server amcl; do ros ros2 lifecycle get "/$NS/$n" 2>/dev/null | grep -q '^active' || return 1; done; }
+loc_stop() {
+    pkill -INT -f "$LOC_LAUNCH" || true; sleep 5
+    pkill -KILL -f "$LOC_LAUNCH" || true; pkill -f "amr/scan_merge.py" || true; sleep 2
+}
+start_localization() {  # active가 되면 0, LOC_TRIES회 모두 실패하면 1
+    local i t
+    for i in $(seq 1 "$LOC_TRIES"); do
+        bg "$LOG/nav2_$i.log" ros ros2 launch "$LOC_LAUNCH" namespace:=$NS
+        ln -sf "nav2_$i.log" "$LOG/nav2.log"
+        echo "localization 활성 대기 ($i/$LOC_TRIES)..."
+        for t in $(seq 1 $((LOC_WAIT / 2))); do loc_active && return 0; sleep 2; done
+        echo "localization이 active가 되지 않음 → 다시 띄움" >&2
+        loc_stop
+    done
+    return 1
+}
+start_localization || { echo "localization $LOC_TRIES회 시도 모두 실패 — $LOG/nav2_*.log 확인" >&2; exit 1; }
+bg "$LOG/mission.log" ros python3 "$REPO/amr/mission.py" --ros-args "${NSR[@]}" -p use_sim_time:=true -p reset_state:=true
+bg "$LOG/sequencer.log" ros "$REPO/cell/tools/cell_sequencer.sh"
+bg "$LOG/amr_state.log" ros ros2 topic echo /$NS/state std_msgs/msg/String
+bg "$LOG/lane_trace.log" ros python3 "$REPO/amr/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args "${NSR[@]}" -p use_sim_time:=true   # 레인 이탈 실측(정답 vs AMCL)
+bg "$LOG/dispatcher.log" ros python3 "$REPO/amr/cell_dispatcher.py" --ros-args -p use_sim_time:=true
+echo "action 서버 대기..."
+for _ in $(seq 1 120); do grep -q "action 서버 준비" "$LOG/mission.log" 2>/dev/null && break; sleep 2; done
+if [ -n "$WAIT" ]; then
+    echo "주문 대기 중 (/cell/order). 보내기: amr/cell_order.py CN7-001   끝: Ctrl+C"
+    bg "$LOG/order_state.log" ros ros2 topic echo /cell/order_state std_msgs/msg/String
+    while :; do sleep 5; done
+fi
+# shellcheck disable=SC2086
+ros python3 "$REPO/amr/cell_order.py" $ORDERS 2>&1 | tee "$LOG/task.log"
+if [ -n "$ISAAC" ]; then
+    echo "Isaac 끝 대기 (charging → RESULT)..."
+    for _ in $(seq 1 120); do grep -q "^RESULT" "$LOG/isaac.log" && break; sleep 2; done
+    grep "^RESULT" "$LOG/isaac.log" || echo "RESULT 없음"
+fi
+grep -o "data: .*" "$LOG/amr_state.log" | tr '\n' ' '; echo
+python3 "$REPO/amr/lane_trace.py" report "$LOG/lane_trace.jsonl" | tee "$LOG/lane_trace.txt" || true

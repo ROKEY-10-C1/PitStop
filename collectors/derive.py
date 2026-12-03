@@ -11,8 +11,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import NamedTuple
 
-from cn7_common.amr_topics import amr_topics, split_amr_topic
-from cn7_common.contract import WHEELS, robot_slots
+from control.amr_topics import amr_topics, split_amr_topic
+from control.contract import WHEELS, robot_slots
 
 # 표별 기본 키 (schema.sql과 같은 순서)
 TABLE_KEYS = {

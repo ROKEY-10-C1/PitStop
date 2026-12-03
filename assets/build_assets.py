@@ -1,10 +1,10 @@
 """Export the cell's AMR, car body, wheel and camera as standalone USD assets.
 
-The RS080N robot asset is wheel_fasten_sim/assets/RS080N.usdc (Kawasaki khi_robot meshes).
+The RS080N robot asset is data/fasten/assets/RS080N.usdc (Kawasaki khi_robot meshes).
 
 Source: the composed scene map/scene/wheel_cell.usda (order CN7_001, before the process starts).
 Every output file is self-contained (meshes and materials copied in), metres / kilograms, +Z up.
-Run with ./map/assets/build_assets.sh after ./map/wheel_cell/build.sh.
+Run with ./map/assets/build_assets.sh after ./scene_build/build.sh.
 """
 import shutil
 import sys
@@ -15,7 +15,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
 
 HERE = Path(__file__).resolve().parent
 MAP = HERE.parent
-sys.path.insert(0, str(MAP/"wheel_cell"))
+sys.path.insert(0, str(MAP/"scene_build"))
 from physical_data import (AMR_LIFT_MASS, AMR_MASS, BODY_MASS, CAMERA_MASS, CAMERA_SIZE,  # noqa: E402
                            WHEEL_MASS, box_inertia, wheel_inertia)
 from process import CN7_R16, HUB_Z  # noqa: E402
@@ -26,7 +26,7 @@ LIBRARY = "/AssetLibrary"
 LIFT_TRAVEL = .12           # hanger lift stroke in the scene animation
 VERSION = "1.0"
 CAMERA_FILE = "RealSense_D455.usd"
-TEXTURES = {name: MAP/"wheel_cell"/"textures"/name for name in ("miku_decal.png", "IMG_9117_toon.jpg")}
+TEXTURES = {name: MAP/"scene_build"/"textures"/name for name in ("miku_decal.png", "IMG_9117_toon.jpg")}
 
 
 # ---------------------------------------------------------------- copying from the scene
@@ -338,7 +338,7 @@ def build_camera(src, out):
 def main():
     src = Source(SCENE)
     built = []
-    camera = HERE.parent / "wheel_fasten_sim" / "assets" / CAMERA_FILE
+    camera = HERE.parent / "data" / "fasten" / "assets" / CAMERA_FILE
     build_camera(src, camera)
     print("wrote", camera, f"{camera.stat().st_size/1e6:.1f} MB")
     wheel = "CN7_Wheel_205-55R16.usd"

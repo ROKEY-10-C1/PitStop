@@ -38,7 +38,7 @@ override 레이어에 쓴 값이 생성된 값을 이깁니다. 빌드를 다시
 | 하고 싶은 일 | 어디서 |
 |---|---|
 | 배치 조정, 숨기기, 재질·조명 바꾸기 | `overrides/<영역>.usda` |
-| 형상·공정 로직·물리 값 바꾸기 | 코드 `map/wheel_cell/*.py` 수정 후 `./map/wheel_cell/build.sh` |
+| 형상·공정 로직·물리 값 바꾸기 | 코드 `scene_build/*.py` 수정 후 `./scene_build/build.sh` |
 | 새 에셋 추가 | `overrides/<영역>.usda`에 reference로 추가 |
 
 ⚠️ `shared/`, `environment/`, `factory/`, `orders/` 아래의 `.usdc`나 `wheel_cell.usda`를 직접 고치면, 다음 빌드 때 사라집니다.
@@ -82,7 +82,7 @@ AMR+행거가 칸에 세워 둔 차 밑으로 옆 이동해 들어갈 수 있게
 
 ```bash
 cd ~/project
-./map/wheel_cell/build.sh                      # 생성 레이어 다시 만들기 (overrides 유지)
-./map/wheel_cell/run.sh --replay               # 키프레임 시연
-./map/wheel_cell/run.sh --assembly --seed 42   # 라이브 물리 (Play)
+./scene_build/build.sh                      # 생성 레이어 다시 만들기 (overrides 유지)
+./scene_build/run.sh --replay               # 키프레임 시연
+./scene_build/run.sh --assembly --seed 42   # 라이브 물리 (Play)
 ```

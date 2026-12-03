@@ -18,30 +18,30 @@
 
 ## 1단계 — 주문 액션 (구현됨)
 
-- `amr_nav/ws/src/cn7_fleet_msgs/action/CellOrder.action`: goal `order_id, in_slot, out_slot`, result `success, code(done·rejected·failed·canceled), message, stage, in_slot, out_slot, charge_slot`, feedback `stage, queue_position, leg, leg_index, leg_count`
-- `amr_nav/cell_dispatcher.py`: 액션 서버. 받은 순서대로 처리, AMR 미션(`/amr_task`)에 bring → discharge. 상태 `/cell/order_state`(latched JSON)
-- `amr_nav/order_book.py`: 칸 배정(1→2→3), 중복·칸 없음 거절, 실패·진행 중 취소 시 대기열 막힘. 시험 `amr_nav/tests/test_order_book.py`
-- `amr_nav/cell_order.py`: 클라이언트(Ctrl+C = 취소). `amr_nav/run_cycle.sh --wait`(주문 대기), `--orders "A B"`
+- `amr/ws/src/cn7_fleet_msgs/action/CellOrder.action`: goal `order_id, in_slot, out_slot`, result `success, code(done·rejected·failed·canceled), message, stage, in_slot, out_slot, charge_slot`, feedback `stage, queue_position, leg, leg_index, leg_count`
+- `amr/cell_dispatcher.py`: 액션 서버. 받은 순서대로 처리, AMR 미션(`/amr_task`)에 bring → discharge. 상태 `/cell/order_state`(latched JSON)
+- `amr/order_book.py`: 칸 배정(1→2→3), 중복·칸 없음 거절, 실패·진행 중 취소 시 대기열 막힘. 시험 `amr/tests/test_order_book.py`
+- `amr/cell_order.py`: 클라이언트(Ctrl+C = 취소). `amr/run_cycle.sh --wait`(주문 대기), `--orders "A B"`
 - 지금은 AMR 1대 기준이라 주문 1건만 끝까지 간다.
 
 ## 2단계 — AMR k대 토픽 분리 (`/amr_<k>/`) (구현됨, Isaac 미시험)
 
-- 이름 규칙 한 곳: `cn7_common/amr_topics.py`(`amr_topic(k, name)`, `split_amr_topic`, `AMR_COUNT` 3). 시험 `cn7_common/tests/test_amr_topics.py`
+- 이름 규칙 한 곳: `control/amr_topics.py`(`amr_topic(k, name)`, `split_amr_topic`, `AMR_COUNT` 3). 시험 `control/tests/test_amr_topics.py`
 - Isaac 그래프: AMR 노드 토픽을 `amr_1/…`(빌더 `AMR_K` = 1, 3단계에서 k개). mission·scan_merge·AMCL·map_server·라이다 정적 TF는
   네임스페이스 `/amr_<k>`, TF는 `/amr_<k>/tf`(프레임 이름 map·odom·base_link 그대로). 지도는 공용 `/map`이 아니라 `/amr_<k>/map`
   (Jazzy `localization_launch.py`를 네임스페이스째 띄우는 편이 단순해서. AMR마다 map_server 하나)
 - `run_cycle.sh`: `namespace:=amr_1`, mission·lane_trace에 `-r __ns:=/amr_1 -r /tf:=tf -r /tf_static:=tf_static`
-- mission 이어서 하기 파일은 AMR마다 `amr_nav/state/amr_<k>.json`
+- mission 이어서 하기 파일은 AMR마다 `amr/state/amr_<k>.json`
 - 디스패처는 `/amr_1/amr_task`(`AMR_K` = 1, 4단계에서 주문마다 k). 시퀀서는 AMR 1~3의 `work_station`·`state`를 모두 구독
 - collector: AMR 1~3의 `state`·`work_station`·`safety`(이벤트 원천 이름은 그대로 `amr`). 시스템 모니터: AMR 1 신호 ID는 그대로
   (`wire.station`·`wire.amr`·`wire.amr_fb`, 토픽만 `/amr_1/…`), AMR 2·3은 `wire.<신호>.amr_<k>`. 저장된 옛 `/amr/…` 토픽은
   불러올 때 기본값으로 바꾼다. 액추에이터 수집 `station_topic` → `station_topics`(3개). B 차량을 실은 AMR의 상태만 그 차에 쓴다
-- Isaac 시험 통과(2026-12-03, 10.10.0.1, 도메인 103, 헤드리스 `amr_nav/run_cycle.sh`, main 4ec51d7, 로그 `~/cn7_amr_logs/order_4`):
+- Isaac 시험 통과(2026-12-03, 10.10.0.1, 도메인 103, 헤드리스 `amr/run_cycle.sh`, main 4ec51d7, 로그 `~/cn7_amr_logs/order_4`):
   주문 CN7-001 → `/amr_1/…` 토픽으로 picked → docked(도킹 0.03 mm) → undocked → placed → charging, **결과 `done`**(입고 1 → 출고 1, 충전 칸 1).
   RESULT `route_done`, sim 345.6 s, 실제 1170 s(x0.29), 휠 4개 mounted, 후륜 체결 RL·RR DONE(너트 5, 안착 오차 0.12·0.08 mm)
 - 시험 중 알게 된 것:
   - 첫 두 시도는 비전 노드 무응답(`wheel vision failed`, 배출구 판별 timeout)으로 B 허가가 안 나가 `discharge timeout`. 원인은 10.10.0.1 복제본에
-    `omnigraph/run.sh`의 `ROS_DOMAIN_ID=CN7_ROS_DOMAIN` 맞춤(fce1ffc)이 없어 Isaac 안 rclpy가 다른 도메인에 있던 것. main에 맞추니 해결
+    `cell/run.sh`의 `ROS_DOMAIN_ID=CN7_ROS_DOMAIN` 맞춤(fce1ffc)이 없어 Isaac 안 rclpy가 다른 도메인에 있던 것. main에 맞추니 해결
   - 10.10.0.2에는 팀원 `gain_tune/mount_ab.py` Isaac 3개가 GPU를 써서 제 Isaac이 렌더 중 죽었다(그래서 10.10.0.1로).
     Isaac이 겹쳐 뜨면 sim 시간이 0.1 s에서 안 흐른다(옛 프로세스는 SIGTERM으로 안 죽어 SIGKILL)
   - 헤드리스여도 속도는 GUI와 같다(x0.29~0.31). `런타임 파이썬 6.3 s / 물리 10 s`: 병목은 렌더가 아니라 셀 제어 파이썬(구성요소별 측정은 아직 없음)
@@ -60,8 +60,8 @@ AMR k(1~3)마다 바뀌는 이름. 셀 공용 토픽(`/clock`, 로봇·레일, `
 | `/amr_task` (액션) | `/amr_<k>/amr_task` | mission, 디스패처 |
 | `/initialpose`, Nav2 `map_server`·`amcl` | 네임스페이스 `/amr_<k>` (map은 공용 `/map`) | localization.launch.py |
 
-바꿀 파일: `omnigraph/build_cell_graph.py`(AMR 노드를 k개로), `omnigraph/cell_runtime/{runtime,amr}.py`(Amr 목록),
-`amr_nav/{mission,lane_trace,scan_merge}.py`·`launch/localization.launch.py`(ns 인자), `omnigraph/tools/cell_sequencer.py`
+바꿀 파일: `cell/build_cell_graph.py`(AMR 노드를 k개로), `cell/cell_runtime/{runtime,amr}.py`(Amr 목록),
+`amr/{mission,lane_trace,scan_merge}.py`·`launch/localization.launch.py`(ns 인자), `cell/tools/cell_sequencer.py`
 (모든 `/amr_<k>/work_station` 구독, 허가는 그 AMR 번호로), `collectors/{collector,derive}.py`, `system_monitor/cn7_monitor/{rail_observer,actuator_web/live}.py`, 문서 토픽 표.
 
 ## 3단계 — 셀(Isaac) AMR k대
