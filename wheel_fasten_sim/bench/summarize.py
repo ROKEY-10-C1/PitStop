@@ -90,6 +90,8 @@ def render(runs, meta=None):
               "| 체결 명령 → 완료 (s) | %s |" % stats([r[2].get("tighten_s") for r in ok]),
               "| 휠 가조립 축 방향 틈, 체결 명령 시 (mm) | %s |" % stats([abs(x) for x in g("seat", "axial_mm") if x is not None]),
               "| 휠 가조립 기울기, 체결 명령 시 (°) | %s |" % stats(g("seat", "tilt_deg")),
+              "| 휠 축 방향 틈, 체결 완료 후 (mm) | %s |" % stats([abs(x) for x in g("wheel_final", "axial_mm") if x is not None]),
+              "| 휠 기울기, 체결 완료 후 (°) | %s |" % stats(g("wheel_final", "tilt_deg")),
               "", "비전 시도 횟수: %s" % dict(Counter(g("vision", "attempts"))), ""]
     traces = [r[2]["vision_trace"] for r in all_rows if r[2].get("vision_trace")]
     attempts = [a for trace in traces for a in trace["attempts"]]

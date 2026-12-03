@@ -48,6 +48,7 @@ ap.add_argument("--corners", choices=("front", "all"), default="front",
                 help="front: FL·FR 체결, all: 전륜 체결 → 장착 캐리지 P0 → 재장전 → 후륜 체결")
 ap.add_argument("--domain", type=int, default=199, help="시험용 ROS 도메인")
 ap.add_argument("--gui", action="store_true")
+ap.add_argument("--capture-view", action="store_true", help="--gui에서 통합 셀 녹화 구도(고정 카메라·센서 창)로 띄운다")
 ap.add_argument("--build", action="store_true", help="결과 폴더의 시험용 장면을 다시 빌드")
 ap.add_argument("--settle", type=float, default=1.0, help="휠을 놓고 체결 명령까지 기다리는 물리 시간(s)")
 ap.add_argument("--wheel-gap-mm", type=float, default=.1, help="휠을 놓는 축 방향 틈(허브 면에서 바깥)")
@@ -422,17 +423,22 @@ class Bench:
         rec["hub_deg_seed"] = round(Random(f"{self.rec['seed']}-{corner}-corner").uniform(0., 72.), 3)
 
     def measure_seats(self, plant):
-        api = plant.env.cell.api
         for c, rec in self.rec["corners"].items():
-            st = plant.stations[c]
-            h, w = (api.get_rigidbody_transformation(p) for p in (st.hub_path, st.wheel))
-            Rh, Rw = mat_xyzw(h["rotation"]), mat_xyzw(w["rotation"])
-            rel = Rh.T @ (np.array(w["position"]) - np.array(h["position"]))
-            x = Rh.T @ Rw[:, 0]
-            rec["seat"] = {"axial_mm": round(float(rel[2]) * 1e3, 3),
-                           "radial_mm": round(float(np.hypot(rel[0], rel[1])) * 1e3, 3),
-                           "tilt_deg": round(float(np.degrees(np.arccos(np.clip(Rh[:, 2] @ Rw[:, 2], -1, 1)))), 4),
-                           "phase_deg": round(float((np.degrees(np.arctan2(x[1], x[0])) + 36.) % 72. - 36.), 3)}
+            rec["seat"] = self.wheel_on_hub(plant, c)
+
+    @staticmethod
+    def wheel_on_hub(plant, corner):
+        """휠–허브 상대 자세(허브 좌표): 축 방향 틈, 반경 어긋남, 축 기울기, 위상."""
+        api = plant.env.cell.api
+        st = plant.stations[corner]
+        h, w = (api.get_rigidbody_transformation(p) for p in (st.hub_path, st.wheel))
+        Rh, Rw = mat_xyzw(h["rotation"]), mat_xyzw(w["rotation"])
+        rel = Rh.T @ (np.array(w["position"]) - np.array(h["position"]))
+        x = Rh.T @ Rw[:, 0]
+        return {"axial_mm": round(float(rel[2]) * 1e3, 3),
+                "radial_mm": round(float(np.hypot(rel[0], rel[1])) * 1e3, 3),
+                "tilt_deg": round(float(np.degrees(np.arccos(np.clip(Rh[:, 2] @ Rw[:, 2], -1, 1)))), 4),
+                "phase_deg": round(float((np.degrees(np.arctan2(x[1], x[0])) + 36.) % 72. - 36.), 3)}
 
     # ---- 명령 ----
     def cmd_node(self, name):
@@ -524,6 +530,7 @@ class Bench:
                 rec["seat_limit_mm"] = 1000 * f.config.seat_error
             elif state == "DONE" and "seat_after_retract" not in rec:
                 rec["seat_after_retract"] = self.score(f, "seat")
+                rec["wheel_final"] = self.wheel_on_hub(self.plant, f.task.corner)
         except Exception as error:
             rec.setdefault("bench_errors", []).append("%s: %s" % (state, error))
 
@@ -608,7 +615,7 @@ def main():
     isaacsim.SimulationApp = BenchApp
     script = os.path.join(MAP, "omnigraph", "run_headless.py")
     sys.argv = [script, "--t-max", "1e9"] + (["--build"] if args.build else []) + \
-               (["--gui", "--play"] if args.gui else [])
+               (["--gui", "--play"] if args.gui else []) + (["--capture-view"] if args.gui and args.capture_view else [])
     for path in (MAP, os.path.join(MAP, "omnigraph")):
         if path not in sys.path:
             sys.path.insert(0, path)
