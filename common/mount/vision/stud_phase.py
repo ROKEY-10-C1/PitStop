@@ -12,6 +12,9 @@
   2. 허브 축 방향 높이로 나눈다: 허브 면(가장 깊음)과 스터드 끝면(허브 면 + 돌출 30 mm). 구멍 너머로만 보인다.
   3. 스터드 끝 화소 중 더 깊은 면(모따기·몸통·허브 면)과 붙은 것 = 스터드 끝의 진짜 가장자리(디스크에 가려 생긴 경계는 뺀다).
   4. 가장자리 점들에 '반경 r, 설계 패턴(PCD 위 5개)'을 위상 φ만 바꿔 맞춘다(격자 + 다듬기).
+     빈 자리도 증거로 쓴다(2026-12-03): 그 φ라면 스터드 끝이 덮어야 할 자리에 더 깊은 면(허브 면 등)이 보이면 벌점.
+     짧은 호 하나만 보일 때 호 반대편에 중심을 둔 거울 답(+5.5° → −5.25°)이 이 벌점으로 떨어진다.
+     1등과 (3° 넘게 떨어진) 2등 후보의 비용 차이가 작으면 애매한 측정으로 보고 None을 돌려준다(탐색으로 넘어가게).
   5. 위상 오차 = 휠 구멍 위상(휠 x) − 허브 스터드 위상(허브 x), 72° 주기.
 """
 import math
@@ -20,6 +23,11 @@ import numpy as np
 
 USD_FROM_OPTICAL = np.diag([1., -1., -1.])
 PAD_FRONT_Z, PAD_T, STUD_PROJ = .060, .014, .030
+CONTRA_MARGIN = .0005      # 스터드 끝 원 안쪽 이 만큼(모따기 경계 여유) 안에 더 깊은 점이 있으면 모순
+CONTRA_WEIGHT = 1e-6       # 모순 점 1개당(가장자리 점 수로 나눔) 비용 = (1 mm)²
+CONTRA_MAX_PTS = 4000      # 깊은 점이 많으면 고르게 줄여 쓴다(계산량)
+AMBIG_SEP_DEG = 3.         # 이보다 떨어진 후보 중 최선을 2등으로 본다
+AMBIG_RATIO = 1.5          # 2등 비용 / 1등 비용이 이보다 작으면 애매 → None
 
 
 def measure(depth, k, R_cam, p_cam, RG, oG, R_GW, p_GW, e_G, n_G, gap, studs, tol=.0015):
@@ -67,21 +75,42 @@ def measure(depth, k, R_cam, p_cam, RG, oG, R_GW, p_GW, e_G, n_G, gap, studs, to
         diag["reason"] = "스터드 가장자리 부족"
         return None, diag
     pts = q2[edge]
+    deep_pts = q2[deeper]                                            # 스터드 끝보다 깊게 보이는 점 = 그 자리엔 스터드가 없다
+    if len(deep_pts) > CONTRA_MAX_PTS:
+        deep_pts = deep_pts[np.linspace(0, len(deep_pts) - 1, CONTRA_MAX_PTS).astype(int)]
     alpha = np.array([math.atan2(s[1], s[0]) for s in studs])
     rr = np.array([math.hypot(s[0], s[1]) for s in studs])
+
+    def contra(cx, cy, r):
+        if not len(deep_pts):
+            return 0
+        dd = np.hypot(deep_pts[:, :1] - cx, deep_pts[:, 1:] - cy).min(1)
+        return int((dd < r - CONTRA_MARGIN).sum())
 
     def cost(phi, r):
         cx = rr * np.cos(phi + alpha)
         cy = rr * np.sin(phi + alpha)
         dist = np.hypot(pts[:, :1] - cx, pts[:, 1:] - cy).min(1)
-        return float(np.mean((dist - r) ** 2)), dist
+        fit = float(np.mean((dist - r) ** 2))
+        return fit + CONTRA_WEIGHT * contra(cx, cy, r) / len(pts), dist
     best = None
-    for phi in np.radians(np.arange(0., 72., .25)):
+    phis = np.radians(np.arange(0., 72., .25))
+    per_phi = np.empty(len(phis))
+    for i, phi in enumerate(phis):
+        per_phi[i] = np.inf
         for r in (.0045, .005, .0055, .006):
             c_, _ = cost(phi, r)
+            per_phi[i] = min(per_phi[i], c_)
             if best is None or c_ < best[0]:
                 best = (c_, phi, r)
-    _, phi, r = best
+    c_best, phi, r = best
+    sep = np.abs((np.degrees(phis - phi) + 36.) % 72. - 36.)
+    second = float(per_phi[sep > AMBIG_SEP_DEG].min())
+    ratio = second / max(c_best, 1e-12)
+    diag["ambig_ratio"] = round(ratio, 2)
+    if ratio < AMBIG_RATIO:
+        diag["reason"] = "스터드 위상 애매(1·2등 후보 비용 비 %.2f)" % ratio
+        return None, diag
     for step_phi, step_r in ((np.radians(.05), .0002), (np.radians(.01), .00005)):   # 다듬기
         for _ in range(30):
             cands = [(cost(phi + i * step_phi, r + j * step_r)[0], phi + i * step_phi, r + j * step_r)
@@ -94,5 +123,7 @@ def measure(depth, k, R_cam, p_cam, RG, oG, R_GW, p_GW, e_G, n_G, gap, studs, to
     wx = R_GW[:, 0]
     wheel_phi = math.atan2(wx @ e2, wx @ e1)
     err = (math.degrees(wheel_phi - phi) + 36.) % 72. - 36.
-    diag.update(r_mm=round(r * 1000, 3), rms_um=round(math.sqrt(c_) * 1e6, 1), hub_phi_deg=round(math.degrees(phi), 3))
+    fit_only = float(np.mean((dist - r) ** 2))
+    diag.update(r_mm=round(r * 1000, 3), rms_um=round(math.sqrt(fit_only) * 1e6, 1), hub_phi_deg=round(math.degrees(phi), 3),
+                contra_px=contra(rr * np.cos(phi + alpha), rr * np.sin(phi + alpha), r), deep_px=int(len(deep_pts)))
     return err, diag

@@ -328,53 +328,95 @@ class AlignSteps:
             gap = float(np.median(diag["hub_gap_mm"]))/1000
             shot = yield from wrist.capture_frames(RG, oG, hold=self.command)
             meas = yield from self._save_hub_shot(shot, e, n_h, gap, tag=tag)
+            r_mm = getattr(self, "last_stud_diag", {}).get("r_mm")
+            if meas is not None and gap > STUD_R_CHECK_GAP and r_mm is not None and r_mm > STUD_R_MAX_MM:
+                # 짧은 호로 맞춘 거울 답일 수 있다 → 못 찾음으로 보고 탐색(더 잘 보이는 자리에서 다시 잰다)
+                self.event("stud_reject", tag=tag, phase_meas_deg=round(meas, 3), r_mm=r_mm, why="fit radius too large")
+                meas = None
             return meas, RG@n_h
-        meas, axis_w = yield from shoot("s0")
-        n_shots = 1
-        searched = 0.
-        if meas is None:
-            # 한 방향 탐색(2026-12-03): 0°에서 안 보이면 −END로 한 번 돌리고, 그 뒤로는 +쪽으로만 STEP씩 옮겨 찍는다.
-            # 이미 본 0° 근처(±STEP/2 안)는 찍지 않고 지나간다. 되짚는 회전이 없어 최악 회전량이 가장 작다.
-            # 넓은 슈·아래 끝 손가락(−60°)이라 ±38°(끝 자리 + 미세 보정)까지 돌려도 휠하우스 라이너(−9.9° 위)에 안 닿는다
-            ax_s = self.grip_frame()[0][:, 2] if axis_w is None else axis_w
-            n_pos = int(round(STUD_SWEEP_END/STUD_SWEEP_STEP))
-            targets = [k*STUD_SWEEP_STEP for k in range(-n_pos, n_pos+1) if abs(k*STUD_SWEEP_STEP) > STUD_SWEEP_STEP/2]
+        n_shots, searched = 0, 0.
+
+        def sweep(targets=None, final=True):
+            """한 방향 탐색(2026-12-03): 지금 자리에서 안 보이면 −END로 한 번 돌리고, 그 뒤로는 +쪽으로만 STEP씩 옮겨 찍는다.
+            0° 근처(±STEP/2 안)는 처음에 이미 봤으니 건너뛴다. 되짚는 회전이 없어 최악 회전량이 가장 작다.
+            넓은 슈·아래 끝 손가락(−60°)이라 ±38°(끝 자리 + 미세 보정)까지 돌려도 휠하우스 라이너(−9.9° 위)에 안 닿는다.
+            targets: 찍을 자리(처음 자리 기준 °, 순서대로). final이면 끝까지 못 찾을 때 처음 자리로 돌린 뒤
+            StopSide('stud')(실제 셀에는 정답 각도가 없으니 꽂지 않는다), 아니면 (None, None)을 돌려준다."""
+            nonlocal n_shots, searched
+            ax_s = self.grip_frame()[0][:, 2]
+            if targets is None:
+                n_pos = int(round(STUD_SWEEP_END/STUD_SWEEP_STEP))
+                targets = [k*STUD_SWEEP_STEP for k in range(-n_pos, n_pos+1) if abs(k*STUD_SWEEP_STEP) > STUD_SWEEP_STEP/2]
+            m, a = None, None
             for target in targets:
                 self.stud_status.update(t=self.env.t, text="Stud phase (D405): not visible\nsweeping one way, rotate to %+.0f deg"
                                         % target)
                 yield from rotate(target-searched, ax_s)
                 searched = target
-                meas, axis_w = yield from shoot(f"s{n_shots}")
+                m, a = yield from shoot(f"s{n_shots}")
                 n_shots += 1
-                if meas is not None:
+                if m is not None:
                     break
-            self.event("stud_search", found=meas is not None, searched_deg=searched, shots=n_shots, mode="one_way",
+            self.event("stud_search", found=m is not None, searched_deg=searched, shots=n_shots, mode="one_way",
                        targets_deg=targets)
-            if meas is None:
-                # 실제 셀에는 스터드 각도 정답이 없으니 못 찾은 채 꽂지 않는다: 처음 자리로 돌린 뒤 이 쪽 장착을 멈춘다(알림)
+            if m is None and not final:
+                return None, None
+            if m is None:
                 if searched:
                     yield from rotate(-searched, ax_s)
+                    searched = 0.
                 self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): NOT FOUND\nstopped (no insert)")
                 self.event("stud_phase", found=False, shots=n_shots)
                 raise StopSide("stud phase not found after one-way sweep %+.0f..%+.0f deg"
                                % (-STUD_SWEEP_END, STUD_SWEEP_END), "stud")
-        hist = [] if meas is None else [meas]                 # 창 글자: 처음 잰 값 → 돌린 뒤 잰 값(D405 측정값만)
+            return m, a
+
+        meas, axis_w = yield from shoot("s0")
+        n_shots = 1
+        if meas is None:
+            meas, axis_w = yield from sweep()
+        hist = [meas]                                         # 창 글자: 처음 잰 값 → 돌린 뒤 잰 값(D405 측정값만)
 
         def seq():
             return " -> ".join("%.2f" % abs(m) for m in hist)
         first = meas
-        for _ in range(2):
-            if abs(meas) <= STUD_DONE_DEG:
-                break
+        fixes, resweeps = 0, 0
+        while abs(meas) > STUD_DONE_DEG and fixes < 2:
             self.stud_status.update(t=self.env.t, text="Stud phase (D405): %s deg\nrotating %+.2f deg (done <= %.2f)"
                                     % (seq(), -meas, STUD_DONE_DEG))
             yield from rotate(-meas, axis_w)
             m2, a2 = yield from shoot(f"s{n_shots}")
             n_shots += 1
-            if m2 is None:
-                break
+            tol_pred = max(STUD_PRED_TOL_DEG, STUD_PRED_TOL_FRAC*abs(meas))
+            if m2 is None or abs(m2) > tol_pred:
+                # 예측과 다름(2026-12-03 통합 셀 FL: 거울 답 −5.25°로 반대로 돌려 5.5 → 10.7°, 다시 찍으니 안 보였는데 그대로 꽂아 걸림):
+                # −m 돌렸으면 0 근처가 보여야 한다. 안 보이거나 크게 벗어나면 앞 측정을 믿지 않는다 → 돌린 만큼 되돌리고
+                # 한 번만 다시 탐색한다. 두 번째도 이러면 멈춘다(꽂지 않음)
+                yield from rotate(meas, axis_w)
+                self.event("stud_unconfirmed", undo_deg=round(meas, 3), resweep=resweeps+1,
+                           after_deg=None if m2 is None else round(m2, 3), tol_deg=round(tol_pred, 2))
+                if resweeps >= 1:
+                    self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): lost after rotation\nstopped")
+                    self.event("stud_phase", found=False, shots=n_shots, lost_after_rotation=True)
+                    raise StopSide("stud lost after phase rotation (measurement not confirmed)", "stud")
+                resweeps += 1
+                # 그 자리에서는 스터드가 보였으니(측정만 틀림) 가까이 있다: 반 칸(±STEP/2) 비켜 다른 시점에서 먼저 보고,
+                # 그래도 없으면 전체 한 방향 탐색
+                h = STUD_SWEEP_STEP/2
+                meas, axis_w = yield from sweep([searched-h, searched+h], final=False)
+                if meas is None:
+                    meas, axis_w = yield from sweep()
+                hist.append(meas)
+                fixes = 0
+                continue
             meas, axis_w = m2, a2
             hist.append(meas)
+            fixes += 1
+        if abs(meas) > STUD_FINAL_MAX_DEG:
+            self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): %s deg\nnot converged, stopped" % seq())
+            self.event("stud_phase", found=True, converged=False, first_deg=round(first, 3), final_deg=round(meas, 3),
+                       shots=n_shots, true_after_deg=round(float(self.phase_error()), 3))
+            raise StopSide("stud phase not converged (%.2f deg > %.2f)" % (abs(meas), STUD_FINAL_MAX_DEG), "stud")
         self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): %s deg\nCOMPLETE (done <= %.2f deg%s)"
                                 % (seq(), STUD_DONE_DEG, (", searched %+.0f" % searched) if searched else
                                    (", no rotation" if len(hist) == 1 else "")))
@@ -440,6 +482,7 @@ class AlignSteps:
                 meas, sdiag = out["meas"], out["diag"]
             except RuntimeError as error:                                 # 계산 실패 = 스터드를 못 본 것과 같게
                 meas, sdiag = None, {"vision_error": str(error)}
+        self.last_stud_diag = dict(sdiag)
         true = float(self.phase_error())                                  # 평가용 정답
         self.event("hub_shot", ok=True, image=base+"_marked.png", depth_range_mm=[round(lo*1000), round(hi*1000)],
                    stud_depth_vs_true_mm=seen, phase_meas_deg=None if meas is None else round(meas, 3),
