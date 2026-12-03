@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 로봇 제어</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .arms { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 12px; }
+  .arms .card { min-height: 0; overflow: hidden; }
+  .jt td, .jt th { padding: 4px 8px; }
+  .spark { width: 150px; height: 22px; display: block; }
+  .bar { position: relative; height: 10px; width: 90px; background: var(--well); border-radius: 3px; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div class="toolbar">
+    <div><button class="btn" id="reset" type="button">최대값 다시 재기</button><span class="muted">화면 안 기록만 지운다. 로봇에 명령을 보내지 않는다.</span></div>
+    <span class="muted">실시간 &lt;kind&gt;_robot/&lt;side&gt;/joint_states 50 Hz · 각도는 회전 관절 기준 ° · 힘은 Isaac이 주는 값 그대로</span>
+  </div>
+  <div class="arms" id="arms"></div>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, empty } = CT;
+const ARM_KO = { mount_left: "좌측 장착", mount_right: "우측 장착", fasten_left: "좌측 체결", fasten_right: "우측 체결" };
+const ORDER = ["mount_left", "mount_right", "fasten_left", "fasten_right"];
+const deg = (r) => (r == null ? "—" : ((r * 180) / Math.PI).toFixed(1));
+const n2 = (v) => (v == null ? "—" : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
+
+function spark(hist, i) {
+  const v = hist.map((h) => h.pos[i]).filter((x) => x != null);
+  if (v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
+  const pts = v.map((x, k) => `${((150 * k) / (v.length - 1)).toFixed(1)},${(20 - (18 * (x - lo)) / span).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 150 22"><polyline points="${pts}" fill="none" stroke="var(--wait)" stroke-width="1.5"/></svg>`;
+}
+
+function card(id, a) {
+  if (!a) return `<section class="card"><h2>${ARM_KO[id]}</h2>${empty("joint_states 미수신")}</section>`;
+  const emax = Math.max(1e-6, ...a.max_eff);
+  const rows = a.names.map((n, i) => `<tr><td>${esc(n)}</td><td class="r num">${deg(a.pos[i])}</td><td>${spark(a.hist, i)}</td>
+    <td class="r num">${n2(a.vel[i])}</td><td class="r num">${n2(a.max_vel[i])}</td>
+    <td class="r num"><span class="bar"><i style="width:${(100 * Math.abs(a.eff[i] ?? 0)) / emax}%;background:var(--wait)"></i></span>${n2(a.eff[i])}</td>
+    <td class="r num">${n2(a.max_eff[i])}</td></tr>`).join("");
+  const stale = a.age_s > 2;
+  return `<section class="card"><h2>${ARM_KO[id]} <span class="note ${stale ? "t-stall" : ""}">${stale ? `${a.age_s} s 전 마지막 수신` : `관절 ${a.names.length}개 · 수신 중`}</span></h2>
+    <div class="scroll"><table class="tbl jt"><thead><tr><th>관절</th><th class="r">각도 °</th><th>최근 ${30} s</th><th class="r">속도</th><th class="r">최대</th><th class="r">힘</th><th class="r">최대</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+
+async function load() {
+  const d = await CT.get("/api/live/joints");
+  if (d.error) { $("arms").innerHTML = empty(d.error); return; }
+  const by = Object.fromEntries(d.arms.map((a) => [a.arm, a]));
+  $("arms").innerHTML = ORDER.map((id) => card(id, by[id])).join("");
+}
+$("reset").onclick = async () => { await CT.post("/api/live/joints/reset"); load(); };
+CT.start();
+load();
+setInterval(load, 1000);
+</script>
+</body>
+</html>

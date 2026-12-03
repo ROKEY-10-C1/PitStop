@@ -1,6 +1,6 @@
 # 관제 실시간 시험판
 
-관리자 메뉴 4개(종합 관제·생산 실적·품질 관리·장애 관리)를 실제 ROS 토픽과 중앙 DB로 움직인다. 개발자 메뉴는 아직 와이어프레임이다.
+관리자 메뉴 4개와 개발자 메뉴 7개를 실제 ROS 토픽과 중앙 DB로 움직인다. 머리줄의 "관리자 | 개발자"로 메뉴 묶음을 바꾼다.
 
 | 페이지 | 데이터 | 갱신 |
 |---|---|---|
@@ -8,6 +8,15 @@
 | `alarms.html` 장애 관리 | ROS 토픽 → `/api/alarms`(발생·확인·해제 기록은 서버 메모리, 최근 200건) | 1 s |
 | `production.html` 생산 실적 | 중앙 DB `runs`·`step_results` → `/api/production?period=today\|7d\|all` | 15 s |
 | `quality.html` 품질 관리 | 중앙 DB `wheel_results`·`tire_inspections`·`step_results` → `/api/quality` | 15 s |
+| `process.html` 공정 분석 | DB `step_results` → `/api/process/timeline?run=`, `/api/process/stats` (장치별 간트, 병목 경로 추정, 단계 p50·p95와 정체 기준 비교) | 선택 시 |
+| `robot.html` 로봇 제어 | 실시간 `<kind>_robot/<side>/joint_states` → `/api/live/joints` (각도·속도·힘, 최근 30 s, 최대값) | 1 s |
+| `vision.html` 비전 분석 | DB `tire_inspections`·`step_results`(fail:vision) → `/api/vision`, 실시간 `/cn7_vision/result` → `/api/live/vision` | 2 s |
+| `precision.html` 정밀도 분석 | 체결: 실시간 체결 feedback `ctrl` → `/api/live/precision`(허용치는 `wheel_fasten_sim/config.py` Settings), 도킹: DB `events.work_station`, 장착: 데이터 없음 | 2 s |
+| `amr.html` AMR 분석 | DB `events`(amr·safety·work_station) → `/api/amr`, `/api/amr/safety?run=` | 선택 시 |
+| `experiment.html` 실험 및 비교 | DB `step_results` 두 실행 → `/api/experiment/compare?a=&b=` | 선택 시 |
+| `diagnostics.html` 시스템 진단 | 구독 토픽 수신 주기 → `/api/live/topics`, DB 상태·ROS 환경 → `/api/diag` | 2 s · 15 s |
+
+실시간 개발자 값(관절·체결 측정·비전 응답·토픽 주기)은 `live.py`가 서버 메모리에 모은다. 서버를 켠 뒤부터만 보인다.
 
 ## 페이지 공통 규칙
 
@@ -54,6 +63,8 @@
 ros_set && export ROS_DOMAIN_ID=177
 export CELL_DB_URL=…                           # 생산 실적·품질 관리용(docs/DB_ACCESS.md). 없으면 두 페이지가 "DB를 읽지 못했습니다"를 보인다
 python3 control_tower/app/server.py            # → http://127.0.0.1:8770/
+# 셀이 도는 중에 DB 페이지만 볼 때(토픽을 하나도 만들지 않는다)
+python3 control_tower/app/server.py --no-ros --port 8771
 
 # 터미널 2: 가짜 셀 (4배속, 반복)
 ros_set && export ROS_DOMAIN_ID=177
@@ -76,8 +87,9 @@ python3 control_tower/app/server.py
 - 확인함: 장착·체결 카드 단계와 경과, 캐리지 실제 x와 목표(점선), 작업 중 팔, 바퀴 상태 색(가조립 파랑·체결 초록), 공정 진행 칸, 정체 알림이 "장애 관리" 옆에 뜨고 KPI·카드가 정체색으로 바뀌는 것.
 - 장애 관리: `--stall`에서 체결 캐리지 정체 알람 하나(그 뒤 체결 재장전은 같은 원인이라 따로 띄우지 않음), `--fail`에서 RR 체결 작업 중단 알람과 원인·대응·공정 영향, 확인 → 해제 기록. 종합 관제에서 실패 바퀴 카드·진행 칸이 빨강.
 - 생산 실적·품질 관리: 중앙 DB(실행 49건, 2026-12-03 10:05까지)로 오늘·전체 조회, 중단 실행의 멈춘 곳(재시도 응답 제외 마지막 실패) 표시. 조회 0.1 s.
-- 모델 시험 12건 통과.
-- 미검증: 실제 Isaac 셀 연결, AMR 안전 정지·일시정지 알림 화면, 브라우저 클릭(기간 탭·확인 버튼)은 화면 캡처로만 확인.
+- 개발자 DB 페이지(공정 분석·AMR 분석·실험 및 비교·비전 분석의 DB 부분·시스템 진단의 DB 부분): `--no-ros`로 중앙 DB에 붙여 화면 확인. 예: 실행 #48은 셀 작업 191 s 중 AMR 입고 107 s와 타이어 대기 99 s가 병목 경로에 나온다.
+- 시험 16건 통과(모델 12, live 4).
+- 미검증: 개발자 실시간 칸(로봇 제어 관절, 정밀도 체결 측정, 비전 서비스 ms, 토픽 주기)은 셀이 도는 동안 붙지 않아 화면으로 확인하지 못했다. 실제 Isaac 셀 연결, AMR 안전 정지·일시정지 알림 화면, 브라우저 클릭(기간 탭·확인 버튼)은 화면 캡처로만 확인.
 
 ## 알려진 한계
 
@@ -86,5 +98,8 @@ python3 control_tower/app/server.py
 - 종합 관제의 완료 사이클·성공률은 `/cell/order_state`의 최근 10건 기준이다. 하루 누적은 생산 실적 페이지(DB)에 있다.
 - 알람 이력은 서버를 다시 켜면 사라진다(DB에 알람 표가 없다). `events` 표의 safety·fault 기록은 아직 장애 관리에 붙이지 않았다.
 - DB `step_results.metrics`가 비어 있어 체결 위치 오차·장착 정렬 오차 같은 정밀 품질 지표는 품질 관리에 없다.
+- 도킹 정밀도는 기록된 정차 pose 기준이라 시뮬레이션에서는 거의 0이다. 장착 정밀도는 장착 feedback에 측정값이 없어 비어 있다.
+- 로봇 제어의 각도는 회전 관절로 보고 °로 바꾼다. 힘(effort)이 구동 토크인지는 아직 확인하지 않았다(7.4).
+- 시스템 진단에 `/amr_2`, `/amr_3`가 미수신으로 보이는 것은 `amr_topics()`가 3대를 구독하지만 지금 그래프는 1대(`AMR_K = 1`)이기 때문이다.
 - 바퀴의 "재전송 평균"은 대부분 타이어가 오기 전 장착 명령을 다시 보낸 횟수(`not_at_pick`)다.
 - 정체 기준(`STALL_LIMIT_S`)은 임시값이다. DB `step_results`의 p95로 바꿀 예정.

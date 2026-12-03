@@ -22,10 +22,15 @@ import rclpy  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
 from rosgraph_msgs.msg import Clock  # noqa: E402
+from sensor_msgs.msg import JointState  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 
 from cn7_common.amr_topics import amr_topics  # noqa: E402
+from cn7_common.contract import robot_slots  # noqa: E402
+from cn7_common.vision_service.contract import RESULT_TOPIC as VISION_RESULT  # noqa: E402
+from live import Live  # noqa: E402
 from model import CellModel  # noqa: E402
+from tire_anomaly.inspection.contract import EVENT_TOPIC as TIRE_EVENT, VERDICT_TOPIC as TIRE_VERDICT  # noqa: E402
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
 
@@ -36,23 +41,60 @@ def subscribed_topics(model):
     out += [(t, False) for t in amr_topics("feedback")]
     out += [(t, True) for t in amr_topics("safety")]
     out += [("/cell/order_state", True), ("/cell/hold_state", True)]
+    out += [(VISION_RESULT, False), (TIRE_VERDICT, False), (TIRE_EVENT, False)]
     return out
 
 
+def expected_topics(model):
+    """진단 표에 늘 보일 토픽과 기대 주기. 오지 않는 토픽도 '미수신'으로 보이게 한다."""
+    exp = {t: None for t, _ in subscribed_topics(model)}
+    exp.update({t: (10 if t.endswith("/feedback") else None) for t in model.topic_slot})
+    exp.update({t: 50 for t in joint_topics().values()})
+    exp["/clock"] = None
+    return exp
+
+
+def joint_topics():
+    """팔 4대(장착·체결 좌우)의 joint_states. 레일은 관절이 없다."""
+    return {name: "/" + state.rsplit("/", 1)[0] + "/joint_states"
+            for name, (cmd, state) in robot_slots().items() if not name.startswith("rail")}
+
+
 class Listener(Node):
-    def __init__(self, model, lock):
+    def __init__(self, model, lock, live):
         super().__init__("cn7_control_tower")
-        self.model, self.lock = model, lock
+        self.model, self.lock, self.live = model, lock, live
         for topic, latched in subscribed_topics(model):
             self.create_subscription(String, topic, partial(self.on_text, topic), LATCHED if latched else 10)
+        for arm, topic in joint_topics().items():
+            self.create_subscription(JointState, topic, partial(self.on_joint, arm, topic), 10)
         self.create_subscription(Clock, "/clock", self.on_clock, 10)
 
     def on_text(self, topic, msg):
         with self.lock:
+            self.live.seen(topic)
+            if topic == VISION_RESULT:
+                return self.live.on_vision(msg.data)
+            if topic in (TIRE_VERDICT, TIRE_EVENT):
+                return
             self.model.ingest(topic, msg.data)
+            slot = self.model.topic_slot.get(topic)
+            if slot and slot[1] == "feedback" and slot[0].startswith("fasten"):
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    return
+                self.live.on_fasten_feedback(slot[0], data, self.model.order_id, self.model.sim_t)
+
+    def on_joint(self, arm, topic, msg):
+        with self.lock:
+            self.live.seen(topic)
+            self.live.on_joint(arm, msg.name, msg.position, msg.velocity, msg.effort,
+                               msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9)
 
     def on_clock(self, msg):
         with self.lock:
+            self.live.seen("/clock")
             self.model.on_clock(msg.clock.sec + msg.clock.nanosec * 1e-9)
 
 
@@ -67,7 +109,7 @@ def load_api():
     return routes
 
 
-def make_handler(model, lock, routes):
+def make_handler(model, lock, routes, live=None):
     from urllib.parse import parse_qs, urlparse
 
     class Handler(SimpleHTTPRequestHandler):
@@ -91,6 +133,12 @@ def make_handler(model, lock, routes):
             if url.path == "/api/alarms":
                 with lock:
                     return self.send_json(model.alarm_view())
+            if url.path.startswith("/api/live/") and live is not None:
+                name = url.path.rsplit("/", 1)[1]
+                with lock:
+                    view = {"topics": lambda: {"topics": live.topic_view(expected_topics(model)), "since": live.started},
+                            "joints": live.joint_view, "precision": live.precision_view, "vision": live.vision_view}.get(name)
+                    return self.send_json(view() if view else {"error": "없는 이름"}, 200 if view else 404)
             if url.path in routes:
                 query = {k: v[-1] for k, v in parse_qs(url.query).items()}
                 try:
@@ -102,6 +150,10 @@ def make_handler(model, lock, routes):
         def do_POST(self):
             # 관제 화면 안의 기록(알람 확인)만 받는다. 셀에는 아무것도 보내지 않는다.
             parts = urlparse(self.path).path.strip("/").split("/")
+            if parts == ["api", "live", "joints", "reset"] and live is not None:
+                with lock:
+                    live.reset_joint_peaks()
+                return self.send_json({"ok": True})
             if len(parts) == 4 and parts[:2] == ["api", "alarms"] and parts[3] == "ack" and parts[2].isdigit():
                 with lock:
                     return self.send_json({"ok": model.ack(int(parts[2]))})
@@ -116,11 +168,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--bind", default="127.0.0.1")
+    ap.add_argument("--no-ros", action="store_true", help="토픽을 받지 않고 DB 페이지만 띄운다(셀이 도는 중 화면 확인용)")
     args = ap.parse_args()
-    model, lock = CellModel(), threading.Lock()
+    model, lock, live = CellModel(), threading.Lock(), Live()
+    if args.no_ros:
+        httpd = ThreadingHTTPServer((args.bind, args.port), make_handler(model, lock, load_api(), live))
+        print("관제 화면 http://%s:%d/ (ROS 끔: 실시간 칸은 비어 있다)" % (args.bind, args.port), flush=True)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return
     rclpy.init()
-    node = Listener(model, lock)
-    httpd = ThreadingHTTPServer((args.bind, args.port), make_handler(model, lock, load_api()))
+    node = Listener(model, lock, live)
+    httpd = ThreadingHTTPServer((args.bind, args.port), make_handler(model, lock, load_api(), live))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     node.get_logger().info("관제 화면 http://%s:%d/ (도메인 %s, 수신 전용)" % (args.bind, args.port, os.environ.get("ROS_DOMAIN_ID", "0")))
     try:

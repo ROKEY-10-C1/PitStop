@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 공정 분석</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .gantt { position: relative; display: flex; flex-direction: column; gap: 4px; }
+  .lane { display: flex; align-items: center; gap: 10px; height: 26px; }
+  .lane .nm { flex: 0 0 150px; font-size: 14px; color: var(--sub); white-space: nowrap; }
+  .lane .bz { flex: 0 0 64px; font-size: 14px; color: var(--dim); text-align: right; }
+  .lane .tr { flex: 1 1 auto; position: relative; height: 100%; background: var(--well); border-radius: 4px; }
+  .bar { position: absolute; top: 3px; bottom: 3px; border-radius: 3px; min-width: 2px; }
+  .bar.work { background: var(--wait); }
+  .bar.move { background: var(--muted); }
+  .bar.wait { background: repeating-linear-gradient(135deg, var(--stall) 0 4px, transparent 4px 8px); opacity: .8; }
+  .bar.fail { background: var(--fault); }
+  .bar.crit { box-shadow: 0 0 0 2px var(--text); z-index: 2; }
+  .axis { display: flex; gap: 10px; }
+  .axis .tr { flex: 1 1 auto; position: relative; height: 18px; margin-left: 160px; margin-right: 74px; }
+  .axis span { position: absolute; font-size: 14px; color: var(--dim); transform: translateX(-50%); }
+  .legend { display: flex; gap: 16px; font-size: 14px; color: var(--muted); }
+  .legend i { display: inline-block; width: 18px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+  #tip { position: fixed; pointer-events: none; background: var(--surf2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 14px; display: none; z-index: 9; }
+  .crit-list .it { display: flex; gap: 10px; font-size: 14px; padding: 3px 0; border-bottom: 1px solid var(--surf2); }
+  .crit-list .tm { flex: 0 0 110px; color: var(--dim); }
+  .crit-list .du { margin-left: auto; color: var(--sub); }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div class="toolbar">
+    <div><span class="muted">실행</span><span id="pick"></span></div>
+    <span class="muted">중앙 DB step_results · sim s</span>
+  </div>
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">사이클</span><span id="kCycle" class="val">—</span><span class="sub">실행 시작 → 충전 복귀</span></div>
+    <div class="kpi"><span class="lbl">셀 작업</span><span id="kCell" class="val">—</span><span class="sub">첫 로봇·캐리지 동작 → 마지막</span></div>
+    <div class="kpi"><span class="lbl">B 도킹 유지</span><span id="kDock" class="val">—</span><span class="sub">차가 셀에 서 있는 시간</span></div>
+    <div class="kpi"><span class="lbl">타이어 대기</span><span id="kWait" class="val">—</span><span class="sub">타이어 오기 전 재전송 구간 합</span></div>
+    <div class="kpi"><span class="lbl">실패 단계</span><span id="kFail" class="val">—</span><span class="sub">재시도 응답 제외</span></div>
+  </section>
+  <section class="card" style="flex: 0 0 auto">
+    <h2>장치별 시간표 <span class="legend">
+      <span><i style="background: var(--wait)"></i>로봇 작업</span><span><i style="background: var(--muted)"></i>이동(AMR·캐리지)</span>
+      <span><i style="background: repeating-linear-gradient(135deg, var(--stall) 0 4px, transparent 4px 8px)"></i>타이어 대기</span>
+      <span><i style="background: var(--fault)"></i>실패</span><span><i style="box-shadow: 0 0 0 2px var(--text)"></i>병목 경로(추정)</span>
+      <span class="muted">오른쪽 숫자 = 바쁜 시간</span></span></h2>
+    <div id="gantt" class="gantt"></div>
+    <div class="axis"><div class="tr" id="axis"></div></div>
+  </section>
+  <div class="row" style="flex: 1 1 auto; min-height: 0">
+    <section class="card" style="flex: 0 0 520px"><h2>병목 경로 <span class="note">마지막 작업에서 거꾸로 이은 추정</span></h2><div id="crit" class="crit-list scroll"></div></section>
+    <section class="card"><h2>단계별 시간 <span class="note">성공 실행 전체 · 좌우 중 느린 쪽 · 정체 기준과 비교</span></h2><div id="stats" class="scroll"></div></section>
+  </div>
+</div>
+<div id="tip"></div>
+<script src="common.js"></script>
+<script>
+const { $, esc, table, empty } = CT;
+const MOVE = new Set(["inbound", "cell_work", "outbound", "return", "P+:move", "P0:move", "F:move", "R:move"]);
+const s1 = (v) => (v == null ? "—" : `${v.toFixed(1)} s`);
+
+function draw(d) {
+  if (d.error) { $("gantt").innerHTML = empty(d.error); return; }
+  const k = d.kpi, end = Math.max(1, d.end);
+  $("kCycle").textContent = s1(k.cycle_s);
+  $("kCell").textContent = s1(k.cell_s);
+  $("kDock").textContent = s1(k.dock_s);
+  $("kWait").textContent = s1(k.tire_wait_s);
+  $("kWait").className = "val" + (k.tire_wait_s > 30 ? " t-stall" : "");
+  $("kFail").textContent = `${k.fails} 건`;
+  $("kFail").className = "val" + (k.fails ? " t-fault" : "");
+  const crit = new Set(d.critical.filter((c) => c.lane).map((c) => `${c.lane}|${c.start}`));
+  const x = (t) => `${(100 * t) / end}%`;
+  $("gantt").innerHTML = d.lanes.map((l) => `<div class="lane"><span class="nm">${esc(l.name)}</span><span class="tr">${
+    d.bars.filter((b) => b.lane === l.id).map((b) => {
+      const cls = b.fail ? "fail" : b.wait ? "wait" : MOVE.has(b.step) ? "move" : "work";
+      const tip = `${l.name} ${b.wheel} ${b.label}${b.wait ? ` (재전송 ${b.attempt}회)` : ""} · ${b.start.toFixed(1)} → ${b.end.toFixed(1)} s (${(b.end - b.start).toFixed(1)} s)${b.code ? " · " + b.code : ""}`;
+      return `<i class="bar ${cls}${crit.has(`${b.lane}|${b.start}`) ? " crit" : ""}" style="left:${x(b.start)};width:${x(b.end - b.start)}" data-tip="${esc(tip)}"></i>`;
+    }).join("")}</span><span class="bz num">${l.busy_s.toFixed(0)} s</span></div>`).join("");
+  const step = end > 300 ? 60 : end > 120 ? 30 : 10;
+  let ax = "";
+  for (let t = 0; t <= end; t += step) ax += `<span class="num" style="left:${x(t)}">${t}</span>`;
+  $("axis").innerHTML = ax;
+  $("crit").innerHTML = d.critical.length ? d.critical.map((c) => `<div class="it"><span class="tm num">${c.start.toFixed(1)} → ${c.end.toFixed(1)}</span>
+    <span class="${c.lane ? "" : "t-stall"}">${esc(c.lane ? (d.lanes.find((l) => l.id === c.lane) || {}).name + " · " + c.label : c.label)}</span>
+    <span class="du num">${(c.end - c.start).toFixed(1)} s</span></div>`).join("") : empty("경로 없음");
+}
+
+async function stats() {
+  const d = await CT.get("/api/process/stats");
+  if (d.error) { $("stats").innerHTML = empty(d.error); return; }
+  $("stats").innerHTML = table(["장치", "단계", "건", "p50", "p95", "최대", "정체 기준"], d.steps.map((m) => {
+    const over = m.limit != null && m.p95 > m.limit;
+    return [esc(m.kind), esc(m.step), m.n, s1(m.p50), s1(m.p95), s1(m.max),
+      m.limit == null ? '<span class="muted">—</span>' : `<span class="${over ? "t-stall" : ""}">${m.limit} s${over ? " · p95 초과" : ""}</span>`];
+  }), [2, 3, 4, 5, 6]);
+}
+
+document.addEventListener("mousemove", (e) => {
+  const t = e.target.dataset && e.target.dataset.tip, tip = $("tip");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.textContent = t;
+  tip.style.display = "block";
+  tip.style.left = `${Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)}px`;
+  tip.style.top = `${e.clientY + 14}px`;
+});
+
+CT.start();
+CT.runPicker($("pick"), async (id) => draw(await CT.get(`/api/process/timeline?run=${id}`)), "ended");
+stats();
+</script>
+</body>
+</html>

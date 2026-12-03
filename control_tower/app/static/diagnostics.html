@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 시스템 진단</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">ROS 2 토픽</span><span id="kTop" class="val">—</span><span id="kTopSub" class="sub">받는 중 / 구독</span></div>
+    <div class="kpi"><span class="lbl">느린 토픽</span><span id="kSlow" class="val">—</span><span class="sub">기대 주기의 절반 아래</span></div>
+    <div class="kpi"><span class="lbl">중앙 DB</span><span id="kDb" class="val">—</span><span id="kDbSub" class="sub">응답 시간</span></div>
+    <div class="kpi"><span class="lbl">마지막 실행 기록</span><span id="kRun" class="val">—</span><span id="kRunSub" class="sub">collector가 runs에 쓴 시각</span></div>
+  </section>
+  <div class="row" style="flex: 1 1 auto; min-height: 0">
+    <section class="card" style="flex: 1.4 1 0"><h2>토픽 수신 <span class="note">이 서버가 구독하는 토픽 · 주기는 최근 10 s</span></h2><div id="topics" class="scroll"></div></section>
+    <div style="display: flex; flex-direction: column; gap: 12px; flex: 1 1 0; min-height: 0">
+      <section class="card"><h2>이 서버의 ROS 환경</h2><div id="env"></div></section>
+      <section class="card"><h2>중앙 DB 표 <span class="note" id="dbver"></span></h2><div id="tables"></div></section>
+      <section class="card" style="flex: 1 1 auto; min-height: 0"><h2>최근 실행 기록 <span class="note">runs · 원본 MCAP은 MinIO(읽기 키 필요)</span></h2><div id="runs" class="scroll"></div></section>
+    </div>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, table, empty, pill } = CT;
+const ago = (iso) => {
+  if (!iso) return "—";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  return s < 90 ? `${s.toFixed(0)} s 전` : s < 5400 ? `${(s / 60).toFixed(0)}분 전` : s < 172800 ? `${(s / 3600).toFixed(1)}시간 전` : `${(s / 86400).toFixed(0)}일 전`;
+};
+
+async function topics() {
+  const d = await CT.get("/api/live/topics");
+  if (d.error) return;
+  const ts = d.topics, on = ts.filter((t) => t.age_s != null && t.age_s < 5);
+  const slow = ts.filter((t) => t.expect_hz && t.hz != null && t.hz < t.expect_hz / 2);
+  $("kTop").textContent = `${on.length} / ${ts.length}`;
+  $("kTop").className = "val" + (on.length ? "" : " t-stall");
+  $("kTopSub").textContent = "최근 5 s 안에 받은 토픽 / 구독";
+  $("kSlow").textContent = `${slow.length} 개`;
+  $("kSlow").className = "val" + (slow.length ? " t-stall" : "");
+  const state = (t) => (t.n === 0 ? pill("미수신", "none") : t.age_s > 5 ? pill("끊김", "stall")
+    : t.expect_hz && t.hz != null && t.hz < t.expect_hz / 2 ? pill("느림", "stall") : pill("정상", "ok"));
+  ts.sort((a, b) => (a.n === 0) - (b.n === 0) || a.topic.localeCompare(b.topic));
+  $("topics").innerHTML = table(["토픽", "상태", "받은 수", "주기 Hz", "기대", "마지막"],
+    ts.map((t) => [`<span class="num">${esc(t.topic)}</span>`, state(t), t.n, t.hz ?? "—", t.expect_hz ?? "—", t.age_s == null ? "—" : `${t.age_s} s 전`]), [2, 3, 4, 5]);
+}
+
+async function db() {
+  const d = await CT.get("/api/diag");
+  $("env").innerHTML = Object.entries(d.env || {}).map(([k, v]) => `<div class="kv"><span class="num">${k}</span><span class="num">${esc(v ?? "(없음)")}</span></div>`).join("");
+  if (!d.db || !d.db.ok) {
+    $("kDb").textContent = "끊김";
+    $("kDb").className = "val t-fault";
+    $("kDbSub").textContent = d.db ? d.db.error : (d.error || "");
+    $("tables").innerHTML = empty("DB를 읽지 못했습니다");
+    return;
+  }
+  $("kDb").textContent = `${d.db.ping_ms} ms`;
+  $("kDb").className = "val" + (d.db.ping_ms > 200 ? " t-stall" : "");
+  $("kDbSub").textContent = "응답 시간 · 연결됨";
+  $("dbver").textContent = d.db.version;
+  const last = d.runs[0];
+  $("kRun").textContent = last ? ago(last.started_at) : "—";
+  $("kRunSub").textContent = last ? `#${last.run_no} · ${last.host} · ${last.result ?? "진행 중"}` : "기록 없음";
+  $("tables").innerHTML = table(["표", "행 수", "마지막"], d.tables.map((t) => [`<span class="num">${t.table}</span>`, t.n, t.last ? ago(t.last) : "—"]), [1]);
+  $("runs").innerHTML = table(["실행", "PC", "시작", "결과", "기록 수"], d.runs.map((r) => [`#${r.run_no}`, esc(r.host), r.started_at ? r.started_at.slice(5, 16).replace("T", " ") : "—",
+    esc(r.result ?? "진행 중"), r.counts ? Object.entries(r.counts).map(([k, v]) => `${k} ${v}`).join(" · ") : "—"]));
+}
+
+CT.start();
+topics();
+db();
+setInterval(topics, 2000);
+setInterval(db, 15000);
+</script>
+</body>
+</html>

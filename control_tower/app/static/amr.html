@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · AMR 분석</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .legs { display: flex; flex-direction: column; gap: 6px; }
+  .rrow { display: flex; align-items: center; gap: 10px; font-size: 14px; height: 22px; }
+  .rrow .lb { flex: 0 0 120px; color: var(--sub); white-space: nowrap; }
+  .rrow .tr { flex: 1 1 auto; display: flex; height: 16px; background: var(--well); border-radius: 4px; overflow: hidden; }
+  .rrow .tr i { display: block; height: 100%; border-right: 1px solid var(--bg); }
+  .rrow .vl { flex: 0 0 70px; text-align: right; color: var(--sub); }
+  .key { display: flex; gap: 14px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+  .key i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .strip { position: relative; height: 28px; background: var(--well); border-radius: 4px; }
+  .strip i { position: absolute; top: 0; bottom: 0; }
+  .strip b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); }
+  .ticks { position: relative; height: 18px; }
+  .ticks span { position: absolute; font-size: 14px; color: var(--dim); transform: translateX(-50%); white-space: nowrap; }
+  .tbl tr.click:hover td { background: var(--surf2); }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div class="toolbar">
+    <div class="tabs" id="period"><button data-p="today" type="button">오늘</button><button data-p="7d" type="button">최근 7일</button><button data-p="all" class="on" type="button">전체</button></div>
+    <span class="muted">중앙 DB events(amr · safety · work_station) · sim s</span>
+  </div>
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">입고 주행 평균</span><span id="kDrive" class="val">—</span><span class="sub">차를 든 뒤 → B 도킹 · 성공 실행</span></div>
+    <div class="kpi"><span class="lbl">안전 정지</span><span id="kStops" class="val">—</span><span id="kStopsSub" class="sub">실행당 평균</span></div>
+    <div class="kpi"><span class="lbl">가장 가까운 접근</span><span id="kNear" class="val">—</span><span class="sub">보호 정지 때 장애물 거리 최소</span></div>
+    <div class="kpi"><span class="lbl">도킹 위치 차이 최대</span><span id="kDock" class="val">—</span><span id="kDockSub" class="sub">기록 pose − 목표 x</span></div>
+  </section>
+  <div class="row" style="flex: 0 0 auto">
+    <section class="card" style="flex: 0 0 500px"><h2>구간 평균 <span class="note">성공 실행 평균 · 최대</span></h2><div id="legs" class="legs"></div></section>
+    <section class="card"><h2>실행별 구간 <span class="note">최근 7건 · 클릭하면 아래 안전 기록</span></h2><div id="key" class="key"></div><div id="per" class="legs"></div></section>
+  </div>
+  <section class="card" style="flex: 0 0 auto"><h2><span>안전 상태 <span id="sRun" class="muted"></span></span>
+    <span class="key"><span><i style="background: var(--ok)"></i>통과</span><span><i style="background: var(--stall)"></i>감속</span><span><i style="background: var(--safety)"></i>보호 정지</span><span><i style="background: var(--text); width: 3px"></i>도킹·해제</span></span></h2>
+    <div id="strip" class="strip"></div><div id="ticks" class="ticks"></div></section>
+  <section class="card" style="flex: 1 1 auto; min-height: 0"><h2>실행별 기록 <span class="note">도킹 차이는 기록된 정차 pose 기준(시뮬레이션 정차라 거의 0)</span></h2><div id="tbl" class="scroll"></div></section>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, table, empty, pill } = CT;
+const LEG_C = ["var(--muted)", "var(--wait)", "var(--ok)", "var(--safety)", "var(--dim)"];
+let period = "all", data = null;
+const s1 = (v) => (v == null ? "—" : `${v.toFixed(1)} s`);
+
+function render(d) {
+  data = d;
+  if (d.error) { $("tbl").innerHTML = empty("DB를 읽지 못했습니다: " + d.error); return; }
+  const k = d.kpi;
+  $("kDrive").textContent = s1(k.mean_drive_s);
+  $("kStops").textContent = k.stops_per_run == null ? "—" : `${k.stops_per_run} 회`;
+  $("kStopsSub").textContent = `실행당 평균 · 정지 시간 ${s1(k.stop_s_per_run)}`;
+  $("kNear").textContent = k.nearest_m == null ? "—" : `${k.nearest_m.toFixed(2)} m`;
+  const dm = d.docks.reduce((m, x) => Math.max(m, Math.hypot(x.dx_mm, x.dy_mm)), 0);
+  $("kDock").textContent = d.docks.length ? `${dm.toFixed(2)} mm` : "—";
+  $("kDockSub").textContent = `${d.docks.length}회 · 목표 x ${d.dock_target.x.toFixed(2)} m, y 0`;
+  const lmax = Math.max(1, ...d.legs.map((l) => l.mean || 0));
+  $("legs").innerHTML = d.legs.map((l, i) => `<div class="rrow"><span class="lb" title="${esc(l.name)}">${esc(l.name.split(" · ")[0])}</span>
+    <span class="tr"><i style="width:${(100 * (l.mean || 0)) / lmax}%;background:${LEG_C[i]}"></i></span>
+    <span class="vl num" style="flex-basis:150px">${s1(l.mean)} <span class="muted">최대 ${l.max == null ? "—" : l.max.toFixed(0)}</span></span></div>`).join("");
+  $("key").innerHTML = d.legs.map((l, i) => `<span><i style="background:${LEG_C[i]}"></i>${esc(l.name)}</span>`).join("");
+  const recent = d.runs.slice(0, 7);
+  const tot = (r) => d.legs.reduce((s, l) => s + Math.min(r.legs[l.key] || 0, 400), 0);
+  const pmax = Math.max(1, ...recent.map(tot));
+  $("per").innerHTML = recent.map((r) => `<div class="rrow click" data-run="${r.run_id}" style="cursor:pointer"><span class="lb num">#${r.run_no} ${r.result === "ok" ? "" : '<span class="t-fault">중단</span>'}</span>
+    <span class="tr">${d.legs.map((l, i) => `<i title="${esc(l.name)} ${s1(r.legs[l.key])}" style="width:${(100 * Math.min(r.legs[l.key] || 0, 400)) / pmax}%;background:${LEG_C[i]}"></i>`).join("")}</span>
+    <span class="vl num">${s1(tot(r))}</span></div>`).join("");
+  $("tbl").innerHTML = table(["실행", "결과", "입고 주행", "도킹 유지", "출차·출고", "안전 정지", "정지 시간", "감속", "최소 거리", "도킹 Δx · Δy"],
+    d.runs.map((r) => [`#${r.run_no}`, pill(r.result === "ok" ? "성공" : "중단", r.result === "ok" ? "ok" : "fault"),
+      s1(r.legs["picked>docked"]), s1(r.legs["docked>undocked"]), s1(r.legs["undocked>placed"]), `${r.stops} 회`, s1(r.stop_s), `${r.slow} 회`,
+      r.nearest_m == null ? "—" : `${r.nearest_m.toFixed(2)} m`,
+      r.dock ? `${r.dock.dx_mm.toFixed(2)} · ${r.dock.dy_mm.toFixed(2)} mm` : "—"]), [2, 3, 4, 5, 6, 7, 8, 9]);
+  $("tbl").querySelectorAll("tbody tr").forEach((tr, i) => { tr.className = "click"; tr.dataset.run = d.runs[i].run_id; });
+  if (d.runs.length) safety(d.runs[0]);
+}
+
+async function safety(run) {
+  $("sRun").textContent = `· 실행 #${run.run_no}`;
+  const d = await CT.get(`/api/amr/safety?run=${run.run_id}`);
+  if (d.error || !d.events.length) { $("strip").innerHTML = ""; return; }
+  const ev = d.events, end = Math.max(...ev.map((e) => e.t), 1);
+  const C = { safety_clear: "var(--ok)", safety_slow: "var(--stall)", safety_stop: "var(--safety)" };
+  let html = "", cur = null;
+  const seg = (a, b, c) => `<i style="left:${(100 * a) / end}%;width:${(100 * (b - a)) / end}%;background:${c}"></i>`;
+  for (const e of ev) {
+    if (C[e.code]) { if (cur) html += seg(cur.t, e.t, C[cur.code]); cur = e; }
+    if (e.code === "docked" || e.code === "undocked") html += `<b style="left:${(100 * e.t) / end}%" title="${e.code === "docked" ? "도킹" : "해제"} ${e.t.toFixed(1)} s"></b>`;
+  }
+  if (cur) html += seg(cur.t, end, C[cur.code]);
+  $("strip").innerHTML = html;
+  const step = end > 300 ? 60 : 30;
+  let tk = "";
+  for (let t = 0; t <= end; t += step) tk += `<span class="num" style="left:${(100 * t) / end}%">${t}</span>`;
+  $("ticks").innerHTML = tk;
+}
+
+document.addEventListener("click", (e) => {
+  const r = e.target.closest("[data-run]");
+  if (r && data) safety(data.runs.find((x) => x.run_id === r.dataset.run));
+});
+async function load() {
+  try { render(await CT.get(`/api/amr?period=${period}`)); } catch (e) { render({ error: String(e) }); }
+}
+$("period").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  period = b.dataset.p;
+  for (const x of $("period").children) x.className = x === b ? "on" : "";
+  load();
+};
+CT.start();
+load();
+</script>
+</body>
+</html>

@@ -78,3 +78,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM P
 .tabs button { font: inherit; font-size: 15px; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
 .tabs button.on { background: var(--line); color: var(--text); }
 .c.fault { background: #3D2226; color: var(--fault); box-shadow: inset 0 0 0 1px var(--fault); }
+.mode { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin-right: 6px; }
+.mode a { padding: 4px 12px; font-size: 14px; color: var(--muted); text-decoration: none; }
+.mode a.on { background: var(--line); color: var(--text); }
+.sel { font: inherit; font-size: 15px; color: var(--text); background: var(--surf2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.toolbar > div { display: flex; gap: 10px; align-items: center; }

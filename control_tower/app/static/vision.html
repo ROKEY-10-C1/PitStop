@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 비전 분석</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .hist { display: flex; align-items: flex-end; gap: 6px; height: 190px; padding-top: 6px; }
+  .hist .b { flex: 1 1 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+  .hist .st { width: 100%; display: flex; flex-direction: column-reverse; border-radius: 3px; overflow: hidden; }
+  .hist .lb { font-size: 14px; color: var(--dim); }
+  .key { display: flex; gap: 14px; font-size: 14px; color: var(--muted); }
+  .key i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div class="toolbar">
+    <div class="tabs" id="period"><button data-p="today" type="button">오늘</button><button data-p="7d" type="button">최근 7일</button><button data-p="all" class="on" type="button">전체</button></div>
+    <span class="muted">타이어·실패: 중앙 DB · 처리 시간: 실시간 /cn7_vision/result(이 서버를 켠 뒤)</span>
+  </div>
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">타이어 판별</span><span id="kTire" class="val">—</span><span id="kTireSub" class="sub">배출구 카메라</span></div>
+    <div class="kpi"><span class="lbl">불량 판정의 NG 프레임 비율</span><span id="kNg" class="val">—</span><span class="sub">불량 타이어에서 불량으로 본 장 / 전체 장</span></div>
+    <div class="kpi"><span class="lbl">손목 카메라 인식 실패</span><span id="kVf" class="val">—</span><span class="sub">fail:vision · 장착 파지 · 체결</span></div>
+    <div class="kpi"><span class="lbl">비전 서비스 처리 p95</span><span id="kMs" class="val">—</span><span id="kMsSub" class="sub">인식 PC 계산 시간</span></div>
+  </section>
+  <div class="row" style="flex: 0 0 auto">
+    <section class="card" style="flex: 0 0 620px"><h2>타이어 판별 점수 분포 <span class="key"><span><i style="background: var(--ok)"></i>정상</span><span><i style="background: var(--fault)"></i>불량 배출</span></span></h2><div id="hist"></div>
+      <div class="muted" style="font-size: 14px">점수 0~1 · 두 색이 겹치는 구간이 판정 경계 근처다</div></section>
+    <section class="card"><h2>모델별 판정 <span class="note">tire_inspections.model</span></h2><div id="models"></div>
+      <h2 style="margin-top: 6px">손목 카메라 작업 성공 <span class="note">재시도 응답 제외</span></h2><div id="att"></div></section>
+  </div>
+  <div class="row" style="flex: 1 1 auto; min-height: 0">
+    <section class="card"><h2>비전 서비스 함수별 <span class="note">실시간 · 계산 ms</span></h2><div id="fns" class="scroll"></div></section>
+    <section class="card"><h2>최근 호출 <span class="note">최신 위</span></h2><div id="recent" class="scroll"></div></section>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, table, empty, pill, clock } = CT;
+let period = "all";
+const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(0)} %` : "—");
+
+async function db() {
+  const d = await CT.get(`/api/vision?period=${period}`);
+  if (d.error) { $("hist").innerHTML = empty("DB를 읽지 못했습니다: " + d.error); return; }
+  const k = d.kpi;
+  $("kTire").textContent = `${k.tires} 건`;
+  $("kTireSub").textContent = `시간 초과 ${k.timeouts}건 포함`;
+  $("kNg").textContent = k.ng_ratio == null ? "—" : `${k.ng_ratio} %`;
+  $("kVf").textContent = `${k.vision_fails} 건`;
+  $("kVf").className = "val" + (k.vision_fails ? " t-fault" : "");
+  const m = Math.max(1, ...d.bins.map((b) => b.pass + b.reject));
+  $("hist").innerHTML = `<div class="hist">${d.bins.map((b) => `<div class="b" title="${b.lo.toFixed(1)}~${(b.lo + 0.1).toFixed(1)} 정상 ${b.pass} · 불량 ${b.reject}">
+    <span class="lb num">${b.pass + b.reject || ""}</span>
+    <div class="st" style="height:${(100 * (b.pass + b.reject)) / m}%"><i style="flex:${b.pass};background:var(--ok)"></i><i style="flex:${b.reject};background:var(--fault)"></i></div>
+    <span class="lb num">${b.lo.toFixed(1)}</span></div>`).join("")}</div>`;
+  $("models").innerHTML = table(["모델", "정상", "불량", "시간 초과"], d.models.map((x) => [`<span class="num">${esc(x.model)}</span>`, x.pass, x.reject, x.timeout]), [1, 2, 3]);
+  const STEP = { pick: "장착 파지(D405)", tighten: "체결(D455)" };
+  $("att").innerHTML = table(["장치", "작업", "시도", "성공률", "인식 실패"], d.attempts.map((a) => {
+    const f = d.fails.filter((x) => x.device === a.device && x.step === a.step).reduce((s, x) => s + x.n, 0);
+    return [esc(a.device), STEP[a.step] || a.step, a.n, pct(a.ok, a.n), f ? `<span class="t-fault">${f}</span>` : "0"];
+  }), [2, 3, 4]);
+}
+
+async function live() {
+  const d = await CT.get("/api/live/vision");
+  if (d.error) return;
+  const all = d.fns.filter((f) => f.p95 != null);
+  const worst = all.reduce((a, f) => (a && a.p95 > f.p95 ? a : f), null);
+  $("kMs").textContent = worst ? `${worst.p95.toFixed(0)} ms` : "—";
+  $("kMsSub").textContent = worst ? `가장 느린 함수 ${worst.fn}` : "이 서버를 켠 뒤 호출 없음";
+  $("fns").innerHTML = d.fns.length ? table(["함수", "호출", "성공률", "p50 ms", "p95 ms", "최대 ms"],
+    d.fns.map((f) => [`<span class="num">${esc(f.fn)}</span>`, f.n, pct(f.ok, f.n), f.p50?.toFixed(0) ?? "—", f.p95?.toFixed(0) ?? "—", f.max?.toFixed(0) ?? "—"]), [1, 2, 3, 4, 5])
+    : empty("이 서버를 켠 뒤 비전 호출이 없습니다(셀이 체결·장착 촬영을 하면 생긴다)");
+  $("recent").innerHTML = d.recent.length ? table(["시각", "함수", "결과", "ms", "노드"], d.recent.map((v) => [clock(v.wall), `<span class="num">${esc(v.fn)}</span>`,
+    v.ok ? pill("성공", "ok") : `${pill("실패", "fault")} <span class="muted">${esc(v.error || "")}</span>`, v.ms?.toFixed(0) ?? "—", esc(v.node || "")]), [3]) : empty("호출 없음");
+}
+
+$("period").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  period = b.dataset.p;
+  for (const x of $("period").children) x.className = x === b ? "on" : "";
+  db();
+};
+CT.start();
+db();
+live();
+setInterval(live, 2000);
+</script>
+</body>
+</html>
