@@ -31,6 +31,7 @@ from common.amr_topics import AMR_COUNT, amr_topic  # noqa: E402
 
 LATCHED = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL, depth=1)
 POLL_S = .1
+AMR_SERVER_WAIT_S = 120.   # 주문을 받고 AMR 미션 서버(위치 잡힘)를 기다리는 최대 시간
 
 
 class Dispatcher(Node):
@@ -137,8 +138,16 @@ class Dispatcher(Node):
     def run_amr(self, gh, entry, task, slots):
         """AMR 작업 하나를 보내고 끝날 때까지 기다린다. 반환 (성공, 코드, 메시지)."""
         client = self.client(entry["amr_k"])
-        if not client.wait_for_server(10.):
-            return False, "error", "AMR %d 미션(/amr_task)이 없음" % entry["amr_k"]
+        # mission은 AMCL 위치가 잡혀야 주문 서버를 연다(Isaac Play 직후 수십 초). 그동안 기다린다(취소는 받음)
+        waited = 0.
+        while not client.wait_for_server(2.):
+            waited += 2.
+            if gh.is_cancel_requested:
+                return False, "canceled", "AMR %d 미션 대기 중 취소" % entry["amr_k"]
+            if waited >= AMR_SERVER_WAIT_S:
+                return False, "error", "AMR %d 미션(/amr_task)이 %.0f s 안에 준비되지 않음" % (entry["amr_k"], waited)
+            if waited % 10 < 2:
+                self.get_logger().info("AMR %d 미션 준비 대기 (%.0f s)" % (entry["amr_k"], waited))
 
         def fb(msg):
             f = msg.feedback
