@@ -92,6 +92,8 @@ class D405Rig:
 
 
 class GripperCamera:
+    """손목 D405 모델: 그리퍼에 고정된 렌더 카메라(RGB-D 1280×720). 찍는 순간에만 켜고(power), 렌더된 실제 영상을
+    측정 함수(WHEEL_MODE 휠 측정, stud_phase 스터드 위상)에 넘긴다."""
     def __init__(self, app, stage, label):
         import omni.replicator.core as rep
         import omni.usd

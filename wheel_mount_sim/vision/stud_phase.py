@@ -23,6 +23,9 @@ PAD_FRONT_Z, PAD_T, STUD_PROJ = .060, .014, .030
 
 
 def measure(depth, k, R_cam, p_cam, RG, oG, R_GW, p_GW, e_G, n_G, gap, studs, tol=.0015):
+    """허브 앞 스터드 위상: 손목 D405 깊이에서 볼트 구멍 너머 스터드 끝 가장자리 점을 고르고(스터드 끝면 높이 ± tol, 더 깊은
+    면과 붙은 점), 레이저로 아는 허브 중심·축(e_G, n_G)과 스터드 설계 배열(studs, PCD·72°)의 회전각 φ를 격자로 맞춘다
+    (0.25° → 0.05° → 0.01°). 반환 (휠 구멍 위상 − 스터드 위상 °, 72° 주기 대표값 | None, 진단)."""
     import cv2
     d = np.asarray(depth, np.float64)
     h, w = d.shape

@@ -56,6 +56,8 @@ def _rot_to(n):
 
 
 class LaserProfiler:
+    """그리퍼에 단 2D 선 레이저 두 대(서로 직교, 휠 중심을 지남, 선 160 mm·점 간격 PITCH) 모델. PhysX 레이캐스트로 장면의
+    실제 표면을 찍고 높이 잡음을 더한다(정답 자세는 쓰지 않음). measure = 그리퍼 안 휠, measure_relative = 휠–허브 상대."""
     def __init__(self, stage, label, rng):
         from pxr import Gf, UsdGeom
         self.stage, self.label, self.rng = stage, label, rng

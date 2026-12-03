@@ -29,7 +29,9 @@ class AlignSteps:
         return RG_t, ow_des-RG_t@p_GW
 
     def align(self):
-        """Two vision passes at the hub (one left 0.064-0.074 mm and jammed at 9 mm in 2 of 4 runs)."""
+        """허브 120 mm 앞 정렬. 실제 레이저가 있으면(통합 셀·장착 시험 셀) laser_align 한 가지만 한다: 그리퍼 안 휠을
+        레이저로 재고 휠 축을 허브 설계 축에 맞춘다. teach 경로와 정답 자세로 하는 비전 2회(passes)는 레이저가 없는
+        예전 시험 셀용으로 남아 있다. 끝에 구멍–스터드 거리를 기록한다(hole_check, 평가용)."""
         FAST = self.prof.fast
         st = self.station
         self.phase = "align"
@@ -124,9 +126,10 @@ class AlignSteps:
         return R_GW, p_GW
 
     def laser_align(self, passes=2, gap=None):
-        """No camera: taught hub + measured wheel-in-gripper -> grip target that puts the wheel on the hub axis,
-        holes on the studs (phase from the robot's own pose), `gap` out. The robot calibration bias stays the
-        taught one."""
+        """허브 앞 `gap`(기본 120 mm)에서: 그리퍼 레이저로 그리퍼 안 휠 자세(R_GW, p_GW)를 재고, 그 휠이 허브 설계 축 위·
+        `gap` 앞에 오도록 그리퍼 목표를 정해 움직인다. 위상은 지금 휠 각도에서 72° 주기로 가장 가까운 스터드 자리로 맞춘다.
+        휠이 그리퍼 안에서 멈출 때까지(변화 ≤ LASER_STABLE_MM) passes ~ LASER_MAX_PASSES회 반복한다.
+        허브의 실제 위치는 여기서 재지 않는다(34 mm에서 relative_align이 잰다)."""
         FAST = self.prof.fast
         gap = self.gap_pre if gap is None else gap
         Rh, oh = self.hub_pose()

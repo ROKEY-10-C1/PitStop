@@ -246,6 +246,9 @@ class InsertSteps:
         return True
 
     def insert(self):
+        """허브 앞 압입 전체: 120 mm → 설계 틈 58 mm까지 직선 접근(힘 감시) → laser_search(5 mm씩, 잰 틈 34 mm에 섬) →
+        relative_align(휠–허브 상대 옆·기울기 보정, 그 안에서 stud_align 스터드 위상) → force_insert(순응 압입·안착 판정).
+        걸리면 스터드에 걸친 채 물러나 다시 재고 최대 2회 재시도한다."""
         FAST = self.prof.fast
         st = self.station
         self.phase = "insert"
