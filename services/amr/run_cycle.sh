@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# 통합 셀 사이클 (Isaac PC): Isaac + Nav2 AMCL + mission.py + 셀 시퀀서 + 주문 디스패처(/cell/order 액션).
-# 주문(액션)이 들어오면 공정이 진행된다(2026-12-02). 기본은 주문 CN7-001 한 건을 보내고 결과를 기다린다.
+# 통합 셀 사이클 (Isaac PC): Isaac + Nav2 AMCL + mission.py + 셀 시퀀서 → amr_task.py auto (bring → discharge).
+# 한 사이클 = 차 한 대(2026-12-03: 주문 디스패처를 없애고 이전 구조로 되돌림).
 # 로그는 $CN7_AMR_LOG(기본 ~/cn7_amr_logs/cycle_<시각>/).
-#   services/amr/run_cycle.sh [--no-build] [--t-max 600] [--orders "CN7-001 CN7-002"]
-#   services/amr/run_cycle.sh --wait         # 띄우기만 하고 주문을 기다림(다른 터미널·관제에서 services/amr/cell_order.py로 보냄, Ctrl+C로 끝)
-#   services/amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서·디스패처만 띄움
+#   services/amr/run_cycle.sh [--no-build] [--t-max 600]
+#   services/amr/run_cycle.sh --wait         # 노드만 띄우고 action은 직접 보냄(다른 터미널에서 amr_task.py auto --in-slot 1, Ctrl+C로 끝)
+#   services/amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서만 띄워 한 사이클
 # 도메인: CN7_ROS_DOMAIN(기본 103). 셀·시퀀서·판별·비전·collector·모니터 모두 103으로 통일(2026-12-03).
 # Isaac은 내장 Jazzy(isaac/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BUILD=--build; TMAX=600; ISAAC=1; ORDERS="CN7-001"; WAIT=
-while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;;
-    --orders) ORDERS="$2"; shift;; --wait) WAIT=1;; esac; shift; done
+BUILD=--build; TMAX=600; ISAAC=1; WAIT=
+while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; --wait) WAIT=1;; esac; shift; done
 export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-103}"
 LOG="${CN7_AMR_LOG:-$HOME/cn7_amr_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
 pids=()
@@ -92,16 +91,19 @@ bg "$LOG/mission.log" ros python3 "$REPO/services/amr/mission.py" --ros-args "${
 bg "$LOG/sequencer.log" ros "$REPO/isaac/tools/cell_sequencer.sh"
 bg "$LOG/amr_state.log" ros ros2 topic echo /$NS/state std_msgs/msg/String
 bg "$LOG/lane_trace.log" ros python3 "$REPO/services/amr/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args "${NSR[@]}" -p use_sim_time:=true   # 레인 이탈 실측(정답 vs AMCL)
-bg "$LOG/dispatcher.log" ros python3 "$REPO/services/amr/cell_dispatcher.py" --ros-args -p use_sim_time:=true
 echo "action 서버 대기..."
 for _ in $(seq 1 120); do grep -q "action 서버 준비" "$LOG/mission.log" 2>/dev/null && break; sleep 2; done
 if [ -n "$WAIT" ]; then
-    echo "주문 대기 중 (/cell/order). 보내기: services/amr/cell_order.py CN7-001   끝: Ctrl+C"
-    bg "$LOG/order_state.log" ros ros2 topic echo /cell/order_state std_msgs/msg/String
-    while :; do sleep 5; done
+    echo "action 대기 중. 보내기: services/amr/amr_task.py auto --in-slot 1   (작업이 끝나면 자동 종료, 중간에 끝: Ctrl+C)"
+    # 끝 판정: /state에서 마지막 picked 뒤에 charging이 나오면 정상 종료, dock_failed면 실패 종료(이전 실행의 latched 값은 무시)
+    while :; do
+        r=$(grep -o "data: .*" "$LOG/amr_state.log" 2>/dev/null | awk '/picked/{p=NR} /charging/{c=NR} /dock_failed/{f=NR} END{ if (p && c>p) print "done"; else if (p && f>p) print "failed" }')
+        [ -n "$r" ] && break; sleep 3
+    done
+    echo "작업 $r — 정리하고 끝냅니다"
+else
+ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot 1 2>&1 | tee "$LOG/task.log"
 fi
-# shellcheck disable=SC2086
-ros python3 "$REPO/services/amr/cell_order.py" $ORDERS 2>&1 | tee "$LOG/task.log"
 if [ -n "$ISAAC" ]; then
     echo "Isaac 끝 대기 (charging → RESULT)..."
     for _ in $(seq 1 120); do grep -q "^RESULT" "$LOG/isaac.log" && break; sleep 2; done

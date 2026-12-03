@@ -49,6 +49,7 @@ class ScanMerge(Node):
 
 
 def main():
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init()
     node = ScanMerge()
     try:

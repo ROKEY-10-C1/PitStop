@@ -8,6 +8,7 @@
 ROS2는 Isaac 내장 rclpy(isaacsim.ros2.bridge, isaac/run.sh --isaac)를 쓴다. 응답 수신은 백그라운드 스레드다.
 """
 from __future__ import annotations
+import os
 
 import json
 import threading
@@ -35,6 +36,7 @@ def _start():
         from std_msgs.msg import String
 
         if not rclpy.ok():
+            os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
             rclpy.init()
         node = rclpy.create_node("cn7_vision_client")
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)

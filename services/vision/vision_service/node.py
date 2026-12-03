@@ -27,6 +27,7 @@ from services.vision.vision_service.contract import (FORMAT, NODE_NAME, REQUEST_
 
 
 def main():
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init()
     node = rclpy.create_node(NODE_NAME)
     log = node.get_logger()
@@ -64,7 +65,7 @@ def main():
     node.create_subscription(CompressedImage, REQUEST_TOPIC, on_request,
                              QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
     log.info("cn7_vision ready: %s -> %s (ROS_DOMAIN_ID=%s)" % (REQUEST_TOPIC, RESULT_TOPIC,
-                                                                 os.environ.get("ROS_DOMAIN_ID", "0")))
+                                                                 os.environ.get("ROS_DOMAIN_ID", "103")))
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):   # pm2 stop(SIGINT)·재부팅·kill(SIGTERM)

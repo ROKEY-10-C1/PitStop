@@ -8,7 +8,7 @@ VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}
 # shellcheck disable=SC1091
 source /opt/ros/jazzy/setup.bash
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
-echo "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} RMW=$RMW_IMPLEMENTATION venv=$VENV"
+echo "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-103} RMW=$RMW_IMPLEMENTATION venv=$VENV"
 if [ ! -x "$VENV/bin/python" ]; then
   echo "venv가 없다: $VENV (bash services/vision/tire_judge/setup_judge.sh)" >&2
   exit 1

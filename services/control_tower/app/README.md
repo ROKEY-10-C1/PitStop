@@ -61,7 +61,7 @@
 
 ```bash
 # 터미널 1: 관제 서버
-ros_set && export ROS_DOMAIN_ID=177
+ros_set && export ROS_DOMAIN_ID=103
 export CELL_DB_URL=…                           # 생산 실적·품질 관리용(docs/DB_ACCESS.md). 없으면 두 페이지가 "DB를 읽지 못했습니다"를 보인다
 python3 control_tower/app/server.py            # → http://127.0.0.1:8770/
 # 셀이 도는 중에 DB 페이지만 볼 때(토픽을 하나도 만들지 않는다)
@@ -70,7 +70,7 @@ python3 control_tower/app/server.py --no-ros --port 8771
 python3 control_tower/app/server.py --demo [stall|fail] --demo-speed 6 --port 8771
 
 # 터미널 2: 가짜 셀 (4배속, 반복)
-ros_set && export ROS_DOMAIN_ID=177
+ros_set && export ROS_DOMAIN_ID=103
 python3 control_tower/app/fake_cell.py --speed 4 --loop            # 정상 사이클
 python3 control_tower/app/fake_cell.py --speed 4 --loop --stall    # 좌측 체결 캐리지 F→R 정체
 python3 control_tower/app/fake_cell.py --speed 4 --loop --fail     # 우측 RR 체결 fail:vision
@@ -85,7 +85,7 @@ ros_set   # ROS_DOMAIN_ID는 Bash 설정(102)을 따른다
 python3 control_tower/app/server.py
 ```
 
-## 시험 결과 (2026-12-03, 도메인 177, 가짜 셀 4배속)
+## 시험 결과 (2026-12-03, 도메인 103, 가짜 셀 4배속)
 
 - 확인함: 장착·체결 카드 단계와 경과, 캐리지 실제 x와 목표(점선), 작업 중 팔, 바퀴 상태 색(가조립 파랑·체결 초록), 공정 진행 칸, 정체 알림이 "장애 관리" 옆에 뜨고 KPI·카드가 정체색으로 바뀌는 것.
 - 장애 관리: `--stall`에서 체결 캐리지 정체 알람 하나(그 뒤 체결 재장전은 같은 원인이라 따로 띄우지 않음), `--fail`에서 RR 체결 작업 중단 알람과 원인·대응·공정 영향, 확인 → 해제 기록. 종합 관제에서 실패 바퀴 카드·진행 칸이 빨강.

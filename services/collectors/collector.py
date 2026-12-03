@@ -1,4 +1,4 @@
-"""셀 수집기: 도메인 177 레일 셀 토픽 → derive → 중앙 PostgreSQL에 바로 쓴다.
+"""셀 수집기: 도메인 103 레일 셀 토픽 → derive → 중앙 PostgreSQL에 바로 쓴다.
 
     source /opt/ros/jazzy/setup.bash; set -a; . ./.env; set +a     # CELL_DB_URL
     ROS_DOMAIN_ID=102 python3 -m collectors.collector [--host 10.10.0.2]
@@ -260,6 +260,7 @@ def main():
             logging.basicConfig(level=logging.INFO)
             uploader = Uploader(url, logging.getLogger("recorder"))
             uploader.start()
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init()
     node = Collector(conn, args.host, uploader)
     try:

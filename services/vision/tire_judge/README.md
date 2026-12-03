@@ -372,7 +372,7 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
   ok=false → 타이어 숨김 + 교체 타이어                       collector → tire_inspections + MinIO(고른 장)
 ```
 
-- 모두 ROS2 토픽이다. 같은 `ROS_DOMAIN_ID`(운영 177)와 RMW(fastrtps)면 PC가 달라도 된다.
+- 모두 ROS2 토픽이다. 같은 `ROS_DOMAIN_ID`(운영 103)와 RMW(fastrtps)면 PC가 달라도 된다.
 - Isaac은 학습과 같은 방식(18/23 화각 맞춤 → 가운데 정사각형 → PIL bilinear 512)으로 만든 이미지를 보낸다. 장당 약 0.8 MB, 타이어 하나에 약 10 MB다(원본 1920×1080이면 약 80 MB).
 - 판정이 `timeout_s`(3 s) 안에 오지 않으면 통과로 본다. 판별 노드가 꺼져 있어도 공정은 멈추지 않는다.
 - 진입 구간을 늘리면서 타이어가 2 s 일찍(`process.OUTLET_LEAD`) 나온다. 브리지·B1 도착 시각과 사이클은 그대로다.
@@ -409,7 +409,7 @@ STUB=1 bash services/vision/tire_judge/run_judge.sh --reject-ids car1/FL#0   # �
 | `CN7_JUDGE_MODEL_SRC` | 없음 | 주면 `setup_judge.sh`가 이 파일을 모델 경로로 복사 |
 | `CN7_JUDGE_BACKEND` | `yolo` | `yolo`, `anomalib` 또는 `stub` (`STUB=1`이면 stub 우선). yolo는 `--conf`(기본 0.25) |
 | `CN7_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | source할 ROS 설정 파일 |
-| `CN7_ROS_DOMAIN` / `CN7_JUDGE_DOMAIN` | 셸 값(없으면 177) | 그래프와 같은 도메인. 그래프가 `CN7_ROS_DOMAIN`으로 빌드됐다면 그 값을 쓴다 |
+| `CN7_ROS_DOMAIN` / `CN7_JUDGE_DOMAIN` | 셸 값(없으면 103) | 그래프와 같은 도메인. 그래프가 `CN7_ROS_DOMAIN`으로 빌드됐다면 그 값을 쓴다 |
 | `RMW_IMPLEMENTATION` | `rmw_fastrtps_cpp` | 그래프와 같은 RMW |
 
 아이작 PC에서 바로 쓰려면 예를 들어 이렇게 한다.
@@ -417,7 +417,7 @@ STUB=1 bash services/vision/tire_judge/run_judge.sh --reject-ids car1/FL#0   # �
 ```bash
 CN7_JUDGE_MODEL_SRC=~/anomaly_data/bench512/patchcore/export/weights/torch/model.pt \
   bash services/vision/tire_judge/setup_judge.sh
-export CN7_ROS_DOMAIN=177
+export CN7_ROS_DOMAIN=103
 bash services/vision/tire_judge/run_judge.sh
 ```
 

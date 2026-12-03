@@ -242,6 +242,7 @@ def main():
     ap.add_argument("--stall", action="store_true")
     ap.add_argument("--fail", action="store_true")
     a = ap.parse_args()
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init()
     node = FakeCell(a.speed, a.loop, a.stall, a.fail)
     try:

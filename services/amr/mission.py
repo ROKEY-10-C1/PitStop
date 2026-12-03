@@ -592,6 +592,8 @@ class Mission(Node):
         self.deadline = self.now() + self.release_timeout
         key = self.station_key(station)
         self.publish_station(station)
+        wait_t0, last_note = self.now(), self.now()
+        self.info(f'셀 허가 대기: {station} (주문 {key["order"] or "-"}, 제한 {self.release_timeout:.0f} s)')
         while True:
             self.check_abort()
             x, y, yaw = self.pose()
@@ -602,7 +604,14 @@ class Mission(Node):
             release = self.release or {}
             if (all(release.get(name) == value for name, value in key.items())
                     and all(release.get(flag) is True for flag in RELEASE_FLAGS)):
+                self.info(f'셀 허가 받음: {station} ({self.now() - wait_t0:.1f} s 기다림)')
                 return
+            if self.now() - last_note >= 10.:        # 10 s마다: 무엇을 기다리는지(허가 키 불일치·미충족 플래그)
+                last_note = self.now()
+                miss = [f for f in RELEASE_FLAGS if release.get(f) is not True]
+                same = all(release.get(n) == v for n, v in key.items())
+                self.info(f'   셀 허가 대기 중 {self.now() - wait_t0:.0f} s: 허가 {"수신(키 일치)" if release and same else "없음" if not release else "수신(키 불일치)"}, '
+                          f'미충족 {miss or "-"}')
             self.wait(.05)
 
     # ---------- action ----------
@@ -692,12 +701,17 @@ class Mission(Node):
                 st.update(task=g.task, plan=plan, next=0)
             st.update(stage='running', fault=None)
             self.save_state()
+            task_t0 = self.now()
+            self.info(f'작업 시작: {g.task}, 단계 {len(plan)}개 (시작 {start + 1}번째 "{plan[start]["name"] if start < len(plan) else "-"}")')
             self.route_pub.publish(route_markers(self.get_clock().now().to_msg(), plan))
 
             dock = None
             for i in range(start, len(plan)):
                 s = plan[i]
                 self.step_info = (s['name'], i, len(plan), resumed)
+                step_t0 = self.now()
+                self.info(f'[{i + 1}/{len(plan)}] 시작: {s["name"]} (구간 {s["kind"]}, 월드 {"예" if s.get("world") else "아니오"}, '
+                          f'구역 {s.get("field", "full")})')
                 st['next'] = i
                 self.save_state()
                 self.field_pub.publish(String(data=s.get('field', 'full')))   # 안전 스캐너 구역 세트 전환
@@ -726,13 +740,14 @@ class Mission(Node):
                 self.deadline = None
                 st['next'] = i + 1
                 self.save_state()
+                self.info(f'[{i + 1}/{len(plan)}] 끝: {s["name"]} ({self.now() - step_t0:.1f} s)')
 
             st.update(stage='docked' if st['task'] == 'bring' else 'idle', plan=[], next=0)
             if st['task'] == 'discharge':
                 st.update(task='', in_slot=0, out_slot=0,
                           order_id='', cycle_id='', station='')
             self.save_state()
-            self.info(f'작업 끝: {g.task} → stage {st["stage"]}')
+            self.info(f'작업 끝: {g.task} → stage {st["stage"]} (총 {self.now() - task_t0:.1f} s, 단계 {len(plan) - start}개)')
             gh.succeed()
             return self.result(True, 'done', '', dock)
         except Abort as e:
@@ -799,6 +814,7 @@ class Mission(Node):
 
 
 def main():
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init()
     m = Mission()
     ex = MultiThreadedExecutor()

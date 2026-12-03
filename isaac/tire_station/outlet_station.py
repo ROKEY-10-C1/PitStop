@@ -16,6 +16,7 @@
 """
 
 from __future__ import annotations
+import os
 
 import json
 import queue
@@ -155,6 +156,7 @@ class OutletStation:
         from std_msgs.msg import String
 
         if not rclpy.ok():
+            os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
             rclpy.init()
         node = rclpy.create_node("tire_outlet_station")
         image_pub = node.create_publisher(Image, IMAGE_TOPIC, 30)      # 10 Hz 연속 전송: 3 s 여유

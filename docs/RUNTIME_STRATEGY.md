@@ -58,7 +58,7 @@
 - 로봇 단계 명령은 지금 형식(`<wheel>:<step>` → `<wheel>:<step>:done|fail:<r>|busy`)을 유지한다. 형식이 굳으면 ROS2 action(목표·피드백·취소)으로 옮기는 것을 검토한다.
 - 단계가 끝날 때 ②가 `/cell/step_result`(JSON: `run_id`, `seed`, `sim_time`, actor, wheel, step, attempt, result, fail_code, metrics)를 1번 발행한다. 상태 토픽(done/fail)은 제어용, step_result는 기록용으로 나눈다.
 - 시간은 모두 `/clock` 기준 sim time. DB의 `started_at`만 벽시계 시간이다.
-- 다중 PC: 같은 `ROS_DOMAIN_ID`(177, 운영 collector와 같게). 멀티캐스트가 막힌 망이면 DDS 피어를 유니캐스트로 지정한다.
+- 다중 PC: 같은 `ROS_DOMAIN_ID`(103, 운영 collector와 같게). 멀티캐스트가 막힌 망이면 DDS 피어를 유니캐스트로 지정한다.
 
 ### 장애 대응
 - 시퀀서나 Nav2가 죽어도 ②는 진행 중 단계를 안전하게 끝내거나 멈춘다. `cmd_vel`은 0.5 s 타임아웃 뒤 정지한다.

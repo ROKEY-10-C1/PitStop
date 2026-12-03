@@ -19,6 +19,7 @@ NG인 장이 --min-ng(기본 2) 이상이면 NG다. 보낸 장이 그보다 적�
 """
 
 from __future__ import annotations
+import os
 
 import argparse
 import json
@@ -262,6 +263,7 @@ def main(argv=None):
     from sensor_msgs.msg import Image
     from std_msgs.msg import String
 
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init()
     node = rclpy.create_node("tire_judge")
     qos = QoSProfile(depth=30, reliability=ReliabilityPolicy.RELIABLE)

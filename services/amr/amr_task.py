@@ -8,6 +8,7 @@ python3 services/amr/amr_task.py auto --in-slot 1            bring 뒤 discharge
 옵션: --ns /amr_1 (action 이름 앞, 기본 /amr_1), --order CN7-001
 Ctrl+C = goal 취소 (AMR은 그 자리에서 멈추고 상태를 저장 → 같은 명령으로 이어서)
 """
+import os
 import argparse
 import math
 
@@ -84,6 +85,7 @@ def main():
     ap.add_argument('--order', default='')
     ap.add_argument('--ns', default='/amr_1')
     a = ap.parse_args()
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # Ctrl+C를 직접 받아 goal 취소를 보냄
     c = Client(a.ns)
     try:

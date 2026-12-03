@@ -15,6 +15,7 @@ cycle11에서 mission이 본(AMCL 기준) 셀 안 레인 이탈이 178~228 mm였
   amcl_cross  AMCL 위치가 같은 레인에서 벗어난 거리(mission이 본 이탈)
   amcl_err    같은 시각 AMCL − 정답 거리, yaw 차
 """
+import os
 import argparse
 import json
 import math
@@ -157,6 +158,7 @@ def record(out_path, argv):
             self.f.write(json.dumps(row) + '\n')
             self.f.flush()
 
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init(args=argv)
     node = Trace()
     try:

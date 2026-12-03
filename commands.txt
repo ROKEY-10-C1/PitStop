@@ -1,39 +1,18 @@
-# 운영 ROS 도메인은 103 (102는 다른 팀 사용). 모든 프로세스가 같은 도메인이어야 한다.
-# - Isaac 그래프·pm2: CN7_ROS_DOMAIN / rclpy·ros2: ROS_DOMAIN_ID
+# 도메인은 전부 103
 
-# ===== 0. 이 PC (10.10.0.4): 상시 서비스(pm2)를 103으로 =====
-# collector·vision·judge·tower. 도메인이 다르면 Isaac 쪽에서 "vision node no reply"(fail:vision)가 난다.
-cd ~/project/cn7-map
-services/set_domain.sh 103
-pm2 ls   # cell-collector, cn7-vision, tire-judge, cn7-tower 모두 online
-
-# ===== 1. Isaac PC (10.10.0.2)에서만: Isaac Sim 띄우기 =====
-# (이 PC에는 Isaac이 없다. 여기서 실행하면 "ROS2 브리지 lib 없음"이 나오는 게 정상)
+# 1. Isaac PC (10.10.0.2)
 cd ~/cn7_build_claude2
-git pull
 CN7_ROS_DOMAIN=103 isaac/run.sh --build --gui --play
-# Play까지 올라온 것(FPS 로그) 확인 후 2번
 
-# ===== 2. 이 PC (10.10.0.4): AMR 노드 띄우기 (주문 대기) =====
+# 2. 이 PC: AMR 노드 (action이 끝나면 자동 종료, 중간에 끊을 땐 Ctrl+C)
 cd ~/project/cn7-map
 CN7_ROS_DOMAIN=103 services/amr/run_cycle.sh --nodes-only --wait
-# "주문 대기 중 (/cell/order)" 나오면 준비 끝. 종료는 Ctrl+C
 
-# ===== 3. 이 PC, 새 터미널: 주문 보내기 =====
+# 3. 이 PC, 새 터미널: action 보내기
 cd ~/project/cn7-map
-export ROS_DOMAIN_ID=103
-source services/amr/ws/install/setup.bash
-python3 services/amr/cell_order.py CN7-001
-
-# ===== (선택) 상태 확인 =====
 ros_set; export ROS_DOMAIN_ID=103
-ros2 action list | grep -E "cell/order|amr_task"
-ros2 node list | sort | uniq -c        # /amr_1/amr_mission 이 1개여야 함
-pm2 env 0 | grep ROS_DOMAIN_ID          # pm2 서비스 도메인 (전부 103)
+source services/amr/ws/install/setup.bash
+python3 services/amr/amr_task.py auto --in-slot 1
 
-# ===== 재시작 절차 (Isaac 정지 버튼은 물리만 초기화함 — 정지 대신 아래로 처음부터) =====
-# Isaac의 Stop은 물리 상태만 되돌린다. 외부 ROS 노드·AMR 상태 파일(services/amr/state/amr_1.json)·주문 대기열은 남아 어긋난다.
-# 1) 이 PC: run_cycle.sh 터미널에서 Ctrl+C (노드 전부 정리됨)
-# 2) Isaac PC: Isaac Sim 창을 닫고 1번부터 다시 실행
-# 3) 이 PC: 2번(run_cycle.sh --nodes-only --wait)부터 다시 실행
-# 4) 확인: ros2 node list | sort | uniq -c  → /amr_1/amr_mission 이 1개여야 함
+# (오류 시) import 오류 "rosidl_typesupport_c"가 나면 2번 전에 메시지 다시 빌드
+# cd ~/project/cn7-map/services/amr/ws && rm -rf build install log && ros_set && colcon build --base-paths src

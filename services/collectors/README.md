@@ -4,7 +4,7 @@ ROS2 토픽을 받아 중앙 PostgreSQL(이 PC 10.10.0.4, DB `cell`)에 쌓는�
 
 ## 셀 수집기 (`collector.py`)
 
-운영 셀 PC(10.10.0.2)가 도메인 177로 내는 레일 셀 토픽 → PostgreSQL 요약. 고주파 원본(관절/F-T/pose)은 DB에 넣지 않고 MinIO의 MCAP 파일로 두며, DB에는 `recordings` 메타데이터만 남긴다.
+운영 셀 PC(10.10.0.2)가 도메인 103로 내는 레일 셀 토픽 → PostgreSQL 요약. 고주파 원본(관절/F-T/pose)은 DB에 넣지 않고 MinIO의 MCAP 파일로 두며, DB에는 `recordings` 메타데이터만 남긴다.
 
 | 표 | 무엇 |
 |---|---|
@@ -37,7 +37,7 @@ collector 안에서 같이 돈다. 장착·체결 로봇 4칸의 단계(`FL:pick
 ```bash
 cd ~/project/cn7-map
 source /opt/ros/jazzy/setup.bash; set -a; . ./.env; set +a  # CELL_DB_URL (.env, 커밋 제외)
-services/collectors/run_collector.sh                                  # 손으로 띄울 때(평소에는 pm2가 띄움). 도메인은 ecosystem.config.js(지금 177)
+services/collectors/run_collector.sh                                  # 손으로 띄울 때(평소에는 pm2가 띄움). 도메인은 ecosystem.config.js(지금 103)
 ```
 - 처음 켜면 표가 없을 때 만든다. 같은 줄이 다시 와도 중복이 생기지 않는다.
 - DB 연결이 끊기면 종료한다. 꺼져 있던 동안의 실행은 기록되지 않는다.
@@ -76,4 +76,4 @@ pm2 start services/collectors/ecosystem.config.js && pm2 save
 set -a; . ./.env; set +a
 venvs/app/bin/python -m pytest services/collectors/tests -q   # DB 시험은 cell_test_<임의> 스키마에 쓰고 지운다
 ```
-ROS 구독까지는 실제 셀 실행(10.10.0.2, 도메인 177)으로 확인한다. 셀 없이 볼 때는 다른 도메인에서 `ros2 topic pub --once /mount_robot/left/cmd std_msgs/String "{data: 'FL:pick'}"`처럼 몇 개만 보낸다.
+ROS 구독까지는 실제 셀 실행(10.10.0.2, 도메인 103)으로 확인한다. 셀 없이 볼 때는 다른 도메인에서 `ros2 topic pub --once /mount_robot/left/cmd std_msgs/String "{data: 'FL:pick'}"`처럼 몇 개만 보낸다.

@@ -48,7 +48,7 @@ Isaac Python에는 `./python.sh -m pip install "psycopg[binary]"`로 설치한�
 
 ## collector (실행 결과 수집)
 
-이 PC(10.10.0.4)에서 pm2로 상시 실행한다(`cell-collector`, 재부팅 뒤 자동 시작). 운영 셀(10.10.0.2)의 도메인은 `services/collectors/ecosystem.config.js` 한 곳(2026-11-30 기준 177). 실행·시험법은 [collectors](../services/collectors/README.md).
+이 PC(10.10.0.4)에서 pm2로 상시 실행한다(`cell-collector`, 재부팅 뒤 자동 시작). 운영 셀(10.10.0.2)의 도메인은 `services/collectors/ecosystem.config.js` 한 곳(2026-12-03 기준 103). 실행·시험법은 [collectors](../services/collectors/README.md).
 
 ## 실행 번호로 보기 (뷰)
 

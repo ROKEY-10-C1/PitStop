@@ -203,6 +203,7 @@ def main():
         except KeyboardInterrupt:
             pass
         return
+    os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init()
     node = Listener(model, lock, live)
     httpd = ThreadingHTTPServer((args.bind, args.port), make_handler(model, lock, load_api(), live))

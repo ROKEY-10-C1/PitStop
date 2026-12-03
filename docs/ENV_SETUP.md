@@ -37,12 +37,8 @@ deactivate 2>/dev/null          # 켜 둔 venv가 있으면 끈다
 export CN7_ROS_DOMAIN=103       # 기본 103. 운영 노드(collector 등)와 같게 맞춘다
 # 도메인 바꾸기: pm2 서비스는 services/set_domain.sh <번호>, Isaac은 CN7_ROS_DOMAIN=<번호> isaac/run.sh --build(그래프에 구워짐)
 
-# 통합 셀 한 번에: Isaac + Nav2 + mission + 시퀀서 + 주문 디스패처, 주문 1건 후 결과 출력
-services/amr/run_cycle.sh [--no-build] [--t-max 600] [--orders "CN7-001 CN7-002"]
-
-# 띄워만 두고 주문은 다른 터미널·관제에서
-services/amr/run_cycle.sh --wait
-services/amr/cell_order.py CN7-001
+# 통합 셀 한 번에: Isaac + Nav2 + mission + 시퀀서, 차 한 대 한 사이클(amr_task.py auto) 후 결과 출력
+services/amr/run_cycle.sh [--no-build] [--t-max 600]
 
 # 셀만 GUI로 보고 싶을 때(Isaac 내장 ROS)
 ./cell/run.sh --build --gui --play
