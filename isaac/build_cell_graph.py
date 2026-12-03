@@ -48,7 +48,7 @@ REPO = os.path.dirname(HERE)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 from common.contract import WHEELS, robot_slots  # noqa: E402  (순수 모듈)
-from common.amr_topics import amr_node, amr_prim, amr_topic  # noqa: E402  (AMR별 토픽·노드·prim, 2026-12-02)
+from common.amr_topics import amr_node, amr_prim, amr_topic, parked_prim  # noqa: E402  (AMR별 토픽·노드·prim, 2026-12-02)
 SCENE_DIR = os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "isaac", "scene")
 BASE = "wheel_cell.usda"
 OVERLAY = "cell_overlay.usda"
@@ -96,9 +96,10 @@ CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
 # 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (isaac/scene_build/assets/kmp1500.urdf laser_front_left·
 # laser_rear_right 장착 자세, Gazebo AMR 사양 270°·0.5°·0.1~30 m)
-# 장면에 만드는 AMR 번호(3a: 한 대. 3b에서 (1, 2, 3)). AMR k의 토픽은 /amr_<k>/…, 그래프 노드는 amr_node(이름, k),
+# 장면에 만드는 AMR 번호(2026-12-03 동시 주문: 세 대). 처음에는 모두 충전 칸에 서 있고(parked_prim), 자기 주문의 첫 명령 때
+# 충전 칸에서 사라지고 출발점에 나타난다(amr_sim/amr.spawn). AMR k의 토픽은 /amr_<k>/…, 그래프 노드는 amr_node(이름, k),
 # prim은 amr_prim(k) (AMR 1은 예전 이름 그대로: common/amr_topics.py)
-SCENE_AMRS = (1,)
+SCENE_AMRS = (1, 2, 3)
 
 
 def amr_t(k, name):
@@ -139,6 +140,9 @@ def load_route_config():
         "release_flags": ["work_complete", "robots_clear", "load_retained", "route_clear"],
     }
     route["start"] = (route["gate_x"], route["bay_y"], route["yaw"]["in"])
+    # 충전 칸 k = AMR k의 집(2026-12-03 동시 주문). 1번은 서쪽 통로에 가장 가까운 칸(예전 "charge"), 2·3번은 그다음 가까운 순
+    route["charges"] = [(cell_process.CHARGE_BAY_X, y) for y in
+                        sorted(cell_process.CHARGE_BAY_YS, key=lambda y: abs(y + cell_process.AMR_BAY_Y))]
     route["safety"] = {
         "body": AMR_FOOTPRINT,
         "sensors": [{"path": f"{AMR}/{name}", "x": xyz[0], "y": xyz[1], "yaw": math.radians(yaw),
@@ -259,6 +263,9 @@ def author(stage):
 
     for k in SCENE_AMRS:
         author_amr(stage, amr_prim(k), ROUTE["start"])
+        # 충전 칸에 서 있는 모습(보이기만). 주문이 시작되면 이것을 숨기고 진짜 AMR k를 출발점에 보인다(amr_sim/amr.spawn)
+        cx, cy = ROUTE["charges"][k - 1]
+        author_amr(stage, parked_prim(k), (cx, cy, math.pi))
 
     author_fasten(stage)
     author_rail(stage)

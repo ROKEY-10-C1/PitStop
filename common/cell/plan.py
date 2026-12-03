@@ -19,19 +19,23 @@ def lift_gap(r, a, b, margin):
     return max(abs(lift[b] - lift[a]) - margin, 1e-3)
 
 
-def make_plan(r):
-    """mission.py의 bring+discharge 계획을 그래프용 단순 단계로 옮긴 것."""
+def make_plan(r, slot=1, out_slot=None, charge_slot=None):
+    """mission.py의 bring+discharge 계획을 그래프용 단순 단계로 옮긴 것.
+    slot = 입고 칸 번호(1~3). out_slot·charge_slot = 출고·충전 칸 번호(없으면 slot과 같다)."""
+    out_no = out_slot or slot
+    charge_no = charge_slot or slot
     # 게이트는 셀 라인(y=0) 위다. 입고 통로 (gate_x, bay_y) → 통로를 따라 (gate_x, 0) → +x로 정차점
     # (isaac/scene_build/layout.py 레인). 예전에는 (gate_x, bay_y)라 게이트→정차점이 맵을 대각선으로 가로질렀다.
     gate = (r["gate_x"], 0., 0.)
     aisle = (r["gate_x"], r["bay_y"], r["yaw"]["in"])
     aisle_fwd = (r["gate_x"], r["bay_y"], 0.)
-    slot = (r["slot_x"][0], r["bay_y"], r["yaw"]["in"])
+    slot_x = r["slot_x"][slot - 1]
+    slot = (slot_x, r["bay_y"], r["yaw"]["in"])
     stops = {key: (x, 0., 0.) for key, x in r["stops"].items()}
     out_aisle = (r["return_x"], -r["bay_y"], 0.)
     out_turn = (r["return_x"], -r["bay_y"], r["yaw"]["out"])
-    out_slot = (r["slot_x"][0], -r["bay_y"], r["yaw"]["out"])
-    charge = r["charge"]                        # 충전 칸 (x, y): AMR은 -x를 보고 선다(isaac/scene_build/build.charging_bays)
+    out_pose = (r["slot_x"][out_no - 1], -r["bay_y"], r["yaw"]["out"])
+    charge = r["charges"][charge_no - 1] if r.get("charges") else r["charge"]                        # 충전 칸 (x, y): AMR은 -x를 보고 선다(isaac/scene_build/build.charging_bays)
 
     def step(name, target, lift, field="full", world=True, **extra):
         # world: 마커·재위치·정밀 맞춤 없이 월드 좌표(AMCL)로만 간다. B 정차만 마커 fine_dock(2026-12-03)
@@ -58,10 +62,10 @@ def make_plan(r):
         step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),
         step("출고 통로", out_aisle, "carry"),
         step("출고 통로 회전", out_turn, "carry"),
-        step("출고 칸 진입", out_slot, "carry", field="near"),
-        step("차 내려놓기", out_slot, "stand", report="placed", field="near"),
+        step("출고 칸 진입", out_pose, "carry", field="near"),
+        step("차 내려놓기", out_pose, "stand", report="placed", field="near"),
         # 행거가 차 밑에서 3 cm 내려가면 빠져나간다(나머지는 이동하면서 내림)
-        step("행거 내림", out_slot, "entry", field="near", lift_tol=lift_gap(r, "stand", "entry", .03)),
+        step("행거 내림", out_pose, "entry", field="near", lift_tol=lift_gap(r, "stand", "entry", .03)),
         # 차를 두고 바로 서쪽 통로 끝으로(동쪽 출고 통로 머리로 되돌아가지 않는다, 2026-11-30)
         step("서쪽 통로", (r["gate_x"], -r["bay_y"], r["yaw"]["out"]), "entry"),
         # 끝: 서쪽 통로 끝에서 -x로 돌아 충전 칸 줄에 맞춘 뒤 곧게 들어가 충전기 앞에 선다(2026-11-30)

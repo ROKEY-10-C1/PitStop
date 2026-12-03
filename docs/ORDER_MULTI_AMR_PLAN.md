@@ -9,7 +9,7 @@
 |---|---|
 | 명령 | ROS 액션 `/cell/order` (`cn7_fleet_msgs/action/CellOrder`). 취소·실패 결과를 표준으로 돌려준다 |
 | AMR | 주문마다 시작 지점(입고 통로 끝)에 생성. 끝난 AMR은 그 주문의 충전 칸에 남는다 |
-| 다음 주문 시작 | 앞 주문의 4바퀴 체결이 끝나 B 허가가 나는 순간 |
+| 다음 주문 시작 | 앞 주문의 AMR이 B에서 나가(`/amr_<k>/state` = `undocked`) B가 비는 순간(2026-12-03 결정) |
 | 입고 차 | 장면의 입고 차 3대를 1 → 2 → 3, 출고는 같은 번호 |
 | 토픽 | 모든 AMR을 `/amr_<k>/...`로 통일하고 collector·시스템 모니터도 고친다 |
 | 실패 | 주문은 `failed`로 끝나 없어지고, 그 차와 AMR도 장면에서 없앤다 |
@@ -19,7 +19,7 @@
 ## 1단계 — 주문 액션 (구현됨)
 
 - `services/amr/ws/src/cn7_fleet_msgs/action/CellOrder.action`: goal `order_id, in_slot, out_slot`, result `success, code(done·rejected·failed·canceled), message, stage, in_slot, out_slot, charge_slot`, feedback `stage, queue_position, leg, leg_index, leg_count`
-- `services/amr/cell_dispatcher.py`: 액션 서버. 받은 순서대로 처리, AMR 미션(`/amr_task`)에 bring → discharge. 상태 `/cell/order_state`(latched JSON)
+- `services/amr/cell_dispatcher.py`: 액션 서버. 받은 순서대로 시작, 주문 k를 AMR k 미션(`/amr_<k>/amr_task`)에 bring → discharge. 앞 AMR이 B를 나가면 다음 주문 시작(동시 진행). 상태 `/cell/order_state`(latched JSON)
 - `services/amr/order_book.py`: 칸 배정(1→2→3), 중복·칸 없음 거절, 실패·진행 중 취소 시 대기열 막힘. 시험 `services/amr/tests/test_order_book.py`
 - `services/amr/cell_order.py`: 클라이언트(Ctrl+C = 취소). `services/amr/run_cycle.sh --wait`(주문 대기), `--orders "A B"`
 - 지금은 AMR 1대 기준이라 주문 1건만 끝까지 간다.
@@ -73,6 +73,11 @@ AMR k(1~3)마다 바뀌는 이름. 셀 공용 토픽(`/clock`, 로봇·레일, `
 - 물리 설비(B)는 한 번에 한 AMR만: 도킹한 AMR과 교대. 차마다 초기화(물리 차 자리, 배출구 판별 차 번호, 장착·체결 로봇·캐리지·매거진).
 
 ## 4단계 — 동시 진행
+
+구현 상태(2026-12-03): 디스패처·`order_book`(`can_start`·`claim_b`·`left_b`)·`plan`/`cell_route`/`mission` 칸 번호·`run_cycle.sh`(AMR 1~3 localization·mission)는 됨(단위 시험만, ROS 실행 미검증).
+Isaac(같은 날): AMR 1~3은 처음에 충전 칸 1~3에 서 있다(보이기만 하는 `/World/ParkedAMR_k`). 자기 주문의 첫 cmd_vel·lift_cmd 때 충전 칸 모습이 사라지고 진짜 AMR k(`amr_prim(k)`)가 출발점에 나타난다(`amr_sim/amr.spawn`, 앞 AMR의 B 통과는 디스패처가 보장). 숨은 동안에도 출발점 자세를 발행해 위치 추정이 잡혀 있다. 끝나면 자기 충전 칸 k로 돌아간다(route `charges`, 서쪽 통로에 가까운 순).
+B 설비는 차 한 대가 끝나면(언도크·로봇·캐리지 정지) Play 때와 같은 길로 새로 만든다(`runtime.renew_plant`). 시퀀서는 차마다 다음 B 도킹을 기다리고, 헤드리스는 나타난 AMR이 모두 charging이면 끝난다. 모두 Isaac 미실행.
+남음: `services/control_tower/app/fake_cell.py`(다른 세션 작업 중).
 
 - 디스패처: 주문 k의 B 허가(`/amr_<k>/state` undocked 또는 `/wheel_cell/amr_release`)를 보면 다음 주문의 bring을 AMR k+1에 보낸다. 주문 k 결과는 AMR k가 충전 칸에 닿을 때.
 - 다음 AMR은 게이트 앞에서 셀이 비고(앞 AMR이 출구를 지남) 설비가 다음 차를 받을 준비가 될 때까지 기다린다(셀 인터록).

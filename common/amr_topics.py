@@ -28,6 +28,12 @@ def amr_prim(k):
     return "/World/RosAmr" if int(k) == 1 else "/World/RosAmr_%d" % int(k)
 
 
+def parked_prim(k):
+    """충전 칸 k에 서 있는 AMR k의 모습(보이기만). 주문이 시작되면 숨고 amr_prim(k)가 출발점에 나타난다(2026-12-03)."""
+    amr_name(k)
+    return "/World/ParkedAMR_%d" % int(k)
+
+
 def amr_node(base, k):
     """셀 그래프 노드 이름. AMR 1은 예전 이름 그대로(CmdVel, SafetyPub …), 2 이상은 '<이름>_<k>'."""
     amr_name(k)

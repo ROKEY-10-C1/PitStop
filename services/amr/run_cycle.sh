@@ -63,38 +63,47 @@ if [ ! -f "$REPO/services/amr/ws/install/setup.bash" ] || [ -n "$(find "$MSGS" -
       source /opt/ros/jazzy/setup.bash
       cd "$REPO/services/amr/ws" && colcon build --base-paths src > "$LOG/colcon.log" 2>&1 )
 fi
-# AMR 1의 노드는 네임스페이스 /amr_1, TF는 /amr_1/tf (common/amr_topics.py, 2026-12-02)
-NS=amr_1; NSR=(-r "__ns:=/$NS" -r /tf:=tf -r /tf_static:=tf_static)
+# AMR k의 노드는 네임스페이스 /amr_k, TF는 /amr_k/tf (common/amr_topics.py, 2026-12-02).
+# 동시 주문(2026-12-03): AMR 1~3을 모두 띄운다. 주문 시작 순서대로 AMR 1, 2, 3이 쓰인다(order_book.py)
+AMRS="1 2 3"
 LOC_LAUNCH="$REPO/services/amr/launch/localization.launch.py"
 LOC_TRIES=3; LOC_WAIT=60   # 시도 횟수, 시도마다 active를 기다리는 시간(s)
 
 # localization(map_server·amcl)은 lifecycle manager가 순서대로 켠다. 응답이 한 번 유실되면 manager가 멈춰 amcl이 꺼진 채로 남고
 # (map→odom TF 없음 → mission.py가 위치를 못 잡아 action 서버가 안 열림, 2026-12-03 order_7) → 둘이 active가 될 때까지 확인하고 아니면 다시 띄운다
 loc_active() { local n; for n in map_server amcl; do ros ros2 lifecycle get "/$NS/$n" 2>/dev/null | grep -q '^active' || return 1; done; }
-loc_stop() {
-    pkill -INT -f "$LOC_LAUNCH" || true; sleep 5
-    pkill -KILL -f "$LOC_LAUNCH" || true; pkill -f "services/amr/scan_merge.py" || true; sleep 2
+loc_stop() {   # 이 AMR($NS)의 localization만 끈다(다른 AMR은 그대로)
+    pkill -INT -f "$LOC_LAUNCH namespace:=$NS" || true; sleep 5
+    pkill -KILL -f "$LOC_LAUNCH namespace:=$NS" || true; pkill -f "services/amr/scan_merge.py.*/$NS" || true; sleep 2
 }
 start_localization() {  # active가 되면 0, LOC_TRIES회 모두 실패하면 1
     local i t
     for i in $(seq 1 "$LOC_TRIES"); do
-        bg "$LOG/nav2_$i.log" ros ros2 launch "$LOC_LAUNCH" namespace:=$NS
-        ln -sf "nav2_$i.log" "$LOG/nav2.log"
-        echo "localization 활성 대기 ($i/$LOC_TRIES)..."
+        bg "$LOG/nav2_${NS}_$i.log" ros ros2 launch "$LOC_LAUNCH" namespace:=$NS
+        echo "$NS localization 활성 대기 ($i/$LOC_TRIES)..."
         for t in $(seq 1 $((LOC_WAIT / 2))); do loc_active && return 0; sleep 2; done
-        echo "localization이 active가 되지 않음 → 다시 띄움" >&2
+        echo "$NS localization이 active가 되지 않음 → 다시 띄움" >&2
         loc_stop
     done
     return 1
 }
-start_localization || { echo "localization $LOC_TRIES회 시도 모두 실패 — $LOG/nav2_*.log 확인" >&2; exit 1; }
-bg "$LOG/mission.log" ros python3 "$REPO/services/amr/mission.py" --ros-args "${NSR[@]}" -p use_sim_time:=true -p reset_state:=true
+for k in $AMRS; do
+    NS=amr_$k; NSR=(-r "__ns:=/$NS" -r /tf:=tf -r /tf_static:=tf_static)
+    if ! start_localization; then
+        [ "$k" = 1 ] && { echo "$NS localization $LOC_TRIES회 시도 모두 실패 — $LOG/nav2_${NS}_*.log 확인" >&2; exit 1; }
+        echo "$NS localization 실패 — 이 AMR의 주문은 미션 없음으로 끝난다($LOG/nav2_${NS}_*.log)" >&2
+        continue
+    fi
+    bg "$LOG/mission_$k.log" ros python3 "$REPO/services/amr/mission.py" --ros-args "${NSR[@]}" -p use_sim_time:=true -p reset_state:=true
+    bg "$LOG/amr_state_$k.log" ros ros2 topic echo /$NS/state std_msgs/msg/String
+    bg "$LOG/lane_trace_$k.log" ros python3 "$REPO/services/amr/lane_trace.py" record --out "$LOG/lane_trace_$k.jsonl" --ros-args "${NSR[@]}" -p use_sim_time:=true   # 레인 이탈 실측(정답 vs AMCL)
+done
+# 예전 이름(AMR 1)으로도 볼 수 있게
+ln -sf mission_1.log "$LOG/mission.log"; ln -sf amr_state_1.log "$LOG/amr_state.log"; ln -sf nav2_amr_1_1.log "$LOG/nav2.log"
 bg "$LOG/sequencer.log" ros "$REPO/isaac/tools/cell_sequencer.sh"
-bg "$LOG/amr_state.log" ros ros2 topic echo /$NS/state std_msgs/msg/String
-bg "$LOG/lane_trace.log" ros python3 "$REPO/services/amr/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args "${NSR[@]}" -p use_sim_time:=true   # 레인 이탈 실측(정답 vs AMCL)
 bg "$LOG/dispatcher.log" ros python3 "$REPO/services/amr/cell_dispatcher.py" --ros-args -p use_sim_time:=true
 echo "action 서버 대기..."
-for _ in $(seq 1 120); do grep -q "action 서버 준비" "$LOG/mission.log" 2>/dev/null && break; sleep 2; done
+for _ in $(seq 1 120); do grep -q "action 서버 준비" "$LOG/mission_1.log" 2>/dev/null && break; sleep 2; done
 if [ -n "$WAIT" ]; then
     echo "주문 대기 중 (/cell/order). 보내기: services/amr/cell_order.py CN7-001   끝: Ctrl+C"
     bg "$LOG/order_state.log" ros ros2 topic echo /cell/order_state std_msgs/msg/String
@@ -108,4 +117,4 @@ if [ -n "$ISAAC" ]; then
     grep "^RESULT" "$LOG/isaac.log" || echo "RESULT 없음"
 fi
 grep -o "data: .*" "$LOG/amr_state.log" | tr '\n' ' '; echo
-python3 "$REPO/services/amr/lane_trace.py" report "$LOG/lane_trace.jsonl" | tee "$LOG/lane_trace.txt" || true
+python3 "$REPO/services/amr/lane_trace.py" report "$LOG/lane_trace_1.jsonl" | tee "$LOG/lane_trace.txt" || true
