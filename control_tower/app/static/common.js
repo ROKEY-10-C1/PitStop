@@ -7,7 +7,7 @@ const CT = (() => {
     ["quality.html", "품질 관리", "admin"], ["alarms.html", "장애 관리", "admin"],
     ["process.html", "공정 분석", "dev"], ["robot.html", "로봇 제어", "dev"], ["vision.html", "비전 분석", "dev"],
     ["precision.html", "정밀도 분석", "dev"], ["amr.html", "AMR 분석", "dev"], ["experiment.html", "실험 및 비교", "dev"],
-    ["diagnostics.html", "시스템 진단", "dev"],
+    ["analysis.html", "데이터 분석", "dev"], ["diagnostics.html", "시스템 진단", "dev"],
   ];
   const SEV_TONE = { "안전 정지": "safety", "작업 중단": "fault", "정체": "stall", "경고": "stall", "정보": "none" };
   const TONE_VAR = { ok: "--ok", wait: "--wait", stall: "--stall", fault: "--fault", none: "--none", safety: "--safety" };

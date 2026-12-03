@@ -28,9 +28,9 @@
     <div class="kpi"><span class="lbl">비전 서비스 처리 p95</span><span id="kMs" class="val">—</span><span id="kMsSub" class="sub">인식 PC 계산 시간</span></div>
   </section>
   <div class="row" style="flex: 0 0 auto">
-    <section class="card" style="flex: 0 0 620px"><h2>타이어 판별 점수 분포 <span class="key"><span><i style="background: var(--ok)"></i>정상</span><span><i style="background: var(--fault)"></i>불량 배출</span></span></h2><div id="hist"></div>
+    <section class="card" style="flex: 0 0 620px"><h2>타이어 판별 점수 분포 (yolo11s) <span class="key"><span><i style="background: var(--ok)"></i>정상</span><span><i style="background: var(--fault)"></i>불량 배출</span></span></h2><div id="hist"></div>
       <div class="muted" style="font-size: 14px">점수 0~1 · 두 색이 겹치는 구간이 판정 경계 근처다</div></section>
-    <section class="card"><h2>모델별 판정 <span class="note">tire_inspections.model</span></h2><div id="models"></div>
+    <section class="card"><h2>타이어 판별 모델 <span class="note">지금 쓰는 yolo11s만 · 시간 초과는 위 KPI</span></h2><div id="models"></div>
       <h2 style="margin-top: 6px">손목 카메라 작업 성공 <span class="note">재시도 응답 제외</span></h2><div id="att"></div></section>
   </div>
   <div class="row" style="flex: 1 1 auto; min-height: 0">

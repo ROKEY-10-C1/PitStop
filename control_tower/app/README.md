@@ -1,6 +1,6 @@
 # 관제 실시간 시험판
 
-관리자 메뉴 4개와 개발자 메뉴 7개를 실제 ROS 토픽과 중앙 DB로 움직인다. 머리줄의 "관리자 | 개발자"로 메뉴 묶음을 바꾼다.
+관리자 메뉴 4개와 개발자 메뉴 8개를 실제 ROS 토픽과 중앙 DB로 움직인다. 머리줄의 "관리자 | 개발자"로 메뉴 묶음을 바꾼다.
 
 | 페이지 | 데이터 | 갱신 |
 |---|---|---|
@@ -14,6 +14,7 @@
 | `precision.html` 정밀도 분석 | 체결: 실시간 체결 feedback `ctrl` → `/api/live/precision`(허용치는 `wheel_fasten_sim/config.py` Settings), 도킹: DB `events.work_station`, 장착: 데이터 없음 | 2 s |
 | `amr.html` AMR 분석 | DB `events`(amr·safety·work_station) → `/api/amr`, `/api/amr/safety?run=` | 선택 시 |
 | `experiment.html` 실험 및 비교 | DB `step_results` 두 실행 → `/api/experiment/compare?a=&b=` | 선택 시 |
+| `analysis.html` 데이터 분석 | DB 여러 실행 → `/api/analysis/{trend,causes,stall,failures,quality}`, CSV `/api/analysis/export?kind=runs\|steps\|stall` (사이클 추세, 구성 요소와 사이클의 순위 상관·중앙값 기울기, 정체 기준 p95·p99 제안, 멈춘 곳 순위, 기록 빈 곳 점검) | 선택 시 |
 | `diagnostics.html` 시스템 진단 | 구독 토픽 수신 주기 → `/api/live/topics`, DB 상태·ROS 환경 → `/api/diag` | 2 s · 15 s |
 
 실시간 개발자 값(관절·체결 측정·비전 응답·토픽 주기)은 `live.py`가 서버 메모리에 모은다. 서버를 켠 뒤부터만 보인다.
@@ -65,6 +66,8 @@ export CELL_DB_URL=…                           # 생산 실적·품질 관리�
 python3 control_tower/app/server.py            # → http://127.0.0.1:8770/
 # 셀이 도는 중에 DB 페이지만 볼 때(토픽을 하나도 만들지 않는다)
 python3 control_tower/app/server.py --no-ros --port 8771
+# 더미 데이터로 모든 화면 보기(ROS 없음, 셀과 섞이지 않음): 가짜 셀 공정·관절·체결 측정·비전 응답을 서버 안에서 만든다
+python3 control_tower/app/server.py --demo [stall|fail] --demo-speed 6 --port 8771
 
 # 터미널 2: 가짜 셀 (4배속, 반복)
 ros_set && export ROS_DOMAIN_ID=177

@@ -50,7 +50,8 @@ def expected_topics(model):
     exp = {t: None for t, _ in subscribed_topics(model)}
     exp.update({t: (10 if t.endswith("/feedback") else None) for t in model.topic_slot})
     exp.update({t: 50 for t in joint_topics().values()})
-    exp["/clock"] = None
+    exp["/clock"] = 0                     # 0 = 주기적으로 와야 하지만 기대 Hz는 정하지 않음
+    exp.update({t: 0 for t in amr_topics("feedback")})
     return exp
 
 
@@ -58,6 +59,23 @@ def joint_topics():
     """팔 4대(장착·체결 좌우)의 joint_states. 레일은 관절이 없다."""
     return {name: "/" + state.rsplit("/", 1)[0] + "/joint_states"
             for name, (cmd, state) in robot_slots().items() if not name.startswith("rail")}
+
+
+def handle_text(model, live, topic, text):
+    """문자열 토픽 하나를 화면 상태에 넣는다(ROS 수신과 --demo가 같이 쓴다). 잠금은 부르는 쪽이 잡는다."""
+    live.seen(topic)
+    if topic == VISION_RESULT:
+        return live.on_vision(text)
+    if topic in (TIRE_VERDICT, TIRE_EVENT):
+        return
+    model.ingest(topic, text)
+    slot = model.topic_slot.get(topic)
+    if slot and slot[1] == "feedback" and slot[0].startswith("fasten"):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return
+        live.on_fasten_feedback(slot[0], data, model.order_id, model.sim_t)
 
 
 class Listener(Node):
@@ -72,19 +90,7 @@ class Listener(Node):
 
     def on_text(self, topic, msg):
         with self.lock:
-            self.live.seen(topic)
-            if topic == VISION_RESULT:
-                return self.live.on_vision(msg.data)
-            if topic in (TIRE_VERDICT, TIRE_EVENT):
-                return
-            self.model.ingest(topic, msg.data)
-            slot = self.model.topic_slot.get(topic)
-            if slot and slot[1] == "feedback" and slot[0].startswith("fasten"):
-                try:
-                    data = json.loads(msg.data)
-                except ValueError:
-                    return
-                self.live.on_fasten_feedback(slot[0], data, self.model.order_id, self.model.sim_t)
+            handle_text(self.model, self.live, topic, msg.data)
 
     def on_joint(self, arm, topic, msg):
         with self.lock:
@@ -142,7 +148,17 @@ def make_handler(model, lock, routes, live=None):
             if url.path in routes:
                 query = {k: v[-1] for k, v in parse_qs(url.query).items()}
                 try:
-                    return self.send_json(routes[url.path](query))
+                    out = routes[url.path](query)
+                    if isinstance(out, dict) and "_csv" in out:          # 내보내기: 파일로 내려준다
+                        body = out["_csv"].encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/csv; charset=utf-8")
+                        self.send_header("Content-Disposition", 'attachment; filename="%s"' % out["_name"])
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    return self.send_json(out)
                 except Exception as exc:   # DB 끊김 등: 화면이 이유를 보이게 한다
                     return self.send_json({"error": "%s: %s" % (type(exc).__name__, exc)}, 503)
             super().do_GET()
@@ -168,12 +184,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--bind", default="127.0.0.1")
+    ap.add_argument("--demo", nargs="?", const="normal", choices=["normal", "stall", "fail"],
+                    help="ROS 없이 서버 안에서 가짜 셀·관절·비전 값을 만들어 화면만 본다(셀과 섞이지 않는다)")
+    ap.add_argument("--demo-speed", type=float, default=4.0)
     ap.add_argument("--no-ros", action="store_true", help="토픽을 받지 않고 DB 페이지만 띄운다(셀이 도는 중 화면 확인용)")
     args = ap.parse_args()
     model, lock, live = CellModel(), threading.Lock(), Live()
+    if args.demo:
+        from demo import start_demo
+        start_demo(model, live, lock, handle_text, joint_topics(), VISION_RESULT, speed=args.demo_speed,
+                   stall=args.demo == "stall", fail=args.demo == "fail")
+        args.no_ros = True
     if args.no_ros:
         httpd = ThreadingHTTPServer((args.bind, args.port), make_handler(model, lock, load_api(), live))
-        print("관제 화면 http://%s:%d/ (ROS 끔: 실시간 칸은 비어 있다)" % (args.bind, args.port), flush=True)
+        print("관제 화면 http://%s:%d/ (ROS 끔%s)" % (args.bind, args.port, ", 더미 데이터" if args.demo else ": 실시간 칸은 비어 있다"), flush=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

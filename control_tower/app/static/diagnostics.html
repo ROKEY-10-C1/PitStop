@@ -36,18 +36,21 @@ const ago = (iso) => {
 async function topics() {
   const d = await CT.get("/api/live/topics");
   if (d.error) return;
-  const ts = d.topics, on = ts.filter((t) => t.age_s != null && t.age_s < 5);
+  const ts = d.topics, on = ts.filter((t) => t.n > 0);
   const slow = ts.filter((t) => t.expect_hz && t.hz != null && t.hz < t.expect_hz / 2);
   $("kTop").textContent = `${on.length} / ${ts.length}`;
   $("kTop").className = "val" + (on.length ? "" : " t-stall");
-  $("kTopSub").textContent = "최근 5 s 안에 받은 토픽 / 구독";
+  const dead = ts.filter((t) => t.expect_hz != null && t.n > 0 && t.age_s > 5).length;
+  $("kTopSub").textContent = dead ? `받은 적 있는 토픽 / 구독 · 주기 토픽 ${dead}개 끊김` : "받은 적 있는 토픽 / 구독";
   $("kSlow").textContent = `${slow.length} 개`;
   $("kSlow").className = "val" + (slow.length ? " t-stall" : "");
-  const state = (t) => (t.n === 0 ? pill("미수신", "none") : t.age_s > 5 ? pill("끊김", "stall")
-    : t.expect_hz && t.hz != null && t.hz < t.expect_hz / 2 ? pill("느림", "stall") : pill("정상", "ok"));
+  // 주기 토픽(expect_hz가 숫자)만 끊김·느림을 판단한다. 명령·상태·latched 토픽은 일이 있을 때만 온다
+  const periodic = (t) => t.expect_hz != null;
+  const state = (t) => (t.n === 0 ? pill("미수신", "none") : !periodic(t) ? pill("받음", "ok")
+    : t.age_s > 5 ? pill("끊김", "stall") : t.expect_hz && t.hz != null && t.hz < t.expect_hz / 2 ? pill("느림", "stall") : pill("정상", "ok"));
   ts.sort((a, b) => (a.n === 0) - (b.n === 0) || a.topic.localeCompare(b.topic));
   $("topics").innerHTML = table(["토픽", "상태", "받은 수", "주기 Hz", "기대", "마지막"],
-    ts.map((t) => [`<span class="num">${esc(t.topic)}</span>`, state(t), t.n, t.hz ?? "—", t.expect_hz ?? "—", t.age_s == null ? "—" : `${t.age_s} s 전`]), [2, 3, 4, 5]);
+    ts.map((t) => [`<span class="num">${esc(t.topic)}</span>`, state(t), t.n, t.hz ?? "—", t.expect_hz ? t.expect_hz : t.expect_hz === 0 ? "주기" : "사건", t.age_s == null ? "—" : `${t.age_s} s 전`]), [2, 3, 4, 5]);
 }
 
 async function db() {

@@ -11,6 +11,7 @@
   .gauge .tr i { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 3px; }
   .gauge .tr b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); left: 66.7%; }
   .gauge .vl { text-align: right; color: var(--sub); }
+  #rows td, #rows th { white-space: nowrap; }
   .note-box { background: var(--surf2); border-radius: 8px; padding: 10px 14px; font-size: 14px; color: var(--sub); line-height: 1.6; }
 </style>
 </head>
@@ -18,7 +19,7 @@
 <div class="pg">
   <header id="top"></header>
   <div class="toolbar">
-    <div class="tabs" id="tabs"><button data-t="fasten" class="on" type="button">체결</button><button data-t="dock" type="button">도킹</button><button data-t="mount" type="button">장착</button></div>
+    <div class="tabs" id="tabs"><button data-t="dock" class="on" type="button">도킹</button><button data-t="mount" type="button">장착</button><button data-t="fasten" type="button">체결</button></div>
     <span class="muted" id="src">체결: 실시간 체결 feedback ctrl(이 서버를 켠 뒤) · 허용치 wheel_fasten_sim/config.py Settings</span>
   </div>
   <div id="vFasten" style="display: contents">
@@ -30,7 +31,7 @@
     </section>
     <div class="row" style="flex: 1 1 auto; min-height: 0">
       <section class="card" style="flex: 0 0 640px"><h2>항목별 최대 / 허용치 <span class="note">흰 선 = 허용치 · 막대 = 최대값</span></h2><div id="gauges"></div></section>
-      <section class="card"><h2>바퀴별 측정값 <span class="note">최신 위 · 빨강 = 허용치 초과</span></h2><div id="rows" class="scroll"></div></section>
+      <section class="card"><h2>바퀴별 측정값 <span class="note">최신 위 · 빨강 = 허용치 초과 · 단위는 왼쪽 표와 같음</span></h2><div id="rows" class="scroll"></div></section>
     </div>
   </div>
   <div id="vDock" style="display: none; flex: 1 1 auto; min-height: 0; gap: 12px">
@@ -47,7 +48,7 @@
 <script>
 const { $, esc, table, empty, pill } = CT;
 const COLS = ["seat_error_mm", "nut_drift_mm", "position_error_mm", "axis_error_deg", "wheel_gap_mm", "wheel_tilt_deg"];
-let tab = "fasten", stats = null;
+let tab = "dock", stats = null;
 const f2 = (v) => (v == null ? "—" : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
 const bad = (k, v) => {
   const s = stats && stats[k];
@@ -74,7 +75,7 @@ async function fasten() {
     return `<div class="gauge"><span>${esc(s.name)}</span><span class="tr"><i style="width:${w}%;background:var(--${b ? "fault" : "ok"})"></i>${s.tol ? "<b></b>" : ""}</span>
       <span class="vl num">${f2(v)} / ${s.tol == null ? "—" : (s.min_rule ? "≥ " : "≤ ") + s.tol} ${s.unit}${s.over ? ` <span class="t-fault">${s.over}건</span>` : ""}</span></div>`;
   }).join("") + `<div class="muted" style="font-size:14px;margin-top:8px">스터드 최소 돌출은 허용치 이상이어야 하는 항목이다(막대는 최솟값).</div>`;
-  $("rows").innerHTML = d.rows.length ? table(["주문", "바퀴", "결과", ...COLS.map((k) => `${st[k].name.split(" ").slice(-2).join(" ")} ${st[k].unit}`)],
+  $("rows").innerHTML = d.rows.length ? table(["주문", "바퀴", "결과", "안착", "밀림", "진입", "축", "틈", "휠 기울기"],
     d.rows.map((r) => [esc(r.order || "—"), esc(r.wheel), pill(r.state === "DONE" ? "완료" : "실패", r.state === "DONE" ? "ok" : "fault"),
       ...COLS.map((k) => `<span class="${bad(k, r.m[k]) ? "t-fault" : ""}">${f2(r.m[k])}</span>`)]), [3, 4, 5, 6, 7, 8])
     : empty("이 서버를 켠 뒤 끝난 체결이 없습니다 · 셀이 체결하면 바퀴마다 한 줄씩 생긴다");
@@ -105,6 +106,7 @@ function show(t) {
 }
 $("tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.t); };
 CT.start();
+show("dock");
 fasten();
 setInterval(() => tab === "fasten" && fasten(), 2000);
 </script>

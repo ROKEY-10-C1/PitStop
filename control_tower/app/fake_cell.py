@@ -114,6 +114,17 @@ def plan(stall=False, fail=False):
     return sorted(ev, key=lambda e: e[0]), jobs, moves, tighten, rel, rel + 60
 
 
+def _measure(order, wheel):
+    """바퀴마다 고정된 가짜 측정값(같은 주문·바퀴는 같은 값). 가끔 허용치를 넘는 값을 섞는다."""
+    import random
+    r = random.Random("%s/%s" % (order, wheel))
+    big = r.random() < 0.12
+    return {"seat_error_mm": round(r.uniform(0.05, 0.45) + (0.5 if big else 0), 3), "nut_drift_mm": round(r.uniform(0, 0.3), 3),
+            "position_error_mm": round(r.uniform(0.1, 0.6), 3), "axis_error_deg": round(r.uniform(0.05, 0.4), 3),
+            "pattern_error_deg": round(r.uniform(0.02, 0.3), 3), "wheel_gap_mm": round(r.uniform(0.5, 4.0), 3),
+            "wheel_tilt_deg": round(r.uniform(0.1, 1.5), 3), "min_stud_protrusion_mm": round(r.uniform(3.5, 8.0), 3)}
+
+
 class FakeCell(Node):
     def __init__(self, speed, loop, stall, fail):
         super().__init__("cn7_fake_cell")
@@ -184,9 +195,11 @@ class FakeCell(Node):
             fx, fmoving, fpos = self._carriage("frail_" + side, t)
             ctrl = {"state": "IDLE", "operation": None, "corner": None, "message": ""}
             for (s, wheel), (a, b) in self.tighten.items():
-                if s == side and a <= t <= b + 0.2:
-                    ctrl = {"state": "RUN" if t < b else "DONE", "operation": "tighten", "corner": wheel, "message": "",
-                            "attached_nuts": min(5, int(5 * (t - a) / max(b - a, 1e-6))), "seat_error_mm": 0.09}
+                if s == side and a <= t <= b + 2.0:      # 끝난 뒤 DONE을 잠시 유지(실제 컨트롤러도 다음 명령까지 DONE)
+                    ctrl = {"state": "RUN" if t < b else "DONE", "operation": "fasten", "corner": wheel, "message": "",
+                            "attached_nuts": min(5, int(5 * (t - a) / max(b - a, 1e-6)))}
+                    if t >= b:                  # 체결이 끝날 때 컨트롤러가 내는 측정값(FastenController.result) 모양
+                        ctrl.update(_measure(self.order, wheel))
             self._fb("fasten_" + side, {"ctrl": ctrl, "rail": {"pos": fpos, "x": round(fx, 4), "moving": fmoving}})
         self.amr(t)
 
