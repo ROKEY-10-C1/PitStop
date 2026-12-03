@@ -80,7 +80,7 @@ class PickSteps:
             ow, spin = np.array(m["ow"]), m["spin"]
             self.event("perception_model", note="no wrist camera: modelled measurement")
         # 스터드 각도를 모른다고 보고 설계 위상으로 돌려 집지 않는다: 조가 벨트를 가로지르게(world y) 그냥 집고,
-        # 허브 34 mm 앞 D405가 스터드를 찾아 돌린다(side_align의 STUD_SEARCH_DEG 탐색)
+        # 허브 34 mm 앞 D405가 스터드를 찾아 돌린다(side_align.stud_align의 한 방향 탐색, STUD_SWEEP_*)
         self.yaws = [90., -90.]
         self.ow_pick = ow
         self.pick_spin_world = spin                     # 집을 때 잰 회전각(실제 레이저가 그리퍼 기준으로 이어 씀)

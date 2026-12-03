@@ -297,7 +297,7 @@ class AlignSteps:
     def stud_align(self, R_t, o, p_G):
         """스터드 위상(2026-12-01): 허브 34 mm 앞에서 손목 D405로 볼트 구멍 너머 스터드 끝을 보고 휠을 허브 축 둘레로 돌린다.
         허브 중심·축·거리는 그 자리 레이저 상대 측정(relative_align), 스터드 패턴은 설계값. 스터드 각도는 브레이크로 고정이라
-        남는 오차는 차 자세(진입 각·기울기)에서 오는 작은 값이다: 측정 → 돌림 → 다시 찍어 STUD_DONE_DEG 안이면 끝(최대 2번).
+        스터드 각도는 모른다고 보고(그냥 집음) 0°에서 안 보이면 한 방향 탐색(STUD_SWEEP_*)으로 찾고, 못 찾으면 StopSide('stud').\n        찾으면 측정 → 돌림 → 다시 찍어 STUD_DONE_DEG 안이면 끝(최대 2번).
         34 mm에서 스터드 끝은 휠 면 4 mm 뒤라 돌려도 닿지 않는다. 돌린 뒤 그리퍼 안 휠을 레이저로 다시 잰다.
         (120 mm에서 찍는 안은 뺐다: 허브 중심을 설계값으로 둬야 해 2 mm 어긋남이 위상 2°로 보였다, 3회 중 2바퀴 오측정.)
         반환 (R_t, o, p_G)."""
@@ -332,30 +332,35 @@ class AlignSteps:
         n_shots = 1
         searched = 0.
         if meas is None:
-            # 찾으며 돌리기(기본, 2026-12-03): 34 mm에서 보이는 범위가 약 ±10°라 0 → +S → −S → +2S → −2S
-            # 자리에서 다시 찍고 보이면 멈춘다(S 16°면 ±42°를 덮음, 스터드 5개라 ±36°면 충분). 넓은 슈·아래 끝 손가락
-            # (유일한 슈 모양)이라 큰 회전에도 조 손가락이 휠하우스 라이너에 안 걸린다
+            # 한 방향 탐색(2026-12-03): 0°에서 안 보이면 −END로 한 번 돌리고, 그 뒤로는 +쪽으로만 STEP씩 옮겨 찍는다.
+            # 이미 본 0° 근처(±STEP/2 안)는 찍지 않고 지나간다. 되짚는 회전이 없어 최악 회전량이 가장 작다.
+            # 넓은 슈·아래 끝 손가락(−60°)이라 ±38°(끝 자리 + 미세 보정)까지 돌려도 휠하우스 라이너(−9.9° 위)에 안 닿는다
             ax_s = self.grip_frame()[0][:, 2] if axis_w is None else axis_w
-            for target in (STUD_SEARCH_DEG, -STUD_SEARCH_DEG, 2*STUD_SEARCH_DEG, -2*STUD_SEARCH_DEG):
-                self.stud_status.update(t=self.env.t, text="Stud phase (D405): not visible\nsearching, rotate to %+.0f deg" % target)
+            n_pos = int(round(STUD_SWEEP_END/STUD_SWEEP_STEP))
+            targets = [k*STUD_SWEEP_STEP for k in range(-n_pos, n_pos+1) if abs(k*STUD_SWEEP_STEP) > STUD_SWEEP_STEP/2]
+            for target in targets:
+                self.stud_status.update(t=self.env.t, text="Stud phase (D405): not visible\nsweeping one way, rotate to %+.0f deg"
+                                        % target)
                 yield from rotate(target-searched, ax_s)
                 searched = target
                 meas, axis_w = yield from shoot(f"s{n_shots}")
                 n_shots += 1
                 if meas is not None:
                     break
-            if meas is None and searched:
-                yield from rotate(-searched, ax_s)             # 못 찾으면 처음 자리로
-                searched = 0.
-            self.event("stud_search", found=meas is not None, searched_deg=searched, shots=n_shots)
+            self.event("stud_search", found=meas is not None, searched_deg=searched, shots=n_shots, mode="one_way",
+                       targets_deg=targets)
+            if meas is None:
+                # 실제 셀에는 스터드 각도 정답이 없으니 못 찾은 채 꽂지 않는다: 처음 자리로 돌린 뒤 이 쪽 장착을 멈춘다(알림)
+                if searched:
+                    yield from rotate(-searched, ax_s)
+                self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): NOT FOUND\nstopped (no insert)")
+                self.event("stud_phase", found=False, shots=n_shots)
+                raise StopSide("stud phase not found after one-way sweep %+.0f..%+.0f deg"
+                               % (-STUD_SWEEP_END, STUD_SWEEP_END), "stud")
         hist = [] if meas is None else [meas]                 # 창 글자: 처음 잰 값 → 돌린 뒤 잰 값(D405 측정값만)
 
         def seq():
             return " -> ".join("%.2f" % abs(m) for m in hist)
-        if meas is None:
-            self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): NOT FOUND\n(no rotation)")
-            self.event("stud_phase", found=False, shots=n_shots)
-            return R_t, o, p_G
         first = meas
         for _ in range(2):
             if abs(meas) <= STUD_DONE_DEG:
