@@ -30,7 +30,7 @@ def match_focal(rgb: np.ndarray, src_focal=MAP_FOCAL, dst_focal=TRAIN_FOCAL) -> 
 # 가운데 crop은 맵 촬영 구간(x ±0.20 m)의 끝에서 타이어 가장자리를 잘랐고(학습 SDG는 ±0.10 m), 타이어가 화면의
 # 약 65%만 차지했다. 타이어 크기 기준으로 자르면 초점거리 차이도 함께 맞춰진다.
 # 카메라: 벨트 윗면 위 2.0 m에서 수직 아래, 화면 위 = 월드 -x, 화면 오른쪽 = 월드 +y(scene._camera,
-# scene_build/build.py). 2026-12-01 10.10.0.1 SDG에서 x +0.10 m가 화면 아래 약 116 px(23 mm)로 확인.
+# isaac/scene_build/build.py). 2026-12-01 10.10.0.1 SDG에서 x +0.10 m가 화면 아래 약 116 px(23 mm)로 확인.
 CROP = "center"                 # "center" | "tire". 모델을 학습한 crop과 같아야 한다(바꾸면 재학습)
 APERTURE_MM = 20.955            # USD 기본 horizontalAperture (두 카메라 모두 따로 정하지 않음)
 CAMERA_DEPTH_M = 1.80           # 카메라 -> 타이어 윗면(벨트 위 2.0 m - 타이어 폭 약 0.2 m)

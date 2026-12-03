@@ -21,7 +21,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-SCENE = os.path.join(os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "scene"), "cell_scene.usda")
+SCENE = os.path.join(os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "isaac", "scene"), "cell_scene.usda")
 
 ap = argparse.ArgumentParser(description="OmniGraph 셀 standalone 실행")
 ap.add_argument("--gui", action="store_true", help="창을 띄운다 (Play는 직접, --play면 바로)")

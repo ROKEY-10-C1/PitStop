@@ -1,7 +1,7 @@
 """Photo-eye used by the feed belt end (control/mount/cell_layout.py).
 
 The team's original mid-belt pick zone (S1 slow-down, sprung V-stop, centering arms, lift bars) was removed on
-2026-11-30: every scene now ends the belt in the fixed V stop (standalone, scene/overrides/factory.usda) or the
+2026-11-30: every scene now ends the belt in the fixed V stop (standalone, isaac/scene/overrides/factory.usda) or the
 flat belt (rail cell), both in cell_layout.EndStopZone.
 
 Photo-eyes are PhysX ray casts (a beam that is blocked or not), not simulator ground truth.

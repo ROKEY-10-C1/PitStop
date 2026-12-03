@@ -6,12 +6,12 @@ Isaac Sim에서 CN7 차체 이송, 휠 장착, 너트 체결을 개발하고 검
 
 | 경로 | 역할 |
 |---|---|
-| [`data/mount/`](data/mount/README.md) | 좌전륜 장착 단독 시험. Kawasaki RS080N과 SCHUNK 트레드 클램프 |
-| [`control/fasten/`](data/fasten/README.md) | 너트 체결 시뮬레이션, 체결 제어와 RS080N 에셋 |
-| [`scene_build/`](scene_build/README.md) | 전체 조립 셀 생성·실행·물리 검증과 공용 제어 코드 |
-| [`scene_build/HANDOVER.md`](scene_build/HANDOVER.md) | 장착 완료 휠의 허브 기준 상태, 스터드 데이터와 체결기 설계 사양 |
-| [`scene/`](scene/README.md) | 전체 조립 셀의 USD 시작 장면과 공장·재질·주문별 레이어 |
-| [`assets/`](assets/README.md) | 차체, 휠, AMR, 카메라 공용 USD 모델 (RS080N은 `data/fasten/assets/`) |
+| [`isaac/data/mount/`](isaac/data/mount/README.md) | 좌전륜 장착 단독 시험. Kawasaki RS080N과 SCHUNK 트레드 클램프 |
+| [`control/fasten/`](isaac/data/fasten/README.md) | 너트 체결 시뮬레이션, 체결 제어와 RS080N 에셋 |
+| [`isaac/scene_build/`](isaac/scene_build/README.md) | 전체 조립 셀 생성·실행·물리 검증과 공용 제어 코드 |
+| [`isaac/scene_build/HANDOVER.md`](isaac/scene_build/HANDOVER.md) | 장착 완료 휠의 허브 기준 상태, 스터드 데이터와 체결기 설계 사양 |
+| [`scene/`](isaac/scene/README.md) | 전체 조립 셀의 USD 시작 장면과 공장·재질·주문별 레이어 |
+| [`assets/`](isaac/assets/README.md) | 차체, 휠, AMR, 카메라 공용 USD 모델 (RS080N은 `isaac/data/fasten/assets/`) |
 | [`docs/`](docs/PROGRESS.md) | 공정 검증 기록과 참고 이미지 |
 | [`EVIDENCE_STATUS.md`](EVIDENCE_STATUS.md) | 체결 발표용 로그, 정량 지표, 사진과 실행 메타데이터 위치 |
 | [`docs/RUNTIME_STRATEGY.md`](docs/RUNTIME_STRATEGY.md) | 시스템 아키텍처, 실행 모드, ROS2·데이터 수집 구조 |

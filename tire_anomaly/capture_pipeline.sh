@@ -66,7 +66,7 @@ fi
 
 if [ -z "${SKIP_BUILD:-}" ]; then
   say "맵 빌드(모든 타이어 불량) 시작"
-  (cd "$REPO" && env -i HOME="$HOME" PATH=/usr/bin:/bin bash scene_build/build.sh --random-rejects 1.0 --reject-seed 11) >> "$LOG" 2>&1
+  (cd "$REPO" && env -i HOME="$HOME" PATH=/usr/bin:/bin bash isaac/scene_build/build.sh --random-rejects 1.0 --reject-seed 11) >> "$LOG" 2>&1
   rc=$?; say "빌드 끝 rc=$rc"; [ $rc -eq 0 ] || exit $rc
 fi
 rm -rf "$CAP"
@@ -76,7 +76,7 @@ for set in "train 400 21 p9" "test 80 77 p8"; do
   for try in 1 2 3; do          # 렌더러가 죽으면 찍은 데서부터 이어 찍는다(타이어마다 시드 고정)
     say "촬영 $name 시작(헤드리스, 타이어 $n개, 시도 $try)"
     (cd "$REPO" && env -i HOME="$HOME" PATH=/usr/bin:/bin "$ISAAC/python.sh" -B tire_anomaly/capture_map.py \
-        --scene scene/wheel_cell.usda --out "$CAP/$name" --tires "$n" --seed "$seed" --tag "$tag") \
+        --scene isaac/scene/wheel_cell.usda --out "$CAP/$name" --tires "$n" --seed "$seed" --tag "$tag") \
         > "$HOME/tire_capture_$name.log" 2>&1
     rc=$?; say "촬영 $name 끝 rc=$rc $(tail -1 "$CAP/$name/capture.log" 2>/dev/null)"
     [ $rc -eq 0 ] && break

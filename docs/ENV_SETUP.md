@@ -69,7 +69,7 @@ source /opt/ros/jazzy/setup.bash
 venvs/app/bin/cn7-monitor            # 이 PC에 화면이 없으면 QT_QPA_PLATFORM=offscreen
 
 # AMR 맵 변환, 시험
-venvs/app/bin/python amr/usd_to_map.py scene/wheel_cell.usda <출력 폴더> --z-min 0.05 --z-max 2.0
+venvs/app/bin/python amr/usd_to_map.py isaac/scene/wheel_cell.usda <출력 폴더> --z-min 0.05 --z-max 2.0
 venvs/app/bin/python -m pytest amr/tests -q
 ```
 

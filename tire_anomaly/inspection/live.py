@@ -87,7 +87,7 @@ class LiveOutletInspection:
         if self.stage.GetPrimAtPath(WHEEL_PROTO):   # wheel_cell 맵 휠 원형(YOLO 학습 외형과 같다, 2026-12-01 통일)
             visual.GetPrim().GetReferences().AddInternalReference(WHEEL_PROTO)
         else:
-            asset = Path(__file__).resolve().parents[2] / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
+            asset = Path(__file__).resolve().parents[2] / "isaac" / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
             visual.GetPrim().GetReferences().AddReference(str(asset), WHEEL_ASSET_PRIM)
         xf.AddTranslateOp().Set(Gf.Vec3d(self.x0, 0.0, self._z(self.x0)))
         defect = self._pick_defect(tid)

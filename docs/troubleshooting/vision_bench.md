@@ -7,7 +7,7 @@
 
 ## 1. 같은 설정을 반복해도 분포가 안 나옴
 - **원인**: 고정 셀(타이어 36°, 허브 고정, 잡음 시드 42, 도킹 오차 없음)이라 결과가 소수점까지 같다.
-- **조치**: 단독 장착 시험(`data/mount/mount_bench.py`)을 시드만 바꿔 반복하는 벤치 `data/mount/bench/run_bench.sh`.
+- **조치**: 단독 장착 시험(`isaac/data/mount/mount_bench.py`)을 시드만 바꿔 반복하는 벤치 `isaac/data/mount/bench/run_bench.sh`.
   타이어 회전각은 시드마다 랜덤(cell.py), 허브는 고정(`config/fixed.json`).
 
 ## 2. 반복이 느림 (회당 약 70 s, Isaac 시작 22 s 포함)
@@ -167,7 +167,7 @@
   어림 후 다시 정밀 측정. 접근 시작에 빈 공간에서 478 N이 읽혀 허브 측정을 건너뛰던 것 → 측정 위치까지 왔으면 항상 잰다. 걸림
   재시도가 설계값으로 되돌리던 것 → 물러난 자리에서 허브를 다시 잰다.
 
-시험 셀(`data/mount/mount_test.py`, `bench/run_mount_test.sh`, 장착 구간만 1회 약 100 s), 10 시드 × 전륜 2 = 20바퀴:
+시험 셀(`isaac/data/mount/mount_test.py`, `bench/run_mount_test.sh`, 장착 구간만 1회 약 100 s), 10 시드 × 전륜 2 = 20바퀴:
 
 | | 허브 설계값 오차 0 | ±2 mm · 0.5° · 위상 0.5° |
 |---|---|---|
@@ -249,7 +249,7 @@
 기본 전제는 스터드 각도 고정(브레이크)이라 집을 때 위상을 맞춘다(23절). 이 절은 스터드 각도를 모를 때(브레이크 풀림·허브 교체)를
 대비한 시험 셀 전용 옵션이다. 기본값은 그대로이고, **파일럿 끝 72조각만 기본값을 바꿨다**.
 
-**옵션**(`data/mount/bench/run_mount_test.sh`에 환경값으로)
+**옵션**(`isaac/data/mount/bench/run_mount_test.sh`에 환경값으로)
 
 | 옵션 | 내용 |
 |---|---|
@@ -295,5 +295,5 @@
 
 - 남은 일: 파일럿 끝 72조각을 기본 모드 시험 셀·통합 셀로 확인(압입 접촉·PhysX 시간), 찾기 시간 줄이기(회전 속도 0.05배, 간격),
   받침 없는 넓은 슈의 이송 관성 확인(통합 셀 이송 경로).
-- 결과 폴더: `data/mount/bench/output/wide_search`(8조각), `wide_search2`(72조각), `laser_sweep`·`laser_sweep2`·`laser_sweep3`.
+- 결과 폴더: `isaac/data/mount/bench/output/wide_search`(8조각), `wide_search2`(72조각), `laser_sweep`·`laser_sweep2`·`laser_sweep3`.
 

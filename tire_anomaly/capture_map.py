@@ -9,7 +9,7 @@ mode
     baked          빌드에 구운 결함(OutletReject_*, build.py --random-rejects 1.0)을 찍는다. 종류마다 모양이 하나다.
 렌더러가 죽지 않도록 덮을 메시는 렌더 시작 전에 모두 만들어 카메라 밖에 세워 두고, 찍을 때 옮기기만 한다.
 
-    # 헤드리스(GUI 없이, 권장): ~/isaacsim/python.sh tire_anomaly/capture_map.py --scene scene/wheel_cell.usda \
+    # 헤드리스(GUI 없이, 권장): ~/isaacsim/python.sh tire_anomaly/capture_map.py --scene isaac/scene/wheel_cell.usda \
     #     --out ~/map_cap/train --tires 300 --seed 1
     # GUI 안에서: from tire_anomaly import capture_map; capture_map.start("~/map_cap/train", tires=300, seed=1)
 

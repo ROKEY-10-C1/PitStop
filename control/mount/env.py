@@ -37,7 +37,7 @@ class CellEnv:
         if mount_dx is None:
             mount_dx = 0. if self.attached else process.WHEELBASE   # standalone: carriage at P+ (front wheels)
         # car body dynamic on the lift pads (AMR deck and lift kinematic = held by the locked dock clamps,
-        # assets/README.md 2026-11-28); default kinematic as phase 1
+        # isaac/assets/README.md 2026-11-28); default kinematic as phase 1
         self.car_dynamic = bool(car_dynamic)
 
         if not self.attached:

@@ -22,7 +22,7 @@ def lift_gap(r, a, b, margin):
 def make_plan(r):
     """mission.py의 bring+discharge 계획을 그래프용 단순 단계로 옮긴 것."""
     # 게이트는 셀 라인(y=0) 위다. 입고 통로 (gate_x, bay_y) → 통로를 따라 (gate_x, 0) → +x로 정차점
-    # (scene_build/layout.py 레인). 예전에는 (gate_x, bay_y)라 게이트→정차점이 맵을 대각선으로 가로질렀다.
+    # (isaac/scene_build/layout.py 레인). 예전에는 (gate_x, bay_y)라 게이트→정차점이 맵을 대각선으로 가로질렀다.
     gate = (r["gate_x"], 0., 0.)
     aisle = (r["gate_x"], r["bay_y"], r["yaw"]["in"])
     aisle_fwd = (r["gate_x"], r["bay_y"], 0.)
@@ -31,7 +31,7 @@ def make_plan(r):
     out_aisle = (r["return_x"], -r["bay_y"], 0.)
     out_turn = (r["return_x"], -r["bay_y"], r["yaw"]["out"])
     out_slot = (r["slot_x"][0], -r["bay_y"], r["yaw"]["out"])
-    charge = r["charge"]                        # 충전 칸 (x, y): AMR은 -x를 보고 선다(scene_build/build.charging_bays)
+    charge = r["charge"]                        # 충전 칸 (x, y): AMR은 -x를 보고 선다(isaac/scene_build/build.charging_bays)
 
     def step(name, target, lift, field="full", **extra):
         # field: 안전 라이다 구역 세트(safety.py). near = 차 밑·도크 근접 작업(경고 구역 없음), idle = 서서 판정 쉼

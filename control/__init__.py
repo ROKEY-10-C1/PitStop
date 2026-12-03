@@ -6,6 +6,6 @@
 - `control.mount`  장착 로봇 제어: MountSide, CellEnv
 - `control.fasten` 체결 로봇 제어: fastening(상태 머신·모션), config, vision 등 체결 코드 본체
 
-데이터(티칭·설정·URDF·보정값·에셋)는 scene_build/, data/mount/, data/fasten/에 둔다.
+데이터(티칭·설정·URDF·보정값·에셋)는 isaac/scene_build/, isaac/data/mount/, isaac/data/fasten/에 둔다.
 Isaac Sim 모듈(pxr, omni)이 필요하므로 SimulationApp을 만든 뒤 import한다.
 """

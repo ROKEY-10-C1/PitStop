@@ -25,9 +25,9 @@ log/
 .DS_Store
 
 # isaac/build_cell_graph.py가 만드는 장면·설정 (빌드 산출물)
-scene/cell_overlay.usda
-scene/cell_scene.usda
-scene/cell_runtime.json
+isaac/scene/cell_overlay.usda
+isaac/scene/cell_scene.usda
+isaac/scene/cell_runtime.json
 
 # 로컬 DB 비밀번호 — 커밋하지 않음
 .env

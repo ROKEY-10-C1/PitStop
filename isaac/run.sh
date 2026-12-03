@@ -19,7 +19,7 @@ export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-102}"
 export ROS_DOMAIN_ID="$CN7_ROS_DOMAIN"
 # 장착 셀은 검증된 고정 셀(티칭 + 레이저)로 돈다. wheel_cell 모듈이 import될 때 읽으므로 시작 전에 정한다.
 REPO="$(dirname "$HERE")"
-export CELL_CONFIG="${CELL_CONFIG:-$REPO/data/mount/config/fixed.json}"
+export CELL_CONFIG="${CELL_CONFIG:-$REPO/isaac/data/mount/config/fixed.json}"
 if [ "${1:-}" = "--isaac" ]; then
     shift
     exec "$ISAAC/isaac-sim.sh" "$@"

@@ -54,4 +54,4 @@
 
 ## 확인할 장면
 
-통합 맵은 [scene/wheel_cell.usda](../scene/wheel_cell.usda)에서 연다. 재생과 라이브 검증 명령은 [조립 셀 README](../scene_build/README.md)에서 관리한다.
+통합 맵은 [isaac/scene/wheel_cell.usda](../isaac/scene/wheel_cell.usda)에서 연다. 재생과 라이브 검증 명령은 [조립 셀 README](../isaac/scene_build/README.md)에서 관리한다.

@@ -12,7 +12,7 @@
 - 이동 전에 완료·안전·적재 유지 조건을 확인한다. 캐리지는 그 쪽 두 로봇이 쉬고 팔이 차 옆을 벗어나 있을 때만 움직인다. 가조립 휠과 체결 너트는 차량과 함께 이동한다. 통합 공정은 공통 PhysX 스텝을 쓰고, 실제 물리와 키프레임·Joint 모사를 구분한다.
 - 통합 셀 허브의 초기 위상은 설비 생성마다 0~72°에서 샘플링한다. 장착·체결 중에는 허브 축 회전을 너클 기준으로 잠가 그 위상을 유지한다.
 - 공통 시나리오가 바뀌면 이 파일의 요약과 [공정 시나리오](docs/PROCESS_SCENARIO.md)를 함께 갱신한다. 상태·인터록은 공정 문서, 통합 체결 STEP·실행법은 [통합 체결 README](data/fasten/README.md)에 두고, 초기 시험 실행법은 `git show b5e5e373:map_fasten/README.md`로 확인한다. 과거 시험 결과는 [진행 기록](docs/PROGRESS.md)을 참고한다.
-- 공용 제어·설비 코드는 `control/`(`cell` 물리 셀, `mount` 장착 제어, `fasten` 체결 연결)에 두고, 통합 공정과 단독 시험이 이를 import한다. 데이터(티칭·설정·자산)는 `scene_build/`·`data/mount/`·`data/fasten/`에 둔다. 체결 코드 본체는 `control/fasten/fastening.py`다(2026-12-03 이동).
+- 공용 제어·설비 코드는 `control/`(`cell` 물리 셀, `mount` 장착 제어, `fasten` 체결 연결)에 두고, 통합 공정과 단독 시험이 이를 import한다. 데이터(티칭·설정·자산)는 `isaac/scene_build/`·`isaac/data/mount/`·`isaac/data/fasten/`에 둔다. 체결 코드 본체는 `control/fasten/fastening.py`다(2026-12-03 이동).
 - Python 환경은 저장소 루트의 `venvs/app`(모니터·collector·시험·맵 도구)와 `venvs/judge`(판별) 둘만 쓴다. 둘 다 git 제외이고 PC마다 만든다(2026-12-03). 새 PC 설정·점검·실행 명령은 [환경 설정과 명령 모음](docs/ENV_SETUP.md), `bash setup.sh [check]`.
 - 시스템 아키텍처(ROS2 분산 구조, 제어 로직 단일화), 실행 모드, 데이터 수집은 [시스템 아키텍처와 실행 방식](docs/RUNTIME_STRATEGY.md)를 따른다.
 - 관제·모니터링 재설계는 `control_tower/`에서 한다(2026-12-02). 왜 필요한지, 기존 화면 분석, 방향(화면은 새로, 데이터 엔진은 재사용)은 [관제 재설계](control_tower/README.md)에 있다. 기존 `system_monitor/`는 새 화면이 같은 기능을 갖출 때까지 수정하지 않는다.

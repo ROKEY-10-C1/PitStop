@@ -4,7 +4,7 @@
 
 | 모듈 | 내용 | 예전 위치 |
 |---|---|---|
-| `control.cell` | 물리 셀 설비: 컨베이어 타이어 공급·픽업 구역·허브·차체·AMR(B 도킹·클램프), 셀 치수(`process`, `layout`) | `scene_build/*.py` 19개 |
+| `control.cell` | 물리 셀 설비: 컨베이어 타이어 공급·픽업 구역·허브·차체·AMR(B 도킹·클램프), 셀 치수(`process`, `layout`) | `isaac/scene_build/*.py` 19개 |
 | `control.mount` | 장착 로봇 제어 `mount_control`(`MountSide`, `CellEnv`)과 장착 물리 `cell_mount`, `cell_layout`, `params`, `scene`, `geom` | `wheel_mount_sim/` |
 | `control.fasten` | 체결 로봇 제어 연결. `control/fasten/fastening.py`(`FastenController`)를 그대로 불러 준다 | 파일은 `wheel_fasten_sim/`에 그대로 |
 | `control.contract` | 레일 셀 이름·명령 계약: 바퀴, 장착·체결 단계, 캐리지 위치, 로봇 칸 토픽. 순수 파이썬(시퀀서도 import) | `cell/` 여러 파일, `cell_sequencer.py` |
@@ -18,6 +18,6 @@ from control.mount import mount_control as MC
 from control import fasten
 ```
 
-- 데이터(티칭 `data/mount/teach/`, 설정 `data/mount/config/`, URDF `scene_build/assets/`, `scene_build/calibration.json`, 출력)는 원래 폴더에 남는다. 위치는 `control/paths.py` 한 곳에서 정한다(모듈의 `HERE`).
-- 원래 폴더의 같은 이름 파일(`scene_build/process.py` 등)은 호환용 연결이다. 예전 `import process`도 같은 모듈 객체를 돌려주므로 단독 실행기·체결 코드·`map_fasten`이 그대로 동작한다. 새 코드는 `control`을 import한다. 체결 코드(`control/fasten/fastening.py`)도 `control.cell`을 직접 import한다(`sys.path`에 `wheel_cell`을 넣지 않음).
+- 데이터(티칭 `isaac/data/mount/teach/`, 설정 `isaac/data/mount/config/`, URDF `isaac/scene_build/assets/`, `isaac/scene_build/calibration.json`, 출력)는 원래 폴더에 남는다. 위치는 `control/paths.py` 한 곳에서 정한다(모듈의 `HERE`).
+- 원래 폴더의 같은 이름 파일(`isaac/scene_build/process.py` 등)은 호환용 연결이다. 예전 `import process`도 같은 모듈 객체를 돌려주므로 단독 실행기·체결 코드·`map_fasten`이 그대로 동작한다. 새 코드는 `control`을 import한다. 체결 코드(`control/fasten/fastening.py`)도 `control.cell`을 직접 import한다(`sys.path`에 `wheel_cell`을 넣지 않음).
 - 패키지 안에서는 상대 import(`from .process import ...`, `from ..cell import process`)를 쓴다.

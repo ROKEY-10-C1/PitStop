@@ -2,7 +2,7 @@
 """차량 이송 action 서버: cn7_fleet_msgs/action/AmrTask, 이름 amr_task (관제·amr_task.py가 goal을 보냄).
 
 레일 셀 공정(2026-12-01, amr/): 경로는 셀 그래프와 같은 isaac/cell_runtime/plan.make_plan()을
-scene/cell_runtime.json의 route로 만든다(amr/cell_route.py). Isaac AMR은 cmd_vel·lift_cmd로만 움직인다.
+isaac/scene/cell_runtime.json의 route로 만든다(amr/cell_route.py). Isaac AMR은 cmd_vel·lift_cmd로만 움직인다.
 네임스페이스: AMR k마다 /amr_<k>(control/amr_topics.py, 2026-12-02). 아래 이름은 모두 그 아래 상대 이름이다
   (/amr_1/state 등). TF도 그 아래 tf·tf_static을 쓴다(실행: -r __ns:=/amr_1 -r /tf:=tf -r /tf_static:=tf_static).
   bring      입고 통로 끝 → 입고 칸 1 차 밑 → 들어 올림('picked') → 입고 통로 → 0° 회전 → 게이트(작업 높이)
@@ -120,7 +120,7 @@ class Mission(Node):
     def __init__(self):
         super().__init__('amr_mission')
         p = lambda n, v: type(v)(self.declare_parameter(n, v).value)
-        # 주행 한계 = Isaac 장면 키프레임(scene_build/process.py amr_travel_time)과 같은 사양 값.
+        # 주행 한계 = Isaac 장면 키프레임(isaac/scene_build/process.py amr_travel_time)과 같은 사양 값.
         # 로봇 기준 직진 AMR_SPEED_X, 옆 AMR_SPEED_Y를 넘지 않게 자르고 가속·감속은 AMR_ACCELERATION.
         self.lane_speed = p('lane_speed', AMR_SPEED_X)  # m/s, 레인 속도 상한 (옆 이동은 0.56으로 잘림)
         self.accel = p('accel', AMR_ACCELERATION)       # m/s²
@@ -136,7 +136,7 @@ class Mission(Node):
         self.amr_id = p('amr_id', self.get_namespace().strip('/') or 'amr_1')
         self.state_file = p('state_file', os.path.join(STATE_DIR, self.amr_id + '.json'))   # AMR마다 따로
         reset = p('reset_state', False)
-        # 경로·리프트 높이: 셀 그래프 빌더가 쓴 설정(scene/cell_runtime.json)의 route
+        # 경로·리프트 높이: 셀 그래프 빌더가 쓴 설정(isaac/scene/cell_runtime.json)의 route
         self.route = load_route(p('config', DEFAULT_CONFIG))
         self.lifts = self.route['lift']
         self.dock_target = (self.route['stops']['B'], 0., 0.)
@@ -158,7 +158,7 @@ class Mission(Node):
         self.lift_seen = False
         self.create_subscription(String, 'lift', self.on_lift, latched)      # Isaac 리프트 위치
         self.payload_pub = self.create_publisher(MarkerArray, 'payload', latched)
-        self.status_pub = self.create_publisher(String, 'state', latched)   # 'docked' 등 한 단어 (wheel_part cell_node)
+        self.status_pub = self.create_publisher(String, 'state', latched)   # 'docked' 등 한 단어
         self.status_json_pub = self.create_publisher(String, 'status', latched)  # 관제용 전체 상태 JSON, 2 Hz
         self.dock_pose_pub = self.create_publisher(PoseStamped, 'dock_pose', latched)   # 실제로 선 위치
         self.station_pub = self.create_publisher(String, 'work_station', latched)

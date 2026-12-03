@@ -4,7 +4,7 @@ Isaac PC의 저장소 복제본에서 한 번 실행한다.
 
 만드는 파일 (scene/ 아래, wheel_cell.usda는 그대로):
     cell_overlay.usda   덧씌움 레이어: AMR·행거·Fitted 휠/너트·그래프 /World/CellGraph,
-                        체결 로봇 2대·너트 매거진(data/fasten/wheel_fasten_compact.usda 소형 헤드 참조), 물리 장면 /World/Live/Physics
+                        체결 로봇 2대·너트 매거진(isaac/data/fasten/wheel_fasten_compact.usda 소형 헤드 참조), 물리 장면 /World/Live/Physics
     cell_scene.usda     여는 파일: subLayers = [cell_overlay.usda, wheel_cell.usda]
     장착 셀·차·AMR 물리 설비(physics.Cell)는 장면에 저장하지 않는다. Play 뒤 런타임이 만든다(cell_runtime/plant.py).
     cell_runtime.json   Runtime 설정: 경로(ROUTE)·로봇 칸·발행 노드 목록
@@ -49,7 +49,7 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 from control.contract import WHEELS, robot_slots  # noqa: E402  (순수 모듈)
 from control.amr_topics import amr_node, amr_prim, amr_topic  # noqa: E402  (AMR별 토픽·노드·prim, 2026-12-02)
-SCENE_DIR = os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "scene")
+SCENE_DIR = os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "isaac", "scene")
 BASE = "wheel_cell.usda"
 OVERLAY = "cell_overlay.usda"
 WRAPPER = "cell_scene.usda"
@@ -84,7 +84,7 @@ FEEDBACK_HZ = 10.
 def feedback_topic(state_topic):
     return state_topic.rsplit("/", 1)[0] + "/feedback"         # mount_robot/left/state → …/feedback
 # 체결 장면: 소형 5축 헤드(TCP 144 mm, jsy0605 2026-11-29 기본값). wheel_fasten.usda 위의 덧씌우기 레이어다.
-FASTEN_SCENE = os.path.join(REPO, "data", "fasten", "wheel_fasten_compact.usda")
+FASTEN_SCENE = os.path.join(REPO, "isaac", "data", "fasten", "wheel_fasten_compact.usda")
 FASTEN_PARTS = [f"/World/{side}{kind}" for side in ("Left", "Right") for kind in ("FastenRobot", "NutMagazine")]
 # 공장 장면의 보이기용 체결 로봇·매거진 (참조한 물리 로봇으로 대신함)
 FACTORY_FASTEN = [f"/World/Factory/{side}{kind}" for side in ("Left", "Right")
@@ -94,7 +94,7 @@ AMR = amr_prim(1)                               # AMR 1 prim(공정 기준 AMR).
 AMR_SOURCE = "/World/Orders/CN7_001/Carrier/AMR"
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
-# 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (scene_build/assets/kmp1500.urdf laser_front_left·
+# 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (isaac/scene_build/assets/kmp1500.urdf laser_front_left·
 # laser_rear_right 장착 자세, Gazebo AMR 사양 270°·0.5°·0.1~30 m)
 # 장면에 만드는 AMR 번호(3a: 한 대. 3b에서 (1, 2, 3)). AMR k의 토픽은 /amr_<k>/…, 그래프 노드는 amr_node(이름, k),
 # prim은 amr_prim(k) (AMR 1은 예전 이름 그대로: control/amr_topics.py)

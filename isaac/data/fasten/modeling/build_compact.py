@@ -17,7 +17,7 @@ HEAD_ASSET = "CompactFastenEndEffector.usdc"
 ARM_DRIVE_STIFFNESS = 14000.
 ARM_DRIVE_DAMPING = 46.89
 
-sys.path.insert(0, str(ROOT.parent.parent / "scene_build"))
+sys.path.insert(0, str(ROOT.parents[1] / "scene_build"))
 from compact_geometry import NUT_ROTOR_OFFSET, ROTOR_Z, TOOL_LENGTH, nut, socket
 from fitment import BOLT_CENTERS
 from sim_util import mass_properties, tensor_properties

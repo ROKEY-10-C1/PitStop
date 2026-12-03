@@ -3,7 +3,7 @@
 Isaac 없이도 pxr로 검사할 수 있도록 `omni`는 import하지 않는다. 실제 캡처는
 `tire_anomaly/generate.py`가 이 모듈의 장면에 Replicator annotator만 붙여 수행한다.
 
-카메라 위치·화각의 원천은 셀 장면 생성기(`scene_build/build.py`의 `supply_bridge()`)다.
+카메라 위치·화각의 원천은 셀 장면 생성기(`isaac/scene_build/build.py`의 `supply_bridge()`)다.
 좌표는 공용 `process`·`layout`에서 가져오고, 2 m 위에서 내려다보며 화면 위쪽이
 진행 방향(-x)이 되도록 하는 식만 그대로 옮겼다. 렌즈 18 mm도 같은 값이다.
 """
@@ -27,9 +27,9 @@ from control.cell.layout import LAYOUT  # noqa: E402
 # YOLO 클래스 순서. 정상 프레임은 빈 라벨 파일로 둔다(오탐 학습 방지).
 CLASSES = ("scratch", "hole", "wrong_material", "deformation")
 
-TIRE_ASSET = REPO / "scene_build" / "assets" / "tire_example.usda"
-# 림·스포크·센터웹이 포함된 실제 R16 휠 조립체(assets/build_assets.py 결과).
-WHEEL_ASSET = REPO / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
+TIRE_ASSET = REPO / "isaac" / "scene_build" / "assets" / "tire_example.usda"
+# 림·스포크·센터웹이 포함된 실제 R16 휠 조립체(isaac/assets/build_assets.py 결과).
+WHEEL_ASSET = REPO / "isaac" / "assets" / "vehicle" / "CN7_Wheel_205-55R16.usd"
 WHEEL_VISUALS = "/Wheel_205_55R16/Visuals"
 # CC0(ambientCG Rubber004) 러버 재질. 실사 사진이 아니라 절차적 PBR 텍스처다.
 TEXTURE_DIR = Path(__file__).resolve().parent / "assets" / "textures"
@@ -37,7 +37,7 @@ RUBBER_COLOR_MAP = TEXTURE_DIR / "rubber_color.jpg"
 RUBBER_NORMAL_MAP = TEXTURE_DIR / "rubber_normal.jpg"
 RUBBER_ROUGH_MAP = TEXTURE_DIR / "rubber_roughness.jpg"
 CAMERA_PATH = "/World/TireOutletCam"
-CAMERA_FOCAL_LENGTH = 18.0  # scene_build/build.py: cam.CreateFocalLengthAttr(18)
+CAMERA_FOCAL_LENGTH = 18.0  # isaac/scene_build/build.py: cam.CreateFocalLengthAttr(18)
 # 검사용 확대. 같은 위치에서 초점거리만 늘린다. 1080p에서 x±0.10 m, R17까지 화면 안에 든다.
 INSPECT_FOCAL_LENGTH = 23.0
 

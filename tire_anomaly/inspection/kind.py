@@ -4,7 +4,7 @@ PatchCore는 "정상과 다르다"와 위치(박스)만 알려 준다. 별도 �
 ImageNet wide_resnet50_2의 layer2·layer3 특징을 박스 부분에서 뽑아, 종류를 아는 불량 예시들의 특징(예시 은행)과
 코사인 유사도로 비교해 가장 닮은 k개의 다수결로 종류를 정한다. 학습은 예시 특징을 저장하는 것뿐이다.
 
-    # 예시 은행 만들기(맵 불량 사진: 이름의 타이어 ID로 종류를 안다, scene_build/visuals.outlet_defect_kind)
+    # 예시 은행 만들기(맵 불량 사진: 이름의 타이어 ID로 종류를 안다, isaac/scene_build/visuals.outlet_defect_kind)
     python -m tire_anomaly.inspection.kind build --images ~/map_tire_data/defect --model <patchcore model.pt> \
         --out tire_anomaly/models/kind_bank.npz
     # 판별 노드: judge_node --kind-bank tire_anomaly/models/kind_bank.npz
@@ -30,7 +30,7 @@ def kind_of_name(name: str):
         return None
     import zlib
     tid = f"car{m.group(1)}/{m.group(2)}#{m.group(3)}"
-    outlet = ("scratch", "hole", "wrong_material", "wheel_scratch", "wheel_hole")   # scene_build/visuals.OUTLET_DEFECTS 순서
+    outlet = ("scratch", "hole", "wrong_material", "wheel_scratch", "wheel_hole")   # isaac/scene_build/visuals.OUTLET_DEFECTS 순서
     return outlet[zlib.crc32(tid.encode()) % len(outlet)]
 
 

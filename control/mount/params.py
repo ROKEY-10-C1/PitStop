@@ -20,7 +20,7 @@ def p(name, value, unit, status, source):
 
 
 # ---------------------------------------------------------------- scene
-TABLE_TOP = p("table_top_z", .50, "m", "model", "cell conveyor belt height BELT_Z (scene_build/process.py)")
+TABLE_TOP = p("table_top_z", .50, "m", "model", "cell conveyor belt height BELT_Z (isaac/scene_build/process.py)")
 HUB_Z = p("hub_z", .94, "m", "model", "cell hub height with the car on the hanger (process.HUB_Z)")
 
 # ---------------------------------------------------------------- wheel (CN7 16x6.5J ET46)

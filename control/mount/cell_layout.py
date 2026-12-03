@@ -1,6 +1,6 @@
 """Accumulation-end layout of the wheel cell feed belts (team scene map/scene/, factory override layer).
 
-Changes against the original team cell (scene_build/, scene/), agreed on 2026-11-27:
+Changes against the original team cell (isaac/scene_build/, scene/), agreed on 2026-11-27:
 - the pick zone in the middle of each station belt (V-stop, photo-eyes S1/S2, centering arms, lift bars) is gone;
 - the station belt runs on to its end, past the mount robot on the side away from the fastening robot (-x);
 - one fixed V end stop at the belt end. Tires come in flat (outboard face up) and accumulate against the stop,
@@ -12,7 +12,7 @@ The pick point follows from the reach of the RS080N on the cell base (analysis/c
 stop straight behind the robot, so it can only swing through -x, as the design wants; at 0.50 m to -x of the
 base the J1 margin is >= 18.8 deg for every jaw angle (team criterion 15 deg, docs/RS080N_CELL_SAFETY.md).
 
-USD part: tools/extend_belt_end.py writes the belt extension and the end stop into scene/overrides/factory.usda
+USD part: tools/extend_belt_end.py writes the belt extension and the end stop into isaac/scene/overrides/factory.usda
 (the hand-edit layer a scene rebuild never overwrites).
 Live part: pre_build()/post_build() are called by control/cell/cell.py; the opened stage must have the end
 stop (/World/Factory/LeftAccumEnd) or the flat belt, otherwise pre_build() refuses it (the team pick zone is gone).
@@ -32,7 +32,7 @@ CELL = CELL_DATA
 
 from ..cell.process import BELT_Z, CN7_R16, LINE_Y, MOUNT_BASE_X  # noqa: E402
 
-SCENE_DIR = REPO/"scene"
+SCENE_DIR = REPO/"isaac"/"scene"
 
 TIRE_R = CN7_R16.radius                    # 0.316 m (205/55 R16)
 PICK_DX = -.50                             # pick point to -x of the mount robot base (cell_reach.py)
@@ -187,7 +187,7 @@ def pre_build(stage):
     if not active(stage):
         conveyor.FEED_START_X = _ORIGINAL["FEED_START_X"]
         conveyor.PICK_X = _ORIGINAL["PICK_X"]
-        raise RuntimeError("feed belt end missing: open scene/wheel_cell.usda (V stop in overrides/factory.usda) "
+        raise RuntimeError("feed belt end missing: open isaac/scene/wheel_cell.usda (V stop in overrides/factory.usda) "
                            "or the rail cell (flat belt); the team mid-belt pick zone was removed on 2026-11-30")
     conveyor.FEED_START_X = GUIDE_START_X
     # conveyor.py leaves the belt rollers at x <= PICK_X+0.33 without physics (the old pick zone brought its own);

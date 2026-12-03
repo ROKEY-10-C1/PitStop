@@ -3,8 +3,8 @@
 ## 원칙
 
 - **정밀 설정과 빠른 설정을 나눈다**(2026-11-30 결정, 같은 날 "물리 결과를 바꾸는 개선은 모두 기각"을 고침).
-  - 정밀: USD 실행기 `run.sh`, `CELL_CONFIG=data/mount/config/fixed.json`. **안착·체결·사이클 시간 판정은 항상 이것으로.**
-  - 빠른: Fabric 실행기 `run_fabric.sh`, `CELL_CONFIG=data/mount/config/fast.json`(fixed + 휠 웹 충돌체 병합). 보기·시연용.
+  - 정밀: USD 실행기 `run.sh`, `CELL_CONFIG=isaac/data/mount/config/fixed.json`. **안착·체결·사이클 시간 판정은 항상 이것으로.**
+  - 빠른: Fabric 실행기 `run_fabric.sh`, `CELL_CONFIG=isaac/data/mount/config/fast.json`(fixed + 휠 웹 충돌체 병합). 보기·시연용.
 - 빠른 설정에 넣어도 되는 것: 위험이 낮은 **휠 웹 충돌체 병합**, **실제로 서로 움직이지 않는 물체끼리 접촉 쌍 끄기**.
   솔버 반복(64/8)·물리 주기(240 Hz)·CCD·GPU 물리는 계속 안 바꾼다(0.05 mm 파일럿 여유에서 끼임·관통 위험, 재검증 비용이 큼).
 - 빠른 설정 항목을 기본값(정밀)으로 올리려면 같은 seed들로 정밀·빠른을 돌려 seated/jammed와 사이클 시간이 같아야 한다.

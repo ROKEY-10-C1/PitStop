@@ -10,7 +10,7 @@ from control.fasten.config import (
     CAMERA_HEIGHT_M, DEFAULT_OBSERVATION_DISTANCE, HUB_TO_STUD_CENTER, OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION,
 )
 
-HERE = Path(__file__).resolve().parents[2] / "data" / "fasten"
+HERE = Path(__file__).resolve().parents[2] / "isaac" / "data" / "fasten"
 CAMERA_ASSET = HERE / "assets/RealSense_D455.usd"
 WORLD_UP = np.array([0., 0., 1.])
 

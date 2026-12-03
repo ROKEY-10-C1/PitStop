@@ -19,7 +19,7 @@
 
 ```
 ┌─ PC1: Isaac PC (여러 대 가능) ──────────────────────────────────────────┐
-│  scene/cell_scene.usda + OmniGraph                                      │
+│  isaac/scene/cell_scene.usda + OmniGraph                                      │
 │  ① 설비(Plant): PhysX 240 Hz, 차체·휠·너트·컨베이어·도크 클램프          │
 │  ② 장치 제어기: RobotSlot ×4 (mount_left/right, fasten_left/right),      │
 │     AMR 제어(레인 추종 / cmd_vel 추종 + 정밀 도킹), 공급 라인            │
@@ -74,18 +74,18 @@
 | `git clone`과 README만으로 재현, 절대 경로 없음 | 20 | 헤드리스 런처 한 줄 실행, 상대 경로 |
 | 챌린지 (데이터 분석, ML, 성능 개선 리포트) | 5 | 반복 실행 + DB 분석 |
 | AI 비전 (감지 결과가 동작에 반영) | 10 | ⑦ 비전 노드(2026-12-02): 인식 PC(10.10.0.4)에서 타이어 판별(`tire_anomaly/inspection/run_judge.sh`)과 손목 카메라 비전(`control/vision_service/run_vision.sh`, 체결 D455 스터드·장착 D405 휠/스터드 위상)을 띄운다. Isaac은 찍을 때만 RGB-D를 보내고 결과로 로봇을 움직인다. 검증 모드는 `CN7_VISION_REMOTE=0`(같은 계산을 Isaac 안에서) |
-| 최종 영상 | 발표 | Standalone `--record` (`scene_build/launch.py`) |
+| 최종 영상 | 발표 | Standalone `--record` (`isaac/scene_build/launch.py`) |
 
 정량 기준은 [장착 목표](../data/mount/docs/GOALS.md)의 지표(바퀴 1개 ≤ 25 s, 첫 시도 성공률 등)를 그대로 쓴다.
 
 ## 3. 구현 규칙
 
 ### Standalone (검증·측정)
-- 물리 스텝은 스크립트가 직접 돌린다(`SimulationContext`/`World`). 물리를 여러 번 스텝하고 렌더는 N스텝에 한 번 한다. 검증 실행은 렌더를 끄고, 녹화할 때만 렌더 주기를 영상 fps에 맞춘다. 지금 `scene_build/play.py`는 timeline + `app.update()` 구조라 렌더에 물리가 묶여 있다.
+- 물리 스텝은 스크립트가 직접 돌린다(`SimulationContext`/`World`). 물리를 여러 번 스텝하고 렌더는 N스텝에 한 번 한다. 검증 실행은 렌더를 끄고, 녹화할 때만 렌더 주기를 영상 fps에 맞춘다. 지금 `isaac/scene_build/play.py`는 timeline + `app.update()` 구조라 렌더에 물리가 묶여 있다.
 - 한 프로세스에서 반복 실행한다(`--runs N`). 무대는 한 번만 열고, 실행마다 live 레이어를 비운 뒤 셀을 다시 만든다.
 - 실행마다 결과 JSON 한 줄을 남긴다: `run_id`, `seed`, `config_hash`, `git_commit`, 바퀴별 결과·간격·기울기·단계별 시간·재시도·실패 유형.
 - 고장 주입(타이어 각도·위치, 정렬 오프셋, 마찰 범위, 공급 지연)은 `--config` JSON으로 넣는다.
-- Isaac Sim은 한 번에 하나만 돌린다. 두 개를 동시에 돌리면 결과가 달라진다(GOALS.md 4.3). `scene_build/regress.py`의 기본 병렬 4개는 1개로 바꾸거나 한 프로세스 순차 실행으로 대체한다.
+- Isaac Sim은 한 번에 하나만 돌린다. 두 개를 동시에 돌리면 결과가 달라진다(GOALS.md 4.3). `isaac/scene_build/regress.py`의 기본 병렬 4개는 1개로 바꾸거나 한 프로세스 순차 실행으로 대체한다.
 - 장착 정밀도 회귀 시험은 ROS 없이 돌린다. ROS·Nav2가 끼면 같은 시드에서도 결과가 달라진다.
 
 ### OmniGraph·ROS2 (시연·통합)

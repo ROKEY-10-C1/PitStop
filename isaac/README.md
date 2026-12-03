@@ -1,6 +1,6 @@
 # cell — 셀 공정용 OmniGraph 생성
 
-Isaac Sim에서 **USD를 열고 Play만 누르면** AMR이 공정 경로를 돌고 ROS2와 통신하는 그래프를 만든다. `scene/wheel_cell.usda`는 그대로 두고 덧씌움 레이어만 만든다. 같은 장면·그래프를 standalone 루프(`run.sh`)로도 띄울 수 있다(헤드리스 반복 시험). 두 방식 모두 ROS2 송수신은 그래프의 C++ 노드가 맡는다.
+Isaac Sim에서 **USD를 열고 Play만 누르면** AMR이 공정 경로를 돌고 ROS2와 통신하는 그래프를 만든다. `isaac/scene/wheel_cell.usda`는 그대로 두고 덧씌움 레이어만 만든다. 같은 장면·그래프를 standalone 루프(`run.sh`)로도 띄울 수 있다(헤드리스 반복 시험). 두 방식 모두 ROS2 송수신은 그래프의 C++ 노드가 맡는다.
 
 현재(**레일 셀**): AMR이 차를 B에 한 번 도킹하고, 좌우 레일마다 장착 캐리지(P+/P0)와 체결 캐리지(F/R)가 따로 있다. **실제 장착 로봇**(`MountSide`)은 P+·P0을, **실제 체결 로봇**(`FastenController`)은 F·R을 오간다. 너트 매거진은 R 체결 로봇 옆 레일 바깥에 고정. 공정 순서는 그래프 밖 ROS 노드 몫이다(검증용 `tools/cell_sequencer.py`).
 설계: [런타임 구조](../docs/superpowers/specs/2026-11-28-omnigraph-runtime-design.md), [실제 체결 로봇](../docs/superpowers/specs/2026-11-29-omnigraph-fasten-robots-design.md)
@@ -29,9 +29,9 @@ cell_runtime/            Play 중에 도는 패키지 (ScriptNode가 import)
   graph_io.py            그래프 노드 attribute 읽기·쓰기(핸들 캐시)
 tools/cell_sequencer.py  검증용 셀 시퀀서 (시스템 ROS 2 Jazzy, 토픽만 사용)
 tests/test_pure.py       plan·robots·safety 순수 시험
-scene/cell_overlay.usda  생성됨(저장소 scene/): AMR·행거·Fitted 휠/너트·그래프, 체결 장면 정리
-scene/cell_scene.usda    생성됨: 열어서 Play할 파일
-scene/cell_runtime.json  생성됨: 경로·로봇 칸·발행 노드 목록
+isaac/scene/cell_overlay.usda  생성됨(저장소 scene/): AMR·행거·Fitted 휠/너트·그래프, 체결 장면 정리
+isaac/scene/cell_scene.usda    생성됨: 열어서 Play할 파일
+isaac/scene/cell_runtime.json  생성됨: 경로·로봇 칸·발행 노드 목록
 ```
 
 `cell_scene.usda`의 subLayers는 `[cell_overlay.usda, wheel_cell.usda]`다. 덧씌움 레이어에 체결 로봇 2대·매거진(`wheel_fasten_compact.usda` 소형 5축 헤드, TCP 144 mm 참조. 재장전 너트는 `cell_scene.usda`의 `fastenNutAsset`)과 물리 장면 `/World/Live/Physics`(240 Hz, `physics.Cell`과 같은 값)를 둔다. 장착 셀·차·AMR 물리 설비는 장면에 저장하지 않고, Play 뒤 런타임이 물리 스텝 밖에서 session 아래 live 레이어에 만든다(`plant.py`). 실행 중 추가라 `VehicleLift` 관절 생성 오류가 한 번 나오지만, 고정 셀에서는 덱·리프트가 함께 키네마틱으로 움직여 영향이 없다.
@@ -58,9 +58,9 @@ ROS2 브리지 lib(`exts/isaacsim.ros2.bridge/jazzy/lib`)를 **Isaac을 띄우�
 
 ```bash
 # 터미널 1: 시뮬레이터 (처음이거나 코드를 고쳤으면 --build)
-./cell/run.sh --build                            # 헤드리스
-./cell/run.sh --gui                              # 창 띄움, Play는 직접 (--play면 바로)
-./cell/run.sh --isaac                            # Isaac 앱을 같은 환경으로 → scene/cell_scene.usda 열고 Play
+./isaac/run.sh --build                            # 헤드리스
+./isaac/run.sh --gui                              # 창 띄움, Play는 직접 (--play면 바로)
+./isaac/run.sh --isaac                            # Isaac 앱을 같은 환경으로 → isaac/scene/cell_scene.usda 열고 Play
 
 # 터미널 2: 지도·mission·시퀀서 (시스템 ROS 2 Jazzy). AMR은 mission.py의 /cmd_vel로만 움직인다
 amr/run_cycle.sh --nodes-only
@@ -83,7 +83,7 @@ amr/run_cycle.sh --nodes-only
 | `CN7_RECORD` / `CN7_RECORD_MAX_S` / `CN7_REPLAY_DIR` / `CN7_REPLAY_SPEED` | 끔 / 400 / `docs/replay` / 1.0 | 실행 | 녹화 후 재생(GUI) |
 | `CN7_PHYSX_PROFILE` / `CN7_KIT_PROFILE` / `CN7_PROFILE_STOP_S` | 끔 | 실행 | 속도 측정(`docs/troubleshooting/performance.md`) |
 
-- `run.sh`가 `CELL_CONFIG=data/mount/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘). 장착은 항상 고정 셀(레이저 정렬)이다.
+- `run.sh`가 `CELL_CONFIG=isaac/data/mount/config/fixed.json`을 시작 전에 정한다(모듈 import 때 읽힘). 장착은 항상 고정 셀(레이저 정렬)이다.
 - 설비 시드는 Play마다 무작위(로그 `설비 시드 N`): 벨트 위 타이어 회전각이 매번 다르고, 장착 로봇은 집기(손목 카메라 모델)·정렬(측정 + 레이저)을 매번 잰다(2026-12-01, 예전 고정 셀은 36° 고정 + 티칭).
 - GUI에서 장착 로봇 그리퍼에 레이저 프로파일러 2대·D405 외형이 붙고, 레이저 빔은 정렬 중, 'Wrist RGB 왼쪽/오른쪽' 창(320×200)은 카메라가 켜진 동안만 보인다(`cell_runtime/sensors.py`).
 - 헤드리스는 AMR 경로 끝(충전 칸 주차, 성공, 종료 코드 0), 설비 오류, `--t-max`(물리 s, 기본 400)에서 끝난다. `--until-placed`면 출고 칸에 내려놓을 때 끝낸다(빈 AMR 충전 칸 이동 생략). 시퀀서는 `charging`을 받으면 성공으로 끝난다.
@@ -151,7 +151,6 @@ amr/run_cycle.sh --nodes-only
 - `/amr_<k>/state`·`/amr_<k>/work_station`·`/amr_<k>/dock_pose`는 `amr/mission.py`(네임스페이스 `/amr_<k>`)가 낸다. 허가 `/wheel_cell/amr_release`(mission이 받음): `{"amr","order","cycle","station"}`이 `/amr_<k>/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
 - 레일(레일 셀): `/rail/<side>/cmd` `"P+:move"`·`"P0:move"` → `/rail/<side>/state` `"<pos>:move:done|fail:<r>"`. 장착 캐리지만 이 토픽을 쓰고, 체결 캐리지는 `plant.fasten_prepare()`가 F↔R로 옮긴다.
   실패 사유: `not_ready`, `moving`, `mount_busy`, `mount_at_hub`, `fasten_not_clear`, `fault`. 허브 쪽 장착 단계(transfer·align·insert·release)는 FL·FR P+, RL·RR P0에서, 체결은 전륜 F, 후륜·재장전 R에서만 받는다.
-- 그 밖은 [`../wheel_part/INTERFACE.md`](../wheel_part/INTERFACE.md).
 
 ## 확인
 

@@ -117,7 +117,7 @@ class Cell:
             self.carrier.add_locator(stage,f"{ROOT}/HangerLocator/Side_{side+1}",(0,side*.615,1.01),(.20,.06,.06))
             self.carrier.add_locator(stage,f"{ROOT}/HangerLocator/End_{side+1}",(side*1.885,0,1.01),(.06,.20,.06))
         guide=material(stage,"GuideUHMW",GUIDE_STATIC_FRICTION,GUIDE_DYNAMIC_FRICTION,combine="min")
-        # Feed belts end in the V stop (standalone, scene/overrides/factory.usda) or the flat belt (rail cell); the
+        # Feed belts end in the V stop (standalone, isaac/scene/overrides/factory.usda) or the flat belt (rail cell); the
         # stage must have one of them. See control/mount/cell_layout.py.
         from ..mount import cell_layout
         cell_layout.pre_build(stage)

@@ -18,9 +18,9 @@ from . import params as P
 from .geom import (annulus_sector, bind, box, circle, cylinder, drive, extrude, joint, limit, lock, look, material,
                   per_deg, prism, rigid, xform)
 
-from ..paths import MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (control/paths.py)
+from ..paths import ISAAC, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (control/paths.py)
 ROBOT_USD = HERE/"assets/rs080n/rs080n_onrobot_rg2.usd"
-WHEEL_USD = HERE.parent/"assets/vehicle/CN7_Wheel_205-55R16.usd"    # shared repo asset (read only)
+WHEEL_USD = ISAAC/"assets/vehicle/CN7_Wheel_205-55R16.usd"    # shared repo asset (read only)
 
 H = np.array([0., 0., P.HUB_Z])
 ROBOT_BASE = np.array([0., 1.85, 0.])
@@ -235,7 +235,7 @@ def corner(stage, M, V, rng):
 
 def web_pieces():
     """Mounting pad as Delaunay triangles of the bore, the five lug holes and the pad outline (method of the
-    validated cell, scene_build/wheel_geometry.plate_face). Triangles are convex, so PhysX's convex hull is
+    validated cell, isaac/scene_build/wheel_geometry.plate_face). Triangles are convex, so PhysX's convex hull is
     exact and no hole or bore is partly filled."""
     from scipy.spatial import Delaunay
     rings = [circle(0, 0, .083, 96), circle(0, 0, P.BORE/2, 144)]
@@ -262,7 +262,7 @@ TREAD = ((.216, -.100), (.270, -P.TIRE_HALF_W), (.290, -.100), (P.TIRE_R-.004, -
          (P.TIRE_R, .062), (P.TIRE_R-.004, .081), (.290, .100), (.270, P.TIRE_HALF_W), (.216, .100))
 
 
-WHEEL_PROTO = "/AssetLibrary/Wheel_16"   # wheel_cell 맵 빌드의 R16 휠 원형(scene_build/build.py make_wheel)
+WHEEL_PROTO = "/AssetLibrary/Wheel_16"   # wheel_cell 맵 빌드의 R16 휠 원형(isaac/scene_build/build.py make_wheel)
 
 
 def wheel_visual_ref(stage, path):

@@ -10,5 +10,5 @@
 | `evaluator.py` | 정답과 비교(72° 주기) | 장착 벤치 지표로 연결 |
 | `capture_rgbd.py` | RGB-D 캡처 | 벤치에서 측정 순간에만 렌더 |
 
-쓰는 곳: 반복 벤치 C 단계(`data/mount/bench`, [장착 오차](../../../docs/troubleshooting/mount_errors.md) 5절)에서
+쓰는 곳: 반복 벤치 C 단계(`isaac/data/mount/bench`, [장착 오차](../../../docs/troubleshooting/mount_errors.md) 5절)에서
 `MountSide.measure_pick`의 정답 자세 대신 이 추정값을 쓴다.

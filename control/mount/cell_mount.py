@@ -1,4 +1,4 @@
-"""Put the control.mount mount robots and mount physics into the live wheel cell (scene_build/cell.py).
+"""Put the control.mount mount robots and mount physics into the live wheel cell (isaac/scene_build/cell.py).
 
 The cell layout stays as built (robot bases, pick zone, hubs, conveyors). Only mount-related physics is
 replaced by the models validated in this folder (docs/GOALS.md, params.py):
@@ -7,7 +7,7 @@ replaced by the models validated in this folder (docs/GOALS.md, params.py):
   under the horizontal), on the cell's fixed bases, starting in the cell's PARK pose. The keyframed visual
   arms of the same place are switched off in the live stage only.
 - hub: 144-gon pilot prism (the native cylinder made false contacts), face radius 69 mm (params.FLANGE_R,
-  assets/README.md; the cell's fitment.FLANGE_RADIUS is 79 mm), contact offsets from the clearances,
+  isaac/assets/README.md; the cell's fitment.FLANGE_RADIUS is 79 mm), contact offsets from the clearances,
   preloaded bearing locked at its initial angle, suspension wheel rate from the ride frequency, steel/alloy friction.
 - wheel: mounting pad as Delaunay triangles with the hub-side bore chamfer; ring-tire stiffness from the
   measured-average literature values.
@@ -28,7 +28,7 @@ from . import scene as S  # noqa: E402
 from .geom import circle, extrude, limit, look, material, per_deg, prism  # noqa: E402
 from pxr import PhysxSchema, UsdGeom, UsdPhysics, UsdShade  # noqa: E402
 
-PARK = np.deg2rad([0, -30, -65, 0, -130, 0])   # scene_build/cell_motion.PARK (same joint convention)
+PARK = np.deg2rad([0, -30, -65, 0, -130, 0])   # isaac/scene_build/cell_motion.PARK (same joint convention)
 ROOT = "/World/Live"
 
 
@@ -116,7 +116,7 @@ def _hub(stage, station, M, V):
         if n == "Face":
             _offset(child, P.FACE_CONTACT_OFFSET)
             if child.IsA(UsdGeom.Cylinder):
-                UsdGeom.Cylinder(child).GetRadiusAttr().Set(P.FLANGE_R)            # 69 mm (assets/README.md)
+                UsdGeom.Cylinder(child).GetRadiusAttr().Set(P.FLANGE_R)            # 69 mm (isaac/assets/README.md)
         if n == "Face" or n.startswith("Stud"):
             _bind_physics(child, M["steel"])
         if STUD_TIP_FASTEN and n.startswith("Stud") and n.endswith("Tip") and child.IsA(UsdGeom.Mesh):
@@ -208,7 +208,7 @@ def install(stage, stations, base_x, base_y, arms=True):
     if not arms:
         return out
     if not S.ROBOT_USD.exists():
-        raise FileNotFoundError(f"{S.ROBOT_USD} missing: run data/mount/tools/fetch_assets.sh")
+        raise FileNotFoundError(f"{S.ROBOT_USD} missing: run isaac/data/mount/tools/fetch_assets.sh")
     for side, label in ((1, "Left"), (-1, "Right")):
         # The cell turns its arm 180 deg on the left (URDF world2base 0); this USD carries world2base -90 deg.
         yaw = (180. if side > 0 else 0.)+90.

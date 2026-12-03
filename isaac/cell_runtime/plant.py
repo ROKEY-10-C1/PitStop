@@ -59,7 +59,7 @@ FABRIC = os.environ.get("CN7_FABRIC") == "1"
 
 
 def _imports():
-    os.environ.setdefault("CELL_CONFIG", os.path.join(REPO, "data", "mount", "config", "fixed.json"))
+    os.environ.setdefault("CELL_CONFIG", os.path.join(REPO, "isaac", "data", "mount", "config", "fixed.json"))
     from control import fasten
     from control.mount import mount_control
     return mount_control, fasten

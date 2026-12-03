@@ -5,7 +5,7 @@
 (Isaac Occupancy Map과 같은 원리: 그 높이에 있는 것만 장애물)
 
 .venv/bin/python amr/usd_to_map.py \
-    scene/wheel_cell.usda amr/maps/cell --z-min 0.05 --z-max 2.0
+    isaac/scene/wheel_cell.usda amr/maps/cell --z-min 0.05 --z-max 2.0
 """
 import argparse
 import math

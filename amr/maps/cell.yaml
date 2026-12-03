@@ -1,4 +1,4 @@
-# scene/cell_scene.usda  roots=['/World/Factory', '/World/RailLeft', '/World/RailRight', '/World/LeftNutMagazine', '/World/RightNutMagazine']  z=[0.05, 0.7]  t=0.0s
+# isaac/scene/cell_scene.usda  roots=['/World/Factory', '/World/RailLeft', '/World/RailRight', '/World/LeftNutMagazine', '/World/RightNutMagazine']  z=[0.05, 0.7]  t=0.0s
 image: cell.pgm
 mode: trinary
 resolution: 0.05

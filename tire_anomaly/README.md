@@ -4,7 +4,7 @@
 
 ## 방식
 
-- `scene.py`: pxr 기반 USD 장면. 카메라 위치는 `scene_build/build.py`와 같고, 초점거리는 기본 23 mm(셀 카메라 18 mm보다 확대, `--focal`로 변경)다. 해상도는 기본 1920×1080이다. 흠집이 5~14 mm라 18 mm·720p에서는 3~8 px밖에 안 됐다. 타이어와 림(배럴·센터웹·스포크) 메시는 `assets/vehicle/CN7_Wheel_205-55R16.usd`에서 가져온다. `omni`를 import하지 않아 Isaac 없이 구조 검사가 가능하다.
+- `scene.py`: pxr 기반 USD 장면. 카메라 위치는 `isaac/scene_build/build.py`와 같고, 초점거리는 기본 23 mm(셀 카메라 18 mm보다 확대, `--focal`로 변경)다. 해상도는 기본 1920×1080이다. 흠집이 5~14 mm라 18 mm·720p에서는 3~8 px밖에 안 됐다. 타이어와 림(배럴·센터웹·스포크) 메시는 `isaac/assets/vehicle/CN7_Wheel_205-55R16.usd`에서 가져온다. `omni`를 import하지 않아 Isaac 없이 구조 검사가 가능하다.
 - `generate.py`: Isaac Replicator로 `rgb`와 `bounding_box_2d_tight`를 프레임별 읽어 PNG + YOLO txt + `metadata.jsonl`을 쓴다.
 - 물리 스텝 없이 파라미터만 바꿔 곧바로 렌더한다.
 
@@ -156,7 +156,7 @@ python3 -m pytest tire_anomaly/tests/test_anomaly.py -q   # AUROC 계산, crop, 
 
 SDG 단계의 모델 비교(검증 200장, mAP50/mAP50-95/ms)는 YOLO11n 1.000/0.821/1.4, YOLO11s 0.992/0.795/3.9, YOLO11m 0.999/0.810/10.6, RT-DETR-l 1.000/0.901/16.1이다. 그중 가장 빠른 YOLO11n을 골랐다(검증이 쉬워 우열이 없었기 때문이다. 최종 모델은 위 5단계에서 맵 400개로 다시 골랐다).
 
-### 맵 결함 (`scene_build/visuals.py`, 빌드 `--random-rejects`)
+### 맵 결함 (`isaac/scene_build/visuals.py`, 빌드 `--random-rejects`)
 
 | 클래스 | 위치 | 모양 |
 |---|---|---|
@@ -385,7 +385,7 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 | `inspection/live.py` | 라이브 셀(`isaac/cell_runtime/plant.py`)에 붙이기 |
 | `inspection/judge_node.py` | 판별 노드(관제 PC). 장별 판정 → `FrameVote`(NG 2장 이상) |
 | `inspection/setup_judge.sh`, `run_judge.sh` | 관제 PC venv 설치·실행 |
-| `scene_build/build.py --outlet-rejects` | 리플레이에 불량·교체를 미리 굽기 |
+| `isaac/scene_build/build.py --outlet-rejects` | 리플레이에 불량·교체를 미리 굽기 |
 | `collectors/inspection.py` | 판정 기록: `tire_inspections`(장 수·NG 장 수) + MinIO 이미지(판정이 고른 장) |
 
 ### 판별 노드 (ROS2 Jazzy가 있는 PC — 관제 PC 또는 아이작 PC)

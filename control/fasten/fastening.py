@@ -15,7 +15,7 @@ from control.cell.fitment import BOLT_ANGLES, NUT_SEAT, OFFSET, PITCH, WEB_THICK
 from control.cell.robot import Arm
 from control.fasten.config import Settings
 
-ASSETS = Path(__file__).resolve().parents[2] / "data" / "fasten" / "assets"
+ASSETS = Path(__file__).resolve().parents[2] / "isaac" / "data" / "fasten" / "assets"
 TRAVEL_HALF_WIDTH = 1.06
 TRAVEL_MARGIN = .05
 PARK_ATTR = "cell:fastenParkDeg"
