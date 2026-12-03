@@ -13,96 +13,15 @@
 <style>
 body{margin:0;background:#0E1116}
 a{color:#6CA8F0}a:hover{color:#9CC4F5}
-.num{font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+.pg>section,.pg>div{flex:none !important}
 </style>
 </helmet>
-<div style="width: 1440px; height: 900px; box-sizing: border-box; font-family: 'IBM Plex Sans KR', sans-serif; color: #E6EAF0; background: #0E1116; padding: 32px 40px; display: flex; flex-direction: column; gap: 28px">
-  <div>
-    <h1 style="margin: 0; font-size: 24px; font-weight: 700">양식 규칙</h1>
-    <p style="margin: 6px 0 0; font-size: 14px; color: #9AA4B2">색은 상태를 말할 때만 쓴다. 나머지는 모두 회색 단계. 한 곳(tokens)에서 정의하고 모든 화면이 가져다 쓴다.</p>
-  </div>
-
-  <section aria-label="상태 색" style="display: flex; flex-direction: column; gap: 12px">
-    <h2 style="margin: 0; font-size: 15px; font-weight: 600">상태 다섯 가지</h2>
-    <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px">
-      <sc-for list="{{ states }}" as="s" hint-placeholder-count="5">
-        <div style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
-          <div style="display: flex; align-items: center; gap: 10px">
-            <span style="width: 28px; height: 28px; border-radius: 6px; background: {{ s.color }}; border: {{ s.border }}"></span>
-            <span style="font-size: 16px; font-weight: 600; color: {{ s.color }}">{{ s.name }}</span>
-          </div>
-          <span class="num" style="font-size: 12px; color: #9AA4B2">{{ s.hex }}</span>
-          <span style="font-size: 13px; color: #C3CAD4">{{ s.rule }}</span>
-        </div>
-      </sc-for>
-    </div>
-  </section>
-
-  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px">
-    <section aria-label="글자" style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
-      <h2 style="margin: 0; font-size: 15px; font-weight: 600">글자</h2>
-      <div style="font-size: 20px; font-weight: 700">화면 제목 20 / 700</div>
-      <div style="font-size: 15px; font-weight: 600">카드 제목 15 / 600</div>
-      <div style="font-size: 13px">본문·표 13 / 400</div>
-      <div style="font-size: 12px; color: #9AA4B2">보조 설명 12 · #9AA4B2</div>
-      <div class="num" style="font-size: 26px; font-weight: 500">197.5 s</div>
-      <div style="font-size: 12px; color: #9AA4B2">숫자는 IBM Plex Mono 고정폭. 단위는 숫자 뒤 한 칸.</div>
-    </section>
-
-    <section aria-label="숫자와 시간" style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
-      <h2 style="margin: 0; font-size: 15px; font-weight: 600">숫자·시간 표기</h2>
-      <sc-for list="{{ formats }}" as="f" hint-placeholder-count="5">
-        <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #1D242D">
-          <span style="color: #9AA4B2">{{ f.what }}</span><span class="num">{{ f.ex }}</span>
-        </div>
-      </sc-for>
-    </section>
-
-    <section aria-label="공통 부품" style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
-      <h2 style="margin: 0; font-size: 15px; font-weight: 600">공통 부품 네 가지만</h2>
-      <div style="background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px">
-        <span style="font-size: 12px; color: #9AA4B2">지표 카드</span><span class="num" style="font-size: 22px">340.8 s</span>
-      </div>
-      <div style="display: flex; gap: 8px; align-items: center">
-        <span style="font-size: 12px; font-weight: 700; color: #0E1116; background: #F0A04B; border-radius: 4px; padding: 3px 8px">정체</span>
-        <span style="font-size: 13px; color: #C3CAD4">상태 배지 · 글자는 늘 함께</span>
-      </div>
-      <div style="font-size: 13px; color: #C3CAD4">표 · 행 구분선 #1D242D · 숫자 열 오른쪽 정렬</div>
-      <div style="font-size: 13px; color: #C3CAD4">타임라인 막대 · 장치 한 줄, 높이 22</div>
-    </section>
-  </div>
-
-  <section aria-label="뺄 것" style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 10px 28px; font-size: 13px; color: #C3CAD4">
-    <span style="font-weight: 600; color: #E6EAF0">지금 화면에서 뺄 것</span>
-    <span>큰 "작업 신호 대기" 문구</span>
-    <span>빈 로봇 카드 넷</span>
-    <span>중복된 "연결 해제"</span>
-    <span>흰 카드 / 어두운 카드 두 체계</span>
-    <span>파일마다 다른 hex 250개</span>
-    <span>첫 화면의 토픽 탐색·연결 설정</span>
-  </section>
-</div>
+<div class="pg" style="font-family: 'IBM Plex Sans KR', sans-serif; color: #E6EAF0; background: #0E1116; min-height: 900px; box-sizing: border-box; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px"><header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; justify-content: space-between"><div style="display: flex; align-items: baseline; gap: 12px"><h1 style="margin: 0; font-size: 20px; font-weight: 700">CN7 중앙관제</h1><span style="font-size: 12px; color: #9AA4B2">도메인 <span class="num">102</span> · sim <span class="num">01:42:18</span></span><span style="font-size: 11px; font-weight: 600; border: 1px solid #8A94A3; color: #9AA4B2; border-radius: 4px; padding: 2px 8px">예시 값</span></div><nav aria-label="모드" style="display: flex; gap: 4px; background: #161B22; border: 1px solid #2A323C; border-radius: 8px; padding: 4px"><a href="Main.dc.html" style="padding: 7px 14px; border-radius: 6px; font-size: 13px; text-decoration: none; color: #9AA4B2">관리자</a><a href="Developer.dc.html" style="padding: 7px 14px; border-radius: 6px; font-size: 13px; text-decoration: none; background: #2A323C; color: #E6EAF0; font-weight: 600">개발자</a></nav></header><nav aria-label="메뉴" style="display: flex; flex-wrap: wrap; border-bottom: 1px solid #2A323C"><a href="Developer.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">공정 분석</a><a href="Robot.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">로봇 제어</a><a href="Vision.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">비전 분석</a><a href="Precision.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">정밀도 분석</a><a href="AmrAnalysis.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">AMR 분석</a><a href="Experiment.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">실험 및 비교</a><a href="Diagnostics.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">시스템 진단</a></nav><section style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">상태 색</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="display: flex; flex-wrap: wrap; gap: 12px"><div style="flex: 1 1 180px; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 12px; font-weight: 700; color: #0E1116; background: #8FBFA8; border-radius: 4px; padding: 3px 8px; white-space: nowrap">정상</span><span class="num" style="font-size: 12px; color: #9AA4B2">#8FBFA8</span><span style="font-size: 13px; color: #C3CAD4">기대대로 진행</span></div><div style="flex: 1 1 180px; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 12px; font-weight: 700; color: #0E1116; background: #6CA8F0; border-radius: 4px; padding: 3px 8px; white-space: nowrap">대기</span><span class="num" style="font-size: 12px; color: #9AA4B2">#6CA8F0</span><span style="font-size: 13px; color: #C3CAD4">기준 시간 안의 기다림</span></div><div style="flex: 1 1 180px; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 12px; font-weight: 700; color: #0E1116; background: #F0A04B; border-radius: 4px; padding: 3px 8px; white-space: nowrap">정체</span><span class="num" style="font-size: 12px; color: #9AA4B2">#F0A04B</span><span style="font-size: 13px; color: #C3CAD4">기준(p95) 초과 · 경고</span></div><div style="flex: 1 1 180px; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 12px; font-weight: 700; color: #0E1116; background: #F06A6A; border-radius: 4px; padding: 3px 8px; white-space: nowrap">고장</span><span class="num" style="font-size: 12px; color: #9AA4B2">#F06A6A</span><span style="font-size: 13px; color: #C3CAD4">fail, 중단</span></div><div style="flex: 1 1 180px; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 12px; font-weight: 700; color: #0E1116; background: #B49AE8; border-radius: 4px; padding: 3px 8px; white-space: nowrap">안전 정지</span><span class="num" style="font-size: 12px; color: #9AA4B2">#B49AE8</span><span style="font-size: 13px; color: #C3CAD4">AMR 보호 정지</span></div><div style="flex: 1 1 180px; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 12px; font-weight: 700; color: #0E1116; background: #8A94A3; border-radius: 4px; padding: 3px 8px; white-space: nowrap">미수신</span><span class="num" style="font-size: 12px; color: #9AA4B2">#8A94A3</span><span style="font-size: 13px; color: #C3CAD4">신호 없음 · 정상으로 추정 안 함</span></div></div><p style="margin: 0; font-size: 12px; color: #B8A97A; border-left: 2px solid #5E5536; padding-left: 8px"><span style="font-weight: 600">설계 메모</span> · 색은 상태를 말할 때만 쓴다. 알람 심각도: 경고 = 정체색, 작업 중단 = 고장색, 안전 정지 = 보라.</p></section><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch"><section style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">데이터 상태 배지</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="display: flex; flex-wrap: wrap; gap: 10px"><span style="font-size: 11px; font-weight: 600; border: 1px solid #C3CAD4; color: #C3CAD4; border-radius: 4px; padding: 2px 8px; white-space: nowrap">데이터 일부</span><span style="font-size: 11px; font-weight: 600; border: 1px dotted #C3CAD4; color: #C3CAD4; border-radius: 4px; padding: 2px 8px; white-space: nowrap">데이터 조건부</span><span style="font-size: 11px; font-weight: 600; border: 1px dashed #6E7B8B; color: #6E7B8B; border-radius: 4px; padding: 2px 8px; white-space: nowrap">데이터 추가 필요</span></div><p style="margin: 0; font-size: 12px; color: #B8A97A; border-left: 2px solid #5E5536; padding-left: 8px"><span style="font-weight: 600">설계 메모</span> · README 7.4절 기준. 데이터가 있는 칸은 배지를 달지 않는다. 상태 색과 헷갈리지 않게 회색만 쓴다. 값 표기: [단위] = 예시 자리, — = 지금 수집 안 됨.</p></section><section style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">표기</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">sim 시각</span><span class="num">01:42:16.2</span></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">경과</span><span class="num">3:12</span></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">소요</span><span class="num">28.4 s</span></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">벽시계</span><span class="num">12-02 20:47 KST</span></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">거리</span><span class="num">0.09 mm · x 2.27 m</span></div></section><section style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">메뉴</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">관리자</span><span class="num">종합 관제 · 생산 실적 · 품질 관리 · 장애 관리</span></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">개발자</span><span class="num">공정 분석 · 로봇 제어 · 비전 · 정밀도 · AMR · 실험 · 진단</span></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">탭</span><span class="num">대메뉴 안 둥근 탭</span></div></section></div></div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  renderVals() {
-    return {
-      states: [
-        { name: '정상', color: '#8FBFA8', hex: '#8FBFA8', border: '0', rule: '기대대로 진행. 미니맵에서는 회색으로 낮춘다.' },
-        { name: '대기', color: '#6CA8F0', hex: '#6CA8F0', border: '0', rule: '다른 장치나 허가를 기다림. 기준 시간 안.' },
-        { name: '정체', color: '#F0A04B', hex: '#F0A04B', border: '0', rule: '기준(p95)을 넘긴 대기·작업. 경보로 올라간다.' },
-        { name: '고장', color: '#F06A6A', hex: '#F06A6A', border: '0', rule: 'fail 응답, 중단, 안전 정지 지속.' },
-        { name: '미수신', color: '#8A94A3', hex: '#8A94A3 점선', border: '2px dashed #8A94A3', rule: '신호가 안 옴. 정상으로 추정하지 않는다.' }
-      ],
-      formats: [
-        { what: '시뮬레이션 시각', ex: '01:42:16.2' },
-        { what: '경과 시간', ex: '3:12' },
-        { what: '단계 소요', ex: '28.4 s' },
-        { what: '벽시계(DB started_at)', ex: '12-02 20:47' },
-        { what: '위치', ex: 'x 2.27 m' }
-      ]
-    };
-  }
+  renderVals() { return {}; }
 }
 </script>
 </body>

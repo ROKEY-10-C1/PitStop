@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>관리자 첫 화면</title>
+<title>종합 관제</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -13,180 +13,15 @@
 <style>
 body{margin:0;background:#0E1116}
 a{color:#6CA8F0}a:hover{color:#9CC4F5}
-.num{font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+.pg>section,.pg>div{flex:none !important}
 </style>
 </helmet>
-<div style="font-family: 'IBM Plex Sans KR', sans-serif; color: #E6EAF0; background: #0E1116; min-height: 1080px; box-sizing: border-box; padding: 20px 24px 0; display: flex; flex-direction: column; gap: 16px">
-
-  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; justify-content: space-between">
-    <div style="display: flex; align-items: baseline; gap: 12px">
-      <h1 style="margin: 0; font-size: 20px; font-weight: 700">CN7 셀 관제</h1>
-      <span style="font-size: 13px; color: #9AA4B2">도메인 <span class="num">102</span> · sim <span class="num">01:42:18</span> · 실행 <span class="num">#45</span></span>
-    </div>
-    <nav style="display: flex; gap: 4px; background: #161B22; border: 1px solid #2A323C; border-radius: 8px; padding: 4px" aria-label="보기 전환">
-      <a href="Main.dc.html" style="padding: 8px 16px; border-radius: 6px; background: #2A323C; color: #E6EAF0; text-decoration: none; font-size: 14px; font-weight: 600">관리자</a>
-      <a href="Developer.dc.html" style="padding: 8px 16px; border-radius: 6px; color: #9AA4B2; text-decoration: none; font-size: 14px">개발자</a>
-      <a href="Log.dc.html" style="padding: 8px 16px; border-radius: 6px; color: #9AA4B2; text-decoration: none; font-size: 14px">로그</a>
-    </nav>
-    <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #9AA4B2">
-      <span style="width: 8px; height: 8px; border-radius: 50%; background: #8FBFA8"></span>ROS2 연결됨 · 노드 <span class="num">5/5</span>
-    </div>
-  </header>
-
-  <section aria-label="셀 상태" style="display: flex; flex-wrap: wrap; align-items: center; gap: 20px; background: #2A1E10; border: 1px solid #F0A04B; border-radius: 10px; padding: 16px 20px">
-    <span style="font-size: 13px; font-weight: 700; color: #0E1116; background: #F0A04B; border-radius: 4px; padding: 4px 10px">정체</span>
-    <div style="flex: 1 1 480px; min-width: 0">
-      <div style="font-size: 18px; font-weight: 600">후륜 체결 단계 · 좌측 체결 캐리지가 R로 이동하는 중 응답 없음</div>
-      <div style="font-size: 14px; color: #C9B79E; margin-top: 4px">시퀀서가 기다리는 대상: <b style="color: #E6EAF0">fasten_rail_left R:move</b> · 들어간 지 <span class="num" style="color: #F0A04B">3:12</span> · 기준(p95) <span class="num">0:32</span></div>
-    </div>
-    <a href="Log.dc.html" style="font-size: 14px; padding: 10px 14px; border: 1px solid #F0A04B; border-radius: 6px; color: #F0A04B; text-decoration: none">관련 로그 보기</a>
-  </section>
-
-  <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
-
-    <section aria-label="미니맵" style="flex: 999 1 640px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
-      <div style="display: flex; justify-content: space-between; align-items: baseline">
-        <h2 style="margin: 0; font-size: 15px; font-weight: 600">셀 배치 · World X(m)</h2>
-        <span style="font-size: 12px; color: #9AA4B2">회색 = 정상 · 색 = 확인 필요 · 점선 = 목표 위치</span>
-      </div>
-      <div style="display: flex; gap: 10px; align-items: stretch">
-        <div style="flex: 0 0 92px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #9AA4B2">
-          <div style="border: 1px solid #2A323C; border-radius: 6px; padding: 8px">입고<br><span class="num" style="color: #E6EAF0">1 · 2 · 3</span></div>
-          <div style="border: 1px solid #2A323C; border-radius: 6px; padding: 8px">충전<br><span style="color: #E6EAF0">AMR 1</span></div>
-        </div>
-        <div style="flex: 1 1 auto; position: relative; height: 300px; background: #12171E; border: 1px solid #2A323C; border-radius: 8px; overflow: hidden">
-          <div style="position: absolute; left: 0; right: 0; top: 54px; height: 6px; background: #2A323C"></div>
-          <div style="position: absolute; left: 8px; top: 30px; font-size: 11px; color: #9AA4B2">좌측 레일</div>
-          <div style="position: absolute; left: 0; right: 0; top: 240px; height: 6px; background: #2A323C"></div>
-          <div style="position: absolute; left: 8px; top: 256px; font-size: 11px; color: #9AA4B2">우측 레일</div>
-
-          <div style="position: absolute; left: 22.5%; width: 29.4%; top: 112px; height: 76px; border: 1px solid #5B6675; border-radius: 14px; background: #1D242D"></div>
-          <div style="position: absolute; left: 30%; top: 140px; font-size: 12px; color: #C3CAD4">차량 #45 · B 도킹</div>
-          <div style="position: absolute; left: 28.75%; top: 104px; width: 18px; height: 12px; border-radius: 3px; background: #8FBFA8" title="RL"></div>
-          <div style="position: absolute; left: 28.75%; top: 184px; width: 18px; height: 12px; border-radius: 3px; background: #8FBFA8" title="RR"></div>
-          <div style="position: absolute; left: 45.6%; top: 104px; width: 18px; height: 12px; border-radius: 3px; background: #6E7B8B" title="FL"></div>
-          <div style="position: absolute; left: 45.6%; top: 184px; width: 18px; height: 12px; border-radius: 3px; background: #6E7B8B" title="FR"></div>
-
-          <div style="position: absolute; left: 22.9%; top: 44px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; background: #6E7B8B"></div>
-          <div style="position: absolute; left: 22.9%; top: 74px; margin-left: -14px; font-size: 11px; color: #9AA4B2">장착 P0</div>
-          <div style="position: absolute; left: 56.2%; top: 44px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; background: #F0A04B"></div>
-          <div style="position: absolute; left: 56.2%; top: 74px; margin-left: -10px; font-size: 11px; color: #F0A04B">체결</div>
-          <div style="position: absolute; left: 39.2%; top: 44px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; border: 2px dashed #F0A04B; box-sizing: border-box"></div>
-          <div style="position: absolute; left: 39.2%; top: 18px; margin-left: -18px; font-size: 11px; color: #F0A04B">목표 R</div>
-
-          <div style="position: absolute; left: 22.9%; top: 230px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; background: #6E7B8B"></div>
-          <div style="position: absolute; left: 39.2%; top: 230px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; background: #6E7B8B"></div>
-          <div style="position: absolute; left: 39.2%; top: 262px; margin-left: -12px; font-size: 11px; color: #9AA4B2">체결 R</div>
-          <div style="position: absolute; left: 33%; top: 262px; width: 14px; height: 14px; border-radius: 3px; background: #3A4350" title="너트 매거진"></div>
-
-          <div style="position: absolute; left: 85.3%; top: 96px; bottom: 96px; width: 3px; background: #3A4350"></div>
-          <div style="position: absolute; left: 86.5%; top: 136px; font-size: 11px; color: #9AA4B2">1F 브리지</div>
-          <div style="position: absolute; left: 95%; top: 140px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #6E7B8B" title="배출구 카메라"></div>
-
-          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 18px; display: flex; justify-content: space-between; padding: 0 6px; font-size: 10px; color: #6E7B8B" class="num">
-            <span>-4</span><span>0</span><span>4</span><span>8</span><span>12</span>
-          </div>
-        </div>
-        <div style="flex: 0 0 92px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #9AA4B2">
-          <div style="border: 1px solid #2A323C; border-radius: 6px; padding: 8px">출고<br><span class="num" style="color: #E6EAF0">1 · 2 · 3</span></div>
-          <div style="border: 1px solid #2A323C; border-radius: 6px; padding: 8px">AMR 1<br><span style="color: #E6EAF0">B 도킹</span></div>
-        </div>
-      </div>
-      <p style="margin: 0; font-size: 12px; color: #9AA4B2">좌표는 cn7_common/cell/layout 상수에서 읽는다. 캐리지는 실제 rail.x, 바퀴 색은 그 바퀴의 체결 결과.</p>
-    </section>
-
-    <section aria-label="경보" style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px">
-      <div style="display: flex; justify-content: space-between; align-items: baseline">
-        <h2 style="margin: 0; font-size: 15px; font-weight: 600">경보</h2>
-        <span style="font-size: 12px; color: #9AA4B2">활성 <span class="num" style="color: #E6EAF0">2</span> · 오늘 해제 <span class="num">5</span></span>
-      </div>
-      <sc-for list="{{ alarms }}" as="a" hint-placeholder-count="3">
-        <div style="display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: 8px; background: #1D242D">
-          <span style="flex: 0 0 auto; font-size: 12px; font-weight: 700; border-radius: 4px; padding: 3px 8px; color: #0E1116; background: {{ a.color }}">{{ a.level }}</span>
-          <div style="flex: 1 1 auto; min-width: 0">
-            <div style="font-size: 14px; font-weight: 600">{{ a.title }}</div>
-            <div style="font-size: 12px; color: #9AA4B2; margin-top: 3px">{{ a.detail }}</div>
-          </div>
-          <span class="num" style="flex: 0 0 auto; font-size: 12px; color: #9AA4B2">{{ a.age }}</span>
-        </div>
-      </sc-for>
-    </section>
-  </div>
-
-  <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
-    <section aria-label="장치" style="flex: 999 1 640px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px">
-      <h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 600">장치 · 상태와 경과 시간만</h2>
-      <div style="overflow-x: auto">
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px">
-          <thead>
-            <tr style="color: #9AA4B2; text-align: left">
-              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C">장치</th>
-              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C">상태</th>
-              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C">하는 일</th>
-              <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">경과 / 기준</th>
-            </tr>
-          </thead>
-          <tbody>
-            <sc-for list="{{ devices }}" as="d" hint-placeholder-count="8">
-              <tr>
-                <td style="padding: 8px 10px; border-bottom: 1px solid #1D242D">{{ d.name }}</td>
-                <td style="padding: 8px 10px; border-bottom: 1px solid #1D242D"><span style="display: inline-flex; align-items: center; gap: 6px; color: {{ d.color }}"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{ d.color }}"></span>{{ d.state }}</span></td>
-                <td style="padding: 8px 10px; border-bottom: 1px solid #1D242D; color: #C3CAD4">{{ d.task }}</td>
-                <td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right; color: #C3CAD4">{{ d.elapsed }}</td>
-              </tr>
-            </sc-for>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section aria-label="오늘 지표" style="flex: 1 1 360px; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
-      <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="4">
-        <div style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
-          <span style="font-size: 12px; color: #9AA4B2">{{ k.label }}</span>
-          <span class="num" style="font-size: 26px; font-weight: 500">{{ k.value }}</span>
-          <span style="font-size: 12px; color: #9AA4B2">{{ k.note }}</span>
-        </div>
-      </sc-for>
-    </section>
-  </div>
-
-  <footer style="margin-top: auto; border-top: 1px solid #2A323C; background: #161B22; padding: 10px 4px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; font-size: 12px; color: #9AA4B2">
-    <a href="Log.dc.html" style="font-weight: 600">로그 ▸</a>
-    <span class="num">01:42:16</span><span>fasten_rail_left ← R:move</span>
-    <span class="num">01:42:15</span><span>fasten_right → tighten:RR:done</span>
-    <span style="margin-left: auto">로그는 접어 둔다 · 첫 화면에는 데이터만</span>
-  </footer>
-</div>
+<div class="pg" style="font-family: 'IBM Plex Sans KR', sans-serif; color: #E6EAF0; background: #0E1116; min-height: 1240px; box-sizing: border-box; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px"><header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; justify-content: space-between"><div style="display: flex; align-items: baseline; gap: 12px"><h1 style="margin: 0; font-size: 20px; font-weight: 700">CN7 중앙관제</h1><span style="font-size: 12px; color: #9AA4B2">도메인 <span class="num">102</span> · sim <span class="num">01:42:18</span></span><span style="font-size: 11px; font-weight: 600; border: 1px solid #8A94A3; color: #9AA4B2; border-radius: 4px; padding: 2px 8px">예시 값</span></div><nav aria-label="모드" style="display: flex; gap: 4px; background: #161B22; border: 1px solid #2A323C; border-radius: 8px; padding: 4px"><a href="Main.dc.html" style="padding: 7px 14px; border-radius: 6px; font-size: 13px; text-decoration: none; background: #2A323C; color: #E6EAF0; font-weight: 600">관리자</a><a href="Developer.dc.html" style="padding: 7px 14px; border-radius: 6px; font-size: 13px; text-decoration: none; color: #9AA4B2">개발자</a></nav></header><nav aria-label="메뉴" style="display: flex; flex-wrap: wrap; border-bottom: 1px solid #2A323C"><a href="Main.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid #6CA8F0; color: #E6EAF0; font-weight: 600">종합 관제</a><a href="Production.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">생산 실적</a><a href="Quality.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">품질 관리</a><a href="Alarms.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">장애 관리</a></nav><div style="display: flex; flex-wrap: wrap; gap: 12px"><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">전체 공정 상태</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #F0A04B">정체</span><span style="font-size: 12px; color: #9AA4B2">후륜 체결 준비 중</span></div><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">오늘 생산량</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #E6EAF0">[n] 대</span><span style="font-size: 12px; color: #9AA4B2">출고 완료 기준</span></div><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">공정 성공률</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #E6EAF0">[%]</span><span style="font-size: 12px; color: #9AA4B2">오늘 종료한 사이클</span></div><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">평균 사이클</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #E6EAF0">[s]</span><span style="font-size: 12px; color: #9AA4B2">성공 실행</span></div><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">활성 장애</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #F0A04B">1 건</span><span style="font-size: 12px; color: #9AA4B2">경고 1</span></div></div><section style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; background: #2A1E10; border: 1px solid #F0A04B; border-radius: 10px; padding: 14px 20px"><span style="font-size: 12px; font-weight: 700; color: #0E1116; background: #F0A04B; border-radius: 4px; padding: 3px 8px; white-space: nowrap">정체</span><div style="flex: 1 1 480px; min-width: 0"><div style="font-size: 17px; font-weight: 600">좌측 체결 캐리지의 R 이동 응답이 늦습니다</div><div style="font-size: 13px; color: #C9B79E; margin-top: 4px">기다리는 쪽: 좌측 체결 · 경과 <span class="num" style="color: #F0A04B">3:12</span> / 기준 <span class="num">0:32</span></div></div><a href="Alarms.dc.html" style="font-size: 13px; padding: 9px 14px; border: 1px solid #F0A04B; border-radius: 6px; color: #F0A04B; text-decoration: none">장애 관리에서 보기</a></section><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch"><section style="flex: 999 1 760px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">셀 배치 · World X</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="display: flex; gap: 10px; align-items: stretch"><div style="flex: 0 0 104px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #9AA4B2"><div style="border: 1px solid #2A323C; border-radius: 6px; padding: 8px">입고<br><span style="color: #E6EAF0">2 · 3 대기</span></div><div style="border: 1px solid #2A323C; border-radius: 6px; padding: 8px">충전<br><span style="color: #E6EAF0">AMR 3</span></div></div><div style="flex: 1 1 auto; position: relative; height: 300px; background: #12171E; border: 1px solid #2A323C; border-radius: 8px; overflow: hidden"><div style="position: absolute; left: 0; right: 0; top: 54px; height: 6px; background: #2A323C"></div><div style="position: absolute; left: 8px; top: 30px; font-size: 11px; color: #9AA4B2">좌측 레일</div><div style="position: absolute; left: 0; right: 0; top: 244px; height: 6px; background: #2A323C"></div><div style="position: absolute; left: 8px; top: 262px; font-size: 11px; color: #9AA4B2">우측 레일</div><div style="position: absolute; left: 22.5%; width: 29.4%; top: 110px; height: 84px; border: 1px solid #5B6675; border-radius: 14px; background: #1D242D"></div><div style="position: absolute; left: 28.7%; top: 128px; font-size: 12px; color: #C3CAD4">차량 #013 · AMR 1 · B 도킹</div><div style="position: absolute; left: 28.7%; top: 102px; width: 18px; height: 12px; margin-left: -9px; border-radius: 5px; background: #8FBFA8; border: 0; box-sizing: border-box"></div><div style="position: absolute; left: 28.7%; top: 190px; width: 18px; height: 12px; margin-left: -9px; border-radius: 5px; background: #8FBFA8; border: 0; box-sizing: border-box"></div><div style="position: absolute; left: 45.6%; top: 102px; width: 18px; height: 12px; margin-left: -9px; border-radius: 5px; background: #8FBFA8; border: 0; box-sizing: border-box"></div><div style="position: absolute; left: 45.6%; top: 190px; width: 18px; height: 12px; margin-left: -9px; border-radius: 5px; background: #8FBFA8; border: 0; box-sizing: border-box"></div><div style="position: absolute; left: 22.9%; top: 44px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; background: #6E7B8B; border: 0; box-sizing: border-box"></div><div style="position: absolute; left: 22.9%; top: 74px; margin-left: -30px; width: 60px; text-align: center; font-size: 11px; color: #C3CAD4">장착 P0</div><div style="position: absolute; left: 39.2%; top: 44px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; background: #F0A04B; border: 0; box-sizing: border-box"></div><div style="position: absolute; left: 39.2%; top: 74px; margin-left: -30px; width: 60px; text-align: center; font-size: 11px; color: #F0A04B">체결 → R</div><div style="position: absolute; left: 39.2%; top: 44px; width: 30px; height: 30px; margin-left: -15px; border-radius: 5px; background: transparent; border: 2px dashed #F0A04B; box-sizing: border-box"></div><div style="position: absolute; left: 22.9%; top: 234px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; background: #6E7B8B; border: 0; box-sizing: border-box"></div><div style="position: absolute; left: 39.2%; top: 234px; width: 26px; height: 26px; margin-left: -13px; border-radius: 5px; background: #6E7B8B; border: 0; box-sizing: border-box"></div><div style="position: absolute; left: 22.9%; top: 214px; margin-left: -20px; font-size: 11px; color: #9AA4B2">장착 P0</div><div style="position: absolute; left: 39.2%; top: 214px; margin-left: -20px; font-size: 11px; color: #9AA4B2">체결 R</div><div style="position: absolute; left: 85.3%; top: 96px; bottom: 96px; width: 3px; background: #3A4350"></div><div style="position: absolute; left: 86.3%; top: 136px; font-size: 11px; color: #9AA4B2">1F 브리지 · 배출구</div><div class="num" style="position: absolute; left: 0; right: 0; bottom: 0; height: 18px; display: flex; justify-content: space-between; padding: 0 6px; font-size: 10px; color: #6E7B8B"><span>-4</span><span>0</span><span>4</span><span>8</span><span>12 m</span></div></div><div style="flex: 0 0 104px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #9AA4B2"><div style="border: 1px solid #2A323C; border-radius: 6px; padding: 8px">출고<br><span style="color: #E6EAF0">1 완료</span></div><div style="border: 1px solid #2A323C; border-radius: 6px; padding: 8px">주행<br><span style="color: #E6EAF0">AMR 2 · 출고 통로</span></div></div></div><p style="margin: 0; font-size: 12px; color: #B8A97A; border-left: 2px solid #5E5536; padding-left: 8px"><span style="font-weight: 600">설계 메모</span> · 캐리지는 feedback의 실제 x, 점선은 목표. AMR은 /amr_&lt;k&gt;/feedback(1~3대). 정상은 회색, 확인 필요만 색.</p></section><section style="flex: 1 1 320px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">장치</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="display: flex; flex-direction: column; gap: 8px"><div style="min-width: 0; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; color: #C3CAD4">좌측 장착</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #6CA8F0; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #6CA8F0"></span>대기</span></div><span style="font-size: 15px; font-weight: 600">후륜 가조립 완료 · PARK</span><span class="num" style="font-size: 12px; color: #9AA4B2">0:41</span></div><div style="min-width: 0; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; color: #C3CAD4">우측 장착</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #6CA8F0; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #6CA8F0"></span>대기</span></div><span style="font-size: 15px; font-weight: 600">후륜 가조립 완료 · PARK</span><span class="num" style="font-size: 12px; color: #9AA4B2">0:39</span></div><div style="min-width: 0; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; color: #C3CAD4">좌측 체결</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #6CA8F0; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #6CA8F0"></span>대기</span></div><span style="font-size: 15px; font-weight: 600">체결 캐리지 R 기다림</span><span class="num" style="font-size: 12px; color: #9AA4B2">3:12</span></div><div style="min-width: 0; background: #1D242D; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; color: #C3CAD4">우측 체결</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #8FBFA8; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #8FBFA8"></span>작업</span></div><span style="font-size: 15px; font-weight: 600">RR 체결</span><span class="num" style="font-size: 12px; color: #9AA4B2">0:18 / 0:28</span></div></div></section></div><section style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">공정 진행 · 차량 #013</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="display: flex; flex-direction: column; gap: 8px"><div style="display: flex; align-items: center; gap: 8px"><span style="flex: 0 0 56px; font-size: 13px; color: #C3CAD4">AMR</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1F3A30; color: #8FBFA8; white-space: nowrap; overflow: hidden">입고</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1D3350; color: #6CA8F0; white-space: nowrap; overflow: hidden">B 도킹 유지</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1D242D; color: #6E7B8B; white-space: nowrap; overflow: hidden">출차</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1D242D; color: #6E7B8B; white-space: nowrap; overflow: hidden">출고</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1D242D; color: #6E7B8B; white-space: nowrap; overflow: hidden">충전</span></div><div style="display: flex; align-items: center; gap: 8px"><span style="flex: 0 0 56px; font-size: 13px; color: #C3CAD4">장착</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1F3A30; color: #8FBFA8; white-space: nowrap; overflow: hidden">전륜 파지 ‖ 도킹</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1F3A30; color: #8FBFA8; white-space: nowrap; overflow: hidden">전륜 장착</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1F3A30; color: #8FBFA8; white-space: nowrap; overflow: hidden">후륜 파지</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1F3A30; color: #8FBFA8; white-space: nowrap; overflow: hidden">P0 이동</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1F3A30; color: #8FBFA8; white-space: nowrap; overflow: hidden">후륜 장착</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1D242D; color: #6E7B8B; white-space: nowrap; overflow: hidden">복귀</span></div><div style="display: flex; align-items: center; gap: 8px"><span style="flex: 0 0 56px; font-size: 13px; color: #C3CAD4">체결</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1F3A30; color: #8FBFA8; white-space: nowrap; overflow: hidden">전륜 체결</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1F3A30; color: #8FBFA8; white-space: nowrap; overflow: hidden">재장전</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #3A2A16; color: #F0A04B; white-space: nowrap; overflow: hidden">R 이동</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1D242D; color: #6E7B8B; white-space: nowrap; overflow: hidden">후륜 체결</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1D242D; color: #6E7B8B; white-space: nowrap; overflow: hidden">완료 확인</span><span style="flex: 1 1 0; min-width: 0; text-align: center; font-size: 12px; padding: 8px 4px; border-radius: 6px; background: #1D242D; color: #6E7B8B; white-space: nowrap; overflow: hidden">복귀</span></div></div><p style="margin: 0; font-size: 12px; color: #B8A97A; border-left: 2px solid #5E5536; padding-left: 8px"><span style="font-weight: 600">설계 메모</span> · 전륜 파지는 차가 들어와 도킹하는 동안 함께 진행된다(공정 시나리오). 현재 차량·주문은 /cell/order_state.</p></section><footer style="margin-top: auto; border-top: 1px solid #2A323C; padding-top: 10px; display: flex; flex-wrap: wrap; gap: 18px; font-size: 12px; color: #9AA4B2"><span style="display: inline-flex; align-items: center; gap: 6px; color: #8FBFA8; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #8FBFA8"></span>ROS 2 수신</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #8FBFA8; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #8FBFA8"></span>DB 연결</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #8FBFA8; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #8FBFA8"></span>Collector</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #8FBFA8; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #8FBFA8"></span>인식 PC 응답 0.4 s</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #8FBFA8; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 50%; background: #8FBFA8"></span>AMR 안전 정상</span><span style="margin-left: auto">최근 수신 01:42:16</span></footer></div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
 class Component extends DCLogic {
-  renderVals() {
-    const C = { ok: '#8FBFA8', wait: '#6CA8F0', stall: '#F0A04B', fault: '#F06A6A', none: '#8A94A3', idle: '#9AA4B2' };
-    return {
-      alarms: [
-        { level: '정체', color: C.stall, title: '좌측 체결 캐리지 R 이동 응답 없음', detail: 'R:move 명령 01:39:04 · 기준 p95 32 s의 6배', age: '3:12' },
-        { level: '미수신', color: C.none, title: '시퀀서 상태 토픽 없음', detail: '/cell/sequencer/state 미발행 · 대기 대상은 cmd/state로 추정', age: '상시' },
-        { level: '해제', color: C.idle, title: 'AMR 1 라이다 보호 정지', detail: '01:21:40 발생 · 4 s 뒤 자동 해제', age: '20:38' }
-      ],
-      devices: [
-        { name: '좌측 장착', state: '대기', color: C.wait, task: '후륜 가조립 완료, PARK', elapsed: '0:41 / —' },
-        { name: '우측 장착', state: '대기', color: C.wait, task: '후륜 가조립 완료, PARK', elapsed: '0:39 / —' },
-        { name: '좌측 체결', state: '대기', color: C.wait, task: 'R 이동 기다림', elapsed: '3:12 / —' },
-        { name: '우측 체결', state: '작업', color: C.ok, task: 'RR 체결', elapsed: '0:18 / 0:28' },
-        { name: '좌측 체결 캐리지', state: '정체', color: C.stall, task: 'F → R 이동', elapsed: '3:12 / 0:32' },
-        { name: '우측 체결 캐리지', state: '정상', color: C.ok, task: 'R 도착', elapsed: '—' },
-        { name: '장착 캐리지 좌·우', state: '정상', color: C.ok, task: 'P0 도착', elapsed: '—' },
-        { name: 'AMR 1', state: '대기', color: C.wait, task: 'B 도킹, 출차 허가 기다림', elapsed: '4:05 / —' }
-      ],
-      kpis: [
-        { label: '오늘 사이클', value: '[완료]/[시작]', note: 'DB runs · 오늘' },
-        { label: '성공률', value: '[%]', note: '최근 10 실행' },
-        { label: '최근 사이클 시간', value: '340.8 s', note: '실행 44 · 기준 대비' },
-        { label: '가장 긴 단계', value: '75.5 s', note: '전륜 타이어 파지·준비' }
-      ]
-    };
-  }
+  renderVals() { return {}; }
 }
 </script>
 </body>

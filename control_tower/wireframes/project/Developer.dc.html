@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>개발자 첫 화면</title>
+<title>공정 분석</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -13,188 +13,15 @@
 <style>
 body{margin:0;background:#0E1116}
 a{color:#6CA8F0}a:hover{color:#9CC4F5}
-.num{font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+.pg>section,.pg>div{flex:none !important}
 </style>
 </helmet>
-<div style="font-family: 'IBM Plex Sans KR', sans-serif; color: #E6EAF0; background: #0E1116; min-height: 1240px; box-sizing: border-box; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px">
-
-  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; justify-content: space-between">
-    <div style="display: flex; align-items: baseline; gap: 12px">
-      <h1 style="margin: 0; font-size: 20px; font-weight: 700">CN7 셀 관제</h1>
-      <span style="font-size: 13px; color: #9AA4B2">원본: 중앙 DB · 실행 <span class="num">44</span>개</span>
-    </div>
-    <nav style="display: flex; gap: 4px; background: #161B22; border: 1px solid #2A323C; border-radius: 8px; padding: 4px" aria-label="보기 전환">
-      <a href="Main.dc.html" style="padding: 8px 16px; border-radius: 6px; color: #9AA4B2; text-decoration: none; font-size: 14px">관리자</a>
-      <a href="Developer.dc.html" style="padding: 8px 16px; border-radius: 6px; background: #2A323C; color: #E6EAF0; text-decoration: none; font-size: 14px; font-weight: 600">개발자</a>
-      <a href="Log.dc.html" style="padding: 8px 16px; border-radius: 6px; color: #9AA4B2; text-decoration: none; font-size: 14px">로그</a>
-    </nav>
-    <div style="display: flex; gap: 8px; font-size: 13px">
-      <span style="padding: 8px 12px; border: 1px solid #2A323C; border-radius: 6px; color: #9AA4B2">관절 분석 ▸</span>
-      <span style="padding: 8px 12px; border: 1px solid #2A323C; border-radius: 6px; color: #9AA4B2">진단 도구 ▸</span>
-    </div>
-  </header>
-
-  <nav aria-label="개발자 탭" style="display: flex; flex-wrap: wrap; border-bottom: 1px solid #2A323C">
-    <a href="Developer.dc.html" style="padding: 10px 18px; font-size: 14px; color: #E6EAF0; font-weight: 600; text-decoration: none; border-bottom: 2px solid #6CA8F0">개요</a>
-    <a href="DevMount.dc.html" style="padding: 10px 18px; font-size: 14px; color: #9AA4B2; text-decoration: none; border-bottom: 2px solid transparent">장착</a>
-    <a href="DevFasten.dc.html" style="padding: 10px 18px; font-size: 14px; color: #9AA4B2; text-decoration: none; border-bottom: 2px solid transparent">체결</a>
-    <a href="DevCommon.dc.html" style="padding: 10px 18px; font-size: 14px; color: #9AA4B2; text-decoration: none; border-bottom: 2px solid transparent">공통</a>
-  </nav>
-
-  <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
-
-    <aside aria-label="실행 목록" style="flex: 1 1 300px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
-      <div style="display: flex; justify-content: space-between; align-items: baseline">
-        <h2 style="margin: 0; font-size: 15px; font-weight: 600">실행</h2>
-        <span style="font-size: 12px; color: #9AA4B2">비교에 넣기 ☐</span>
-      </div>
-      <div style="display: flex; gap: 6px; font-size: 12px">
-        <span style="padding: 4px 10px; border-radius: 999px; background: #2A323C">전체</span>
-        <span style="padding: 4px 10px; border-radius: 999px; border: 1px solid #2A323C; color: #9AA4B2">ok</span>
-        <span style="padding: 4px 10px; border-radius: 999px; border: 1px solid #2A323C; color: #9AA4B2">중단</span>
-      </div>
-      <sc-for list="{{ runs }}" as="r" hint-placeholder-count="6">
-        <div style="padding: 10px 12px; border-radius: 8px; background: {{ r.bg }}; border: 1px solid {{ r.border }}; display: flex; flex-direction: column; gap: 4px">
-          <div style="display: flex; justify-content: space-between; align-items: center">
-            <span style="font-size: 14px; font-weight: 600">실행 <span class="num">{{ r.no }}</span></span>
-            <span style="font-size: 11px; font-weight: 700; border-radius: 4px; padding: 2px 8px; color: #0E1116; background: {{ r.color }}">{{ r.result }}</span>
-          </div>
-          <div style="display: flex; justify-content: space-between; font-size: 12px; color: #9AA4B2">
-            <span class="num">{{ r.at }}</span><span class="num">{{ r.total }}</span>
-          </div>
-          <div style="font-size: 12px; color: {{ r.reasonColor }}">{{ r.reason }}</div>
-        </div>
-      </sc-for>
-    </aside>
-
-    <main style="flex: 999 1 760px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
-
-      <section aria-label="실행 요약" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
-        <sc-for list="{{ summary }}" as="s" hint-placeholder-count="4">
-          <div style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; color: #9AA4B2">{{ s.label }}</span>
-            <span class="num" style="font-size: 26px; font-weight: 500; color: {{ s.color }}">{{ s.value }}</span>
-            <span style="font-size: 12px; color: #9AA4B2">{{ s.note }}</span>
-          </div>
-        </sc-for>
-      </section>
-
-      <section aria-label="단계 타임라인" style="background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px">
-        <div style="display: flex; justify-content: space-between; align-items: baseline">
-          <h2 style="margin: 0; font-size: 15px; font-weight: 600">실행 44 · 장치별 타임라인</h2>
-          <span style="font-size: 12px; color: #9AA4B2">빗금 = 선행 작업 대기(시퀀서 상태 토픽이 생기면 채움) · 위치는 캡처 기준 근사</span>
-        </div>
-        <sc-for list="{{ lanes }}" as="l" hint-placeholder-count="7">
-          <div style="display: flex; align-items: center; gap: 12px">
-            <span style="flex: 0 0 120px; font-size: 13px; color: #C3CAD4">{{ l.name }}</span>
-            <div style="flex: 1 1 auto; position: relative; height: 22px; background: #12171E; border-radius: 4px">
-              <sc-for list="{{ l.segs }}" as="g" hint-placeholder-count="2">
-                <div title="{{ g.label }}" style="position: absolute; top: 3px; bottom: 3px; left: {{ g.left }}; width: {{ g.width }}; background: {{ g.color }}; border-radius: 3px"></div>
-              </sc-for>
-            </div>
-          </div>
-        </sc-for>
-        <div style="display: flex; align-items: center; gap: 12px">
-          <span style="flex: 0 0 120px"></span>
-          <div class="num" style="flex: 1 1 auto; display: flex; justify-content: space-between; font-size: 11px; color: #6E7B8B"><span>0 s</span><span>50</span><span>100</span><span>150</span><span>197.7</span></div>
-        </div>
-        <div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #9AA4B2">
-          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 8px; border-radius: 2px; background: #6CA8F0"></span>장착</span>
-          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 8px; border-radius: 2px; background: #B49AE8"></span>체결</span>
-          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 8px; border-radius: 2px; background: #8A94A3"></span>레일 이동</span>
-          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 8px; border-radius: 2px; background: #5B6675"></span>재장전</span>
-        </div>
-      </section>
-
-      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
-        <section aria-label="단계별 시간" style="flex: 999 1 460px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px">
-          <h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 600">단계별 시간 · 기준과 비교</h2>
-          <div style="overflow-x: auto">
-            <table style="width: 100%; border-collapse: collapse; font-size: 13px">
-              <thead>
-                <tr style="color: #9AA4B2; text-align: left">
-                  <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C">단계(공정 순서)</th>
-                  <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">실행 44</th>
-                  <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">최근 ok 중앙값</th>
-                  <th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C">판정</th>
-                </tr>
-              </thead>
-              <tbody>
-                <sc-for list="{{ steps }}" as="s" hint-placeholder-count="8">
-                  <tr>
-                    <td style="padding: 8px 10px; border-bottom: 1px solid #1D242D">{{ s.name }}</td>
-                    <td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">{{ s.run }}</td>
-                    <td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right; color: #9AA4B2">{{ s.base }}</td>
-                    <td style="padding: 8px 10px; border-bottom: 1px solid #1D242D; color: {{ s.color }}">{{ s.verdict }}</td>
-                  </tr>
-                </sc-for>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section aria-label="실패와 원인" style="flex: 1 1 300px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px">
-          <h2 style="margin: 0; font-size: 15px; font-weight: 600">원인 귀속</h2>
-          <p style="margin: 0; font-size: 13px; color: #C3CAD4">실패와 거짓 완료를 층(물리·제어·비전·통신·시퀀스)에 붙인다.</p>
-          <sc-for list="{{ causes }}" as="c" hint-placeholder-count="3">
-            <div style="padding: 10px 12px; border-radius: 8px; background: #1D242D; display: flex; flex-direction: column; gap: 4px">
-              <div style="display: flex; justify-content: space-between; font-size: 13px"><span style="font-weight: 600">{{ c.title }}</span><span style="color: {{ c.color }}">{{ c.layer }}</span></div>
-              <span style="font-size: 12px; color: #9AA4B2">{{ c.detail }}</span>
-            </div>
-          </sc-for>
-        </section>
-      </div>
-    </main>
-  </div>
-</div>
+<div class="pg" style="font-family: 'IBM Plex Sans KR', sans-serif; color: #E6EAF0; background: #0E1116; min-height: 1300px; box-sizing: border-box; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px"><header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; justify-content: space-between"><div style="display: flex; align-items: baseline; gap: 12px"><h1 style="margin: 0; font-size: 20px; font-weight: 700">CN7 중앙관제</h1><span style="font-size: 12px; color: #9AA4B2">도메인 <span class="num">102</span> · sim <span class="num">01:42:18</span></span><span style="font-size: 11px; font-weight: 600; border: 1px solid #8A94A3; color: #9AA4B2; border-radius: 4px; padding: 2px 8px">예시 값</span></div><nav aria-label="모드" style="display: flex; gap: 4px; background: #161B22; border: 1px solid #2A323C; border-radius: 8px; padding: 4px"><a href="Main.dc.html" style="padding: 7px 14px; border-radius: 6px; font-size: 13px; text-decoration: none; color: #9AA4B2">관리자</a><a href="Developer.dc.html" style="padding: 7px 14px; border-radius: 6px; font-size: 13px; text-decoration: none; background: #2A323C; color: #E6EAF0; font-weight: 600">개발자</a></nav></header><nav aria-label="메뉴" style="display: flex; flex-wrap: wrap; border-bottom: 1px solid #2A323C"><a href="Developer.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid #6CA8F0; color: #E6EAF0; font-weight: 600">공정 분석</a><a href="Robot.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">로봇 제어</a><a href="Vision.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">비전 분석</a><a href="Precision.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">정밀도 분석</a><a href="AmrAnalysis.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">AMR 분석</a><a href="Experiment.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">실험 및 비교</a><a href="Diagnostics.dc.html" style="padding: 10px 14px; font-size: 14px; text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; color: #9AA4B2; ">시스템 진단</a></nav><div style="display: flex; flex-wrap: wrap; gap: 6px"><span style="padding: 6px 14px; border-radius: 999px; font-size: 13px; background: #2A323C; color: #E6EAF0">전체</span><span style="padding: 6px 14px; border-radius: 999px; font-size: 13px; border: 1px solid #2A323C; color: #9AA4B2">시간</span><span style="padding: 6px 14px; border-radius: 999px; font-size: 13px; border: 1px solid #2A323C; color: #9AA4B2">병렬 작업</span><span style="padding: 6px 14px; border-radius: 999px; font-size: 13px; border: 1px solid #2A323C; color: #9AA4B2">병목</span></div><div style="display: flex; flex-wrap: wrap; gap: 12px"><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">실행 #44 로봇 공정</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #E6EAF0">197.5 s</span><span style="font-size: 12px; color: #9AA4B2">첫 로봇 시작 → 마지막 종료</span></div><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">실행 전체</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #E6EAF0">340.8 s</span><span style="font-size: 12px; color: #9AA4B2">AMR 충전 복귀까지</span></div><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">임계 경로</span><span style="font-size: 11px; font-weight: 600; border: 1px solid #C3CAD4; color: #C3CAD4; border-radius: 4px; padding: 2px 8px; white-space: nowrap">데이터 일부</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #E6EAF0">[단계 체인]</span><span style="font-size: 12px; color: #9AA4B2">시퀀서 상태 필요</span></div><div style="flex: 1 1 200px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 12px; color: #9AA4B2">선행 대기 합</span><span style="font-size: 11px; font-weight: 600; border: 1px dashed #6E7B8B; color: #6E7B8B; border-radius: 4px; padding: 2px 8px; white-space: nowrap">데이터 추가 필요</span></div><span class="num" style="font-size: 26px; font-weight: 500; color: #8A94A3">—</span><span style="font-size: 12px; color: #9AA4B2">빗금 구간</span></div></div><section style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">통합 공정 타임라인 · 실행 #44</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">AMR 1</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="입고" style="position: absolute; top: 3px; bottom: 3px; left: 0.0%; width: 11.0%; background: #8A94A3; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">입고</div><div title="도킹 유지" style="position: absolute; top: 3px; bottom: 3px; left: 11.0%; width: 84.0%; background: #5B6675; border-radius: 3px; font-size: 11px; color: #E6EAF0; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">도킹 유지</div><div title="출차" style="position: absolute; top: 3px; bottom: 3px; left: 95.0%; width: 5.0%; background: #8A94A3; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">출차</div></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">장착 L</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="전륜 파지" style="position: absolute; top: 3px; bottom: 3px; left: 0.0%; width: 29.5%; background: #6CA8F0; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">전륜 파지</div><div title="장착" style="position: absolute; top: 3px; bottom: 3px; left: 29.5%; width: 8.0%; background: #6CA8F0; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">장착</div><div title="후륜 파지" style="position: absolute; top: 3px; bottom: 3px; left: 65.0%; width: 8.0%; background: #6CA8F0; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">후륜 파지</div><div title="장착" style="position: absolute; top: 3px; bottom: 3px; left: 73.0%; width: 9.5%; background: #6CA8F0; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">장착</div></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">장착 R</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="전륜 파지" style="position: absolute; top: 3px; bottom: 3px; left: 0.0%; width: 29.0%; background: #6CA8F0; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">전륜 파지</div><div title="장착" style="position: absolute; top: 3px; bottom: 3px; left: 29.0%; width: 8.0%; background: #6CA8F0; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">장착</div><div title="후륜 파지" style="position: absolute; top: 3px; bottom: 3px; left: 65.0%; width: 7.5%; background: #6CA8F0; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">후륜 파지</div><div title="장착" style="position: absolute; top: 3px; bottom: 3px; left: 72.5%; width: 9.0%; background: #6CA8F0; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">장착</div></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">체결 L</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="전륜 체결" style="position: absolute; top: 3px; bottom: 3px; left: 39.0%; width: 14.0%; background: #B49AE8; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">전륜 체결</div><div title="재장전" style="position: absolute; top: 3px; bottom: 3px; left: 53.0%; width: 6.0%; background: #5B6675; border-radius: 3px; font-size: 11px; color: #E6EAF0; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">재장전</div><div title="" style="position: absolute; top: 3px; bottom: 3px; left: 59.0%; width: 21.0%; background: repeating-linear-gradient(45deg, #F0A04B, #F0A04B 4px, transparent 4px, transparent 8px); border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px"></div><div title="후륜 체결" style="position: absolute; top: 3px; bottom: 3px; left: 82.5%; width: 14.5%; background: #B49AE8; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">후륜 체결</div></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">체결 R</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="전륜 체결" style="position: absolute; top: 3px; bottom: 3px; left: 39.0%; width: 14.5%; background: #B49AE8; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">전륜 체결</div><div title="재장전" style="position: absolute; top: 3px; bottom: 3px; left: 53.5%; width: 5.5%; background: #5B6675; border-radius: 3px; font-size: 11px; color: #E6EAF0; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">재장전</div><div title="" style="position: absolute; top: 3px; bottom: 3px; left: 59.0%; width: 21.0%; background: repeating-linear-gradient(45deg, #F0A04B, #F0A04B 4px, transparent 4px, transparent 8px); border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px"></div><div title="후륜 체결" style="position: absolute; top: 3px; bottom: 3px; left: 81.5%; width: 11.0%; background: #B49AE8; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">후륜 체결</div></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">장착 캐리지 L</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="P+→P0" style="position: absolute; top: 3px; bottom: 3px; left: 38.0%; width: 17.0%; background: #8A94A3; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">P+→P0</div></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">장착 캐리지 R</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="P+→P0" style="position: absolute; top: 3px; bottom: 3px; left: 38.0%; width: 14.0%; background: #8A94A3; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">P+→P0</div></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">체결 캐리지 L</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="F→R" style="position: absolute; top: 3px; bottom: 3px; left: 56.0%; width: 3.0%; background: #8A94A3; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">F→R</div></div></div><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 0 0 110px; font-size: 13px; color: #C3CAD4">체결 캐리지 R</span><div style="flex: 1 1 auto; position: relative; height: 24px; background: #12171E; border-radius: 4px"><div title="F→R" style="position: absolute; top: 3px; bottom: 3px; left: 56.0%; width: 2.5%; background: #8A94A3; border-radius: 3px; font-size: 11px; color: #0E1116; overflow: hidden; white-space: nowrap; padding-left: 4px; box-sizing: border-box; line-height: 18px">F→R</div></div></div><div class="num" style="display: flex; justify-content: space-between; margin-left: 122px; font-size: 11px; color: #6E7B8B"><span>0 s</span><span>50</span><span>100</span><span>150</span><span>200</span></div><p style="margin: 0; font-size: 12px; color: #B8A97A; border-left: 2px solid #5E5536; padding-left: 8px"><span style="font-weight: 600">설계 메모</span> · 빗금 = 선행 작업 대기(지금은 cmd 간격으로 추정, 시퀀서 상태 토픽이 생기면 측정). 체결 캐리지는 collector의 fasten_rail_* — 기존 분석이 '바퀴 미확인 체결'로 잘못 묶던 구간.</p></section><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch"><section style="flex: 999 1 600px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">단계별 시간 · 기준 비교</h2><div style="display: flex; gap: 10px; align-items: center"></div></div><div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse; font-size: 13px"><thead><tr style="color: #9AA4B2"><th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: left">단계(공정 순서)</th><th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">#44</th><th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: right">최근 성공 중앙값</th><th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #2A323C; text-align: left">판정</th></tr></thead><tbody><tr><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">전륜 타이어 대기(wait_tire)</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left"><span style="color: #9AA4B2">정상 대기 · 도킹과 병렬</span></td></tr><tr><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">전륜 파지(prepare·pick·stage)</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">—</td></tr><tr><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">전륜 장착</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">18.5</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">—</td></tr><tr><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">전륜 체결</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">28.4</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">—</td></tr><tr><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">장착 캐리지 이동</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">33.8</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">—</td></tr><tr><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">체결 캐리지 이동</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">5.3</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">—</td></tr><tr><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">후륜 장착</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">18.7</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">—</td></tr><tr><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">후륜 체결</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">28.3</td><td class="num" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: right">[s]</td><td class="" style="padding: 8px 10px; border-bottom: 1px solid #1D242D; text-align: left">—</td></tr></tbody></table></div></section><section style="flex: 1 1 360px; min-width: 0; background: #161B22; border: 1px solid #2A323C; border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">병목 후보</h2><div style="display: flex; gap: 10px; align-items: center"><span style="font-size: 11px; font-weight: 600; border: 1px solid #C3CAD4; color: #C3CAD4; border-radius: 4px; padding: 2px 8px; white-space: nowrap">데이터 일부</span></div></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">가장 긴 실제 작업</span><span class="num">후륜 체결 대기 → R 이동</span></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">병렬이 깨진 구간</span><span class="num">체결 L·R 재장전 후 42 s 대기</span></div><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #1D242D"><span style="color: #9AA4B2">다음 확인</span><span class="num">체결 캐리지 이동 조건(장착 PARK) 대기 여부</span></div><p style="margin: 0; font-size: 12px; color: #B8A97A; border-left: 2px solid #5E5536; padding-left: 8px"><span style="font-weight: 600">설계 메모</span> · 대기 원인은 시퀀서 상태 토픽(phase·기다리는 대상)이 있어야 확정된다.</p></section></div></div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
 class Component extends DCLogic {
-  renderVals() {
-    const C = { ok: '#8FBFA8', stall: '#F0A04B', fault: '#F06A6A', none: '#8A94A3', muted: '#9AA4B2' };
-    const M = '#6CA8F0', F = '#B49AE8', R = '#8A94A3', L = '#5B6675';
-    const span = 197.7;
-    const seg = (a, b, color, label) => ({ left: (a / span * 100).toFixed(2) + '%', width: ((b - a) / span * 100).toFixed(2) + '%', color, label });
-    return {
-      runs: [
-        { no: '44', at: '12-02 20:47', total: '340.8 s', result: 'ok', color: C.ok, reason: '레일 이동 55 s', reasonColor: C.muted, bg: '#1D242D', border: '#6CA8F0' },
-        { no: '43', at: '12-02 20:07', total: '452.8 s', result: 'ok', color: C.ok, reason: '레일 이동 약 195 s', reasonColor: C.stall, bg: '#161B22', border: '#2A323C' },
-        { no: '42', at: '12-02 19:45', total: '436.7 s', result: 'ok', color: C.ok, reason: '레일 이동 약 195 s', reasonColor: C.stall, bg: '#161B22', border: '#2A323C' },
-        { no: '41', at: '12-02 19:20', total: '423.9 s', result: '중단', color: C.fault, reason: '중단 사유 미기록', reasonColor: C.fault, bg: '#161B22', border: '#2A323C' },
-        { no: '40', at: '12-02 18:29', total: '17.9 s', result: '중단', color: C.fault, reason: '중단 사유 미기록', reasonColor: C.fault, bg: '#161B22', border: '#2A323C' }
-      ],
-      summary: [
-        { label: '로봇 공정', value: '197.5 s', note: '첫 로봇 시작 → 마지막 종료', color: '#E6EAF0' },
-        { label: '실행 전체', value: '340.8 s', note: 'AMR 충전 복귀까지', color: '#E6EAF0' },
-        { label: '가장 긴 단계', value: '75.5 s', note: '전륜 타이어 파지·준비', color: C.stall },
-        { label: '선행 대기·병목', value: '미측정', note: '시퀀서 상태 토픽 필요', color: C.none }
-      ],
-      lanes: [
-        { name: '좌측 장착', segs: [seg(0, 59, M, '전륜 타이어 파지·준비'), seg(59, 75, M, '전륜 장착'), seg(130, 182, M, '후륜 파지·장착')] },
-        { name: '우측 장착', segs: [seg(0, 58, M, '전륜 타이어 파지·준비'), seg(58, 74, M, '전륜 장착'), seg(130, 180, M, '후륜 파지·장착')] },
-        { name: '장착 캐리지', segs: [seg(78, 112, R, 'P+ → P0')] },
-        { name: '좌측 체결', segs: [seg(130, 158, F, '전륜 체결'), seg(158, 170, L, '재장전'), seg(175, 197.7, F, '후륜 체결')] },
-        { name: '우측 체결', segs: [seg(130, 158, F, '전륜 체결'), seg(158, 169, L, '재장전'), seg(175, 194, F, '후륜 체결')] },
-        { name: '체결 캐리지', segs: [seg(170, 175.3, R, 'F → R')] },
-        { name: 'AMR 1', segs: [] }
-      ],
-      steps: [
-        { name: '전륜 타이어 파지·준비', run: '75.5', base: '[중앙값]', verdict: '가장 김', color: C.stall },
-        { name: '전륜 장착', run: '18.5', base: '[중앙값]', verdict: '정상', color: C.muted },
-        { name: '전륜 체결', run: '28.4', base: '[중앙값]', verdict: '정상', color: C.muted },
-        { name: '레일 이동', run: '55.2', base: '약 195', verdict: '기준보다 짧음 · 확인', color: C.stall },
-        { name: '후륜 타이어 파지·준비', run: '14.3', base: '[중앙값]', verdict: '정상', color: C.muted },
-        { name: '후륜 장착', run: '18.7', base: '[중앙값]', verdict: '정상', color: C.muted },
-        { name: '후륜 체결', run: '28.3', base: '[중앙값]', verdict: '정상', color: C.muted },
-        { name: '재장전(전륜·후륜)', run: '12.1 / 미기록', base: '[중앙값]', verdict: '후륜 미기록', color: C.none }
-      ],
-      causes: [
-        { title: '실행 41 중단', layer: '미분류', color: C.none, detail: 'DB runs에 중단 사유가 없다 · collector 기록 필요' },
-        { title: '레일 이동 55 s ↔ 195 s', layer: '제어?', color: C.stall, detail: '실행 42·43·41에서 3.5배 · 코드 변경인지 정체인지 커밋과 대조' },
-        { title: '"바퀴 미확인 체결" 43.8 s', layer: '집계 오류', color: C.fault, detail: '체결 캐리지 F/R 이동이 체결로 분류됨 · 분석 백엔드 수정' }
-      ]
-    };
-  }
+  renderVals() { return {}; }
 }
 </script>
 </body>
