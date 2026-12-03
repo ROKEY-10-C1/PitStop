@@ -84,3 +84,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM P
 .sel { font: inherit; font-size: 15px; color: var(--text); background: var(--surf2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .toolbar > div { display: flex; gap: 10px; align-items: center; }
+/* 머리줄이 넘치지 않게: 메뉴만 줄어들고 나머지는 줄바꿈하지 않는다 */
+.top > * { flex-shrink: 0; white-space: nowrap; }
+.top > .menu { flex-shrink: 1; min-width: 0; }
+.mode a { white-space: nowrap; }

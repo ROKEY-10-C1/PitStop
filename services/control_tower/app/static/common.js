@@ -44,8 +44,10 @@ const CT = (() => {
     chip.hidden = false;
     chip.style.color = v;
     chip.style.borderColor = v;
-    chip.title = `${a.cause} — ${a.todo}`;
-    chip.innerHTML = `<span class="d"></span><b>${esc(a.severity)}</b><span class="m">${esc(a.device)} ${esc(a.task)}</span>`
+    chip.title = `${a.device} ${a.task} — ${a.cause} — ${a.todo}`;
+    // 개발자 메뉴는 8개라 칸이 좁다: 심각도·경과만 보이고 장치·작업은 마우스를 올리면 보인다
+    const detail = group === "dev" ? "" : `<span class="m">${esc(a.device)} ${esc(a.task)}</span>`;
+    chip.innerHTML = `<span class="d"></span><b>${esc(a.severity)}</b>${detail}`
       + `<span class="num">${mmss(a.elapsed)}</span>${s.alerts.length > 1 ? `<span class="m">외 ${s.alerts.length - 1}</span>` : ""}`;
   }
 
