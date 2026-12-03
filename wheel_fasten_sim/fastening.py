@@ -1,4 +1,4 @@
-"""FL 체결. Task가 USD 관측을 읽고 Controller가 매 물리 프레임에 명령을 갱신한다.
+"""통합 셀의 너트 체결. Task가 USD 관측을 읽고 Controller가 매 물리 프레임에 명령을 갱신한다.
 
 거리 m, 시간 s, 계산 각도 rad, USD drive 각도 deg. USD 쿼터니언 wxyz는
 회전 행렬로 변환한다. 행렬의 열은 로컬 축의 World 방향이다.
@@ -57,7 +57,6 @@ class FastenTask:
         self.stage = stage
         self.vision_target = None
         self.wrist_boxes = ()
-        self.prefit_joint = None
 
         import omni.physx
 
@@ -134,16 +133,6 @@ class FastenTask:
                 or list(map(str, joint.GetBody0Rel().GetTargets())) != [body0]
                 or list(map(str, joint.GetBody1Rel().GetTargets())) != [body1]):
             raise ValueError(f"Invalid joint endpoints {joint}")
-
-    def retain_prefit(self):
-        """Hold the pre-fitted wheel in test fixtures until the seating clamp takes over."""
-        cache = UsdGeom.XformCache()
-        hub, wheel = [cache.GetLocalToWorldTransform(self.prim(path)) for path in (self.hub, self.wheel)]
-        self.prefit_joint = FastenController.fixed_joint(
-            self.stage, f"{self.root}/Prefit_{self.corner}", self.hub, self.wheel,
-            Pose(np.array(hub.ExtractTranslation()), self._rotation_matrix(hub)),
-            Pose(np.array(wheel.ExtractTranslation()), self._rotation_matrix(wheel)))
-        self.prefit_joint.Set(True)
 
     def get_world_matrix(self, path, cache):
         path = str(path)
@@ -572,8 +561,6 @@ class FastenController:
             for hold in task.holds:
                 if not hold.CreateJointEnabledAttr().Set(False):
                     raise RuntimeError("Socket retention could not be released")
-            if task.prefit_joint is not None and not task.prefit_joint.Set(False):
-                raise RuntimeError("Temporary wheel retention could not be released")
             for attr in enabled:
                 if not attr.Set(True):
                     raise RuntimeError("Hub joint could not be enabled")
@@ -581,8 +568,6 @@ class FastenController:
         except Exception:
             for hold in task.holds:
                 hold.CreateJointEnabledAttr().Set(True)
-            if task.prefit_joint is not None:
-                task.prefit_joint.Set(True)
             for path in (*paths, clamp):
                 task.stage.RemovePrim(path)
             raise
@@ -932,304 +917,3 @@ def author_phase_zero_home(stage, robot, side, reference_deg=None):
         local = transform * flange * cache.GetLocalToWorldTransform(prim.GetParent()).GetInverse()
         set_initial_pose(prim, np.asarray(local.ExtractTranslation()), FastenTask._rotation_matrix(local))
     return np.rad2deg(q).tolist()
-
-
-# 독립 시험의 공정 인터록. 통합 셀에서는 로봇별 요청과 결과를 직접 사용한다.
-class FastenCell:
-    def __init__(self, stage, through):
-        import omni.physx
-        from cn7_common.cell.physical_data import AMR_LIFT_MASS, AMR_MASS, BODY_MASS, WHEEL_MASS
-        self.physics = omni.physx.get_physx_interface()
-        self.stage = stage
-        self.through = through
-        self.controllers = [FastenController(FastenTask(stage, corner), return_to_park=through == "front")
-                            for corner in ("FL", "FR")]
-        self.state = "FRONT"
-        self.message = ""
-        self.metrics = {}
-        self.elapsed = 0.
-        self.deck = "/World/Live/DockedAMR"
-        self.car = "/World/Live/CN7"
-        self.lift = "/World/Live/DockLift"
-        self.force_api = PhysxSchema.PhysxForceAPI(stage.GetPrimAtPath(self.deck))
-        self.mass = AMR_MASS+AMR_LIFT_MASS+BODY_MASS+4*WHEEL_MASS
-        world = stage.GetDefaultPrim()
-        self.index = world.GetAttribute("cell:initialStopX").Get()
-        self.final = world.GetAttribute("cell:finalStopX").Get()
-        self.gap = world.GetAttribute("cell:frontWheelSeatGapM").Get()
-        self.velocity = np.zeros(2)
-        self.arrived_for = 0.
-        self.clearances = None
-        self.transport_holds = []
-
-    def result(self):
-        return {"state": self.state, "message": self.message, **self.metrics,
-                "robots": [robot.result() for robot in self.controllers]}
-
-    def enter(self, state):
-        self.state = state
-        self.elapsed = 0.
-
-    def mount_rear(self, sides=("L", "R")):
-        # 장착 모사: 기존 림/링 타이어 접촉 구조를 현재 후륜 허브에 한 번 생성한다.
-        # 생성 이후엔 허브와 림 사이의 접촉 및 현가를 PhysX가 계산한다.
-        # sides로 한쪽만 만들 수 있다(OmniGraph 셀에서 장착 로봇별로 부름).
-        cache = UsdGeom.XformCache()
-        reader = self.controllers[0].task
-        for side in sides:
-            source = f"/World/Live/F{side}"
-            rear = f"/World/Live/R{side}"
-            hub = reader.get_world_pose(rear+"/Hub", cache)
-            for part in ("Wheel", "Tire", "TireMount"):
-                old, new = Sdf.Path(source+"/"+part), Sdf.Path(rear+"/"+part)
-                base = self.stage.DefinePrim(new)
-                base.GetReferences().AddInternalReference(old)
-                if part == "TireMount":
-                    joint = UsdPhysics.Joint(base)
-                    joint.GetBody0Rel().SetTargets([rear+"/Wheel"])
-                    joint.GetBody1Rel().SetTargets([rear+"/Tire"])
-                    continue
-                set_initial_pose(base, hub.point([0., 0., self.gap]), hub.rotation)
-                rigid = UsdPhysics.RigidBodyAPI(base)
-                rigid.CreateVelocityAttr().Set(Gf.Vec3f(0.))
-                rigid.CreateAngularVelocityAttr().Set(Gf.Vec3f(0.))
-                # 장착면/트레드의 물리 재질은 차축 외부에 있어 참조 대상에서 빠진다.
-                for prim in Usd.PrimRange(self.stage.GetPrimAtPath(old), Usd.TraverseInstanceProxies()):
-                    if not prim.HasAPI(UsdPhysics.CollisionAPI):
-                        continue
-                    material = prim.GetRelationship("material:binding:physics")
-                    if material:
-                        dest = self.stage.GetPrimAtPath(prim.GetPath().ReplacePrefix(old, new))
-                        dest.CreateRelationship(material.GetName()).SetTargets(material.GetTargets())
-
-    def snapshot_payload(self):
-        # USD 렌더 동기화 주기 대신 동일 PhysX 스텝의 강체 좌표를 비교한다.
-        from cn7_common.cell.conveyor import quaternion
-        matrices = {}
-        for path in {path for pair in self.payload for path in pair}:
-            state = self.physics.get_rigidbody_transformation(path)
-            if not state.get("ret_val"):
-                raise RuntimeError(f"Missing PhysX payload body {path}")
-            matrix = Gf.Matrix4d().SetRotate(quaternion(state))
-            matrix.SetTranslateOnly(Gf.Vec3d(*state["position"]))
-            matrices[path] = matrix
-        return {child: matrices[child]*matrices[parent].GetInverse() for parent, child in self.payload}
-
-    def begin_move(self):
-        # 가결합 유지 조건을 통과한 후륜을 현재 자세에서 이송용 관절로 유지한다.
-        # C에서 해제하고 다시 물리 안정화한 뒤 체결한다.
-        reader = self.controllers[0].task
-        cache = UsdGeom.XformCache()
-        for corner in ("RL", "RR"):
-            root = f"/World/Live/{corner}"
-            parent, child = root+"/Hub", root+"/Wheel"
-            frame, wheel = (reader.get_world_pose(path, cache) for path in (parent, child))
-            hold = FastenController.fixed_joint(self.stage, f"/World/TransportHolds/{corner}",
-                                              parent, child, frame, wheel)
-            if not hold.Set(True):
-                raise RuntimeError(f"Could not retain {corner} for transport")
-            self.transport_holds.append(hold)
-        self.payload = [(self.deck, self.lift), (self.lift, self.car)]
-        for corner in ("FL", "FR", "RL", "RR"):
-            root = f"/World/Live/{corner}"
-            self.payload.append((root+"/Hub", root+"/Wheel"))
-            self.payload.append((root+"/Wheel", root+"/Tire"))
-        for robot in self.controllers:
-            self.payload.extend((robot.task.hub, path) for path in robot.task.nuts)
-        self.reference_payload = self.snapshot_payload()
-        self.max_payload_mm = {"car_lift": 0., "lift_deck": 0., "wheel_hub": 0., "tire_rim": 0., "nut_hub": 0.}
-        self.max_wheel_angle = 0.
-        self.previous = self.deck_pose().xyz.copy()
-        self.last_yaw = 0.
-        self.enter("INDEX_RELOAD")
-
-    def deck_pose(self):
-        return self.controllers[0].task.get_world_pose(self.deck, UsdGeom.XformCache())
-
-    def drive_deck(self, dt):
-        from cn7_common.cell.physical_data import AMR_ACCELERATION, AMR_SPEED_X, AMR_TRACTION_COEFFICIENT
-        pose = self.deck_pose()
-        if abs(pose.xyz[2]) > .025 or pose.rotation[2, 2] < np.cos(np.deg2rad(3.)):
-            raise RuntimeError("AMR is outside the grounded chassis envelope")
-        point = pose.xyz[:2]
-        actual = (point-self.previous[:2])/dt
-        self.previous = pose.xyz.copy()
-        delta = np.array([self.final, 0.])-point
-        distance = np.linalg.norm(delta)
-        if distance < .006 and np.linalg.norm(actual) < .025:
-            self.arrived_for += dt
-        else:
-            self.arrived_for = 0.
-        desired = delta*min(3., AMR_SPEED_X/max(distance, 1e-9),
-                            np.sqrt(2*AMR_ACCELERATION/max(distance, 1e-9)))
-        change = desired-self.velocity
-        self.velocity += change*min(1., AMR_ACCELERATION*dt/max(np.linalg.norm(change), 1e-9))
-        force = (self.velocity-actual)*self.mass*6.
-        limit = AMR_TRACTION_COEFFICIENT*self.mass*9.81
-        force *= min(1., limit/max(np.linalg.norm(force), 1e-9))
-        yaw = np.arctan2(pose.rotation[1, 0], pose.rotation[0, 0])
-        torque = np.clip(-3600*yaw-900*(yaw-self.last_yaw)/dt, -.31*limit, .31*limit)
-        self.last_yaw = yaw
-        self.force_api.GetForceAttr().Set(Gf.Vec3f(*force, 0.))
-        self.force_api.GetTorqueAttr().Set(Gf.Vec3f(0., 0., torque))
-        self.metrics["amr_x_m"] = float(point[0])
-        self.metrics["amr_y_m"] = float(point[1])
-        self.metrics["amr_speed_m_s"] = float(np.linalg.norm(actual))
-        return self.arrived_for >= .25
-
-    def verify_payload(self):
-        current = self.snapshot_payload()
-        for path, before in self.reference_payload.items():
-            after = current[path]
-            error = 1000*(after.ExtractTranslation()-before.ExtractTranslation()).GetLength()
-            category = ("car_lift" if path == self.car else "lift_deck" if path == self.lift else
-                        "wheel_hub" if path.endswith("/Wheel") else
-                        "tire_rim" if path.endswith("/Tire") else "nut_hub")
-            self.max_payload_mm[category] = max(self.max_payload_mm[category], error)
-            if category == "wheel_hub":
-                angle = np.linalg.norm(Rotation.from_matrix(np.array(
-                    after.ExtractRotationMatrix()*before.ExtractRotationMatrix().GetTranspose())).as_rotvec())
-                self.max_wheel_angle = max(self.max_wheel_angle, np.rad2deg(angle))
-            if error > {"car_lift": 20., "lift_deck": 15., "wheel_hub": 5., "tire_rim": 12., "nut_hub": .7}[category]:
-                raise RuntimeError(f"Index payload shifted: {path} {error:.3f} mm")
-        if self.max_wheel_angle > 3.:
-            raise RuntimeError(f"Wheel rotated relative to its hub during index: {self.max_wheel_angle:.3f} deg")
-
-    def reload_clearance(self):
-        # AMR 선형 경로 전체를 덮는 보수적인 횡방향 분리 검사.
-        cache = UsdGeom.XformCache()
-        reader = self.controllers[0].task
-        origin_y = 0. if reader.root == "/World" else reader.get_world_pose(reader.root, cache).xyz[1]
-        if self.clearances is None:
-            self.clearances = []
-            self.static_clearance = float("inf")
-            for robot in self.controllers:
-                for root in (robot.task.robot, robot.task.magazine):
-                    for prim in Usd.PrimRange(self.stage.GetPrimAtPath(root)):
-                        shape = UsdGeom.Boundable(prim)
-                        if not shape or "/Nut/" in str(prim.GetPath()):
-                            continue
-                        ext = shape.GetExtentAttr().Get()
-                        if not ext:
-                            ext = UsdGeom.Boundable.ComputeExtentFromPlugins(shape, Usd.TimeCode.Default())
-                        if ext:
-                            low, high = (Gf.Vec3d(point) for point in ext)
-                            path = str(prim.GetPath())
-                            center, half = (low+high)/2, (high-low)/2
-                            xform = reader.get_world_matrix(path, cache)
-                            if path in reader._local_matrices:
-                                self.clearances.append((robot.task.side, path, center, half))
-                            else:
-                                self.static_clearance = min(
-                                    self.static_clearance,
-                                    self.box_clearance(robot.task.side, xform, center, half, origin_y),
-                                )
-        # 차폭, 휠 외곽 및 여유를 포함한 통과 영역은 ±1.06 m다.
-        clearance = self.static_clearance
-        for side, path, center, half in self.clearances:
-            xform = reader.get_world_matrix(path, cache)
-            clearance = min(clearance, self.box_clearance(side, xform, center, half, origin_y))
-        for robot in self.controllers:
-            if robot.load:
-                for path in robot.load[0]:
-                    p = robot.task.get_world_pose(path, cache).xyz
-                    clearance = min(clearance, robot.task.side*(p[1]-origin_y)-.026-TRAVEL_HALF_WIDTH)
-        self.metrics["reload_lane_clearance_mm"] = min(
-            self.metrics.get("reload_lane_clearance_mm", float("inf")), clearance*1000)
-        if clearance < TRAVEL_MARGIN:
-            raise RuntimeError(f"Reload arm entered AMR travel corridor: {clearance*1000:.1f} mm")
-
-    @staticmethod
-    def box_clearance(side, xform, center, half, origin_y=0.):
-        # 세 축의 Scale을 포함한 Y 투영에서 통과 영역에 가장 가까운 면을 구한다.
-        half_y = sum(abs(xform[i][1])*half[i] for i in range(3))
-        return side*(xform.Transform(center)[1]-origin_y)-half_y-TRAVEL_HALF_WIDTH
-
-    def update(self, dt):
-        if self.state in ("DONE", "FAILED"):
-            return self.state
-        self.elapsed += dt
-        try:
-            if self.elapsed > 65.:
-                raise RuntimeError("Process stage timeout")
-            if self.state == "FRONT" and self.through != "front" and "rear_mounted" not in self.metrics:
-                self.mount_rear()
-                self.metrics["rear_mounted"] = True
-            if self.state == "INDEX_RELOAD":
-                self.reload_clearance()
-                self.verify_payload()
-                self.metrics.update(index_relative_drift_mm=self.max_payload_mm,
-                                    index_wheel_rotation_deg=self.max_wheel_angle)
-                arrived = self.drive_deck(dt)
-                if self.metrics["amr_speed_m_s"] > .025 and any(r.state != "DONE" for r in self.controllers):
-                    self.metrics["index_reload_overlap_s"] = self.metrics.get("index_reload_overlap_s", 0.)+dt
-                if arrived:
-                    self.metrics.setdefault("index_arrival_s", self.elapsed)
-            else:
-                arrived = False
-                if self.state == "REAR":
-                    self.drive_deck(dt)
-                    if (np.hypot(self.metrics["amr_x_m"]-self.final, self.metrics["amr_y_m"]) > .006
-                            or self.metrics["amr_speed_m_s"] > .025):
-                        raise RuntimeError("AMR left the stationary C envelope during rear fastening")
-            for robot in self.controllers:
-                robot.update(dt)
-                if robot.state == "FAILED":
-                    raise RuntimeError(f"{robot.task.corner} {robot.message}")
-            if not all(robot.state == "DONE" for robot in self.controllers):
-                return self.state
-            if self.state == "FRONT":
-                self.metrics["front"] = [robot.result() for robot in self.controllers]
-                if self.through == "front":
-                    self.metrics["front_safe"] = True
-                    self.enter("DONE")
-                else:
-                    if np.linalg.norm(self.deck_pose().xyz[:2]-[self.index, 0.]) > .006:
-                        raise RuntimeError("AMR is outside stop B tolerance")
-                    for robot in self.controllers:
-                        rear = "R"+robot.task.corner[-1]
-                        # 후륜 검증엔 아직 소켓이 비어 있으므로 후륜과 허브 자세만 읽는다.
-                        reader = robot.task
-                        cache = UsdGeom.XformCache()
-                        root = f"/World/Live/{rear}"
-                        hub, wheel = (reader.get_world_pose(root+"/"+part, cache) for part in ("Hub", "Wheel"))
-                        if (np.linalg.norm(wheel.xyz-hub.xyz) > .0065
-                                or wheel.rotation[:, 2] @ hub.rotation[:, 2] < np.cos(np.deg2rad(2.7))):
-                            raise RuntimeError(f"Rear wheel is not retained before indexing: {rear}")
-                    self.reload_clearance()
-                    self.metrics["front_safe"] = True
-                    for robot in self.controllers:
-                        robot.request_reload()
-                    if self.through == "reload":
-                        self.enter("RELOAD_ONLY")
-                    else:
-                        self.begin_move()
-            elif self.state == "RELOAD_ONLY" or (self.state == "INDEX_RELOAD" and arrived):
-                self.metrics["reload"] = [robot.result() for robot in self.controllers]
-                if self.through in ("reload", "move"):
-                    self.stop_drive()
-                    self.enter("DONE")
-                else:
-                    self.metrics["arrived_c"] = True
-                    for hold in self.transport_holds:
-                        if not hold.Set(False):
-                            raise RuntimeError("Could not release rear transport hold")
-                    for robot in self.controllers:
-                        robot.request_fasten("R"+robot.task.corner[-1])
-                    self.enter("REAR")
-            elif self.state == "REAR":
-                self.metrics["rear"] = [robot.result() for robot in self.controllers]
-                self.metrics["rear_safe"] = True
-                self.stop_drive()
-                self.enter("DONE")
-        except (RuntimeError, ValueError) as error:
-            self.stop_drive()
-            for robot in self.controllers:
-                robot.speed(np.zeros(5))
-            self.message = f"{self.state}: {error}"
-            self.enter("FAILED")
-        return self.state
-
-    def stop_drive(self):
-        self.force_api.GetForceAttr().Set(Gf.Vec3f(0.))
-        self.force_api.GetTorqueAttr().Set(Gf.Vec3f(0.))

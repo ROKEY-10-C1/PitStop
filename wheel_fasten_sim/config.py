@@ -8,9 +8,6 @@ import numpy as np
 DEFAULT_OBSERVATION_DISTANCE = .26
 WORLD = "world"
 OPTICAL = "fasten_wrist_optical"
-VISION_CORNER = "FL"
-VISION_SPINDLE_RPM = 960.
-VISION_SPINDLE_DECEL_GAIN = 4800.
 CAMERA_HEIGHT_M = .20
 OBSERVATION_TOOL_STAND_OFF_M = .18
 VISION_RESOLUTION = (960, 720)
@@ -23,13 +20,7 @@ OBSERVATION_CENTER_MAX_TILT_DEG = 15.
 OBSERVATION_CENTER_DEPTH_TOLERANCE_M = .045
 OBSERVATION_MIN_SHIFT_M = .0005
 OBSERVATION_MAX_SHIFT_M = .012
-OBSERVATION_POSITION_TOLERANCE_M = .001
 MIN_AGREEING_FRAMES = 3
-RENDER_SUBFRAMES = 12
-MONITOR_FRAME_TOPIC = "/vision/fasten/frame"
-MONITOR_STATE_TOPIC = "/vision/fasten/state"
-MONITOR_FRAME_FORMAT = "cn7 rgbd npz"
-GUI_RENDER_INTERVAL = 1 / 30
 PCD = .1143
 FACE_DIAMETER = .0094  # render tip-cap diameter
 SEAT_MOUTH_DIAMETER = .0224
@@ -101,10 +92,3 @@ class Settings:
     motion_timeout: float = 20.
     phase_timeout: float = 6.
     reload_rise_m: float = .12
-
-
-def monitor_qos():
-    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-
-    return QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                      durability=DurabilityPolicy.TRANSIENT_LOCAL)

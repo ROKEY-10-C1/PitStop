@@ -2,19 +2,15 @@
 
 from copy import copy
 from itertools import combinations
-from io import BytesIO
-import json
-import sys
-from time import perf_counter
-from uuid import uuid4
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial.transform import Rotation
 
 from wheel_fasten_sim import config
-from wheel_fasten_sim.vision_geometry import angular_errors, camera_intrinsics, to_world
-from wheel_fasten_sim.pose_estimator import estimate, project, rigid_fit
+from wheel_fasten_sim.pose_estimator import project, rigid_fit
+from wheel_fasten_sim.vision_geometry import angular_errors
+
 
 def match_studs(points, reference):
     # The detector orders the five studs cyclically, with an arbitrary first stud.
@@ -76,50 +72,6 @@ def observation_consensus(samples, settings, pose_type=None):
     return None, diagnostic
 
 
-def detection_diagnostics(optical, optical_rotation, lens, intrinsics, reference):
-    """Read-only evidence for the monitor, independent of target selection."""
-    report = {
-        "detected": optical.detected_feature_count,
-        "failure_reason": optical.failure_reason,
-        "diagnostics": optical.diagnostics,
-        "processing_ms": optical.processing_time * 1000.,
-        "overlays": [{"ellipse": [list(map(float, feature.ellipse[0])),
-                                  list(map(float, feature.ellipse[1])), float(feature.ellipse[2])],
-                      "box": list(map(int, feature.search_box)) if feature.search_box is not None else None}
-                     for feature in optical.features],
-    }
-    if reference is not None:
-        report["reference_px"] = project((reference.tips - lens) @ optical_rotation, intrinsics).tolist()
-    if not optical.valid:
-        return report
-    world = to_world(optical, optical_rotation, lens)
-    estimated_rotation = Rotation.from_quat(world.orientation_quaternion)
-    hub_xyz = world.position_xyz - estimated_rotation.apply(config.HUB_TO_STUD_CENTER)
-    indices = list(map(int, optical.measured_indices))
-    report.update(
-        hub_xyz_m=hub_xyz.tolist(), quaternion_xyzw=world.orientation_quaternion.tolist(),
-        phase_deg=float(world.pattern_rotation), pcd_mm=float(1000 * optical.pcd_diameter),
-        plane_rmse_mm=float(1000 * optical.plane_rmse),
-        pattern_rmse_mm=float(1000 * optical.pattern_rmse),
-        measured_indices=indices,
-        measured_fit_mm=(1000 * np.linalg.norm(
-            optical.measured_feature_points - optical.fitted_feature_points[indices], axis=1)).tolist(),
-    )
-    if reference is not None:
-        _, assignment = linear_sum_assignment(np.linalg.norm(
-            world.fitted_feature_points[:, None] - reference.tips[None, :], axis=2))
-        tips = reference.tips[assignment]
-        tilt, phase = angular_errors(estimated_rotation.as_matrix(), reference.hub.rotation)
-        report.update(
-            reference_hub_xyz_m=reference.hub.xyz.tolist(),
-            reference_measured_mm=(1000 * np.linalg.norm(world.measured_feature_points - tips[indices], axis=1)).tolist(),
-            reference_fitted_mm=(1000 * np.linalg.norm(world.fitted_feature_points - tips, axis=1)).tolist(),
-            reference_hub_error_mm=(1000 * (hub_xyz - reference.hub.xyz)).tolist(),
-            reference_axis_deg=float(tilt), reference_phase_deg=float(phase),
-        )
-    return report
-
-
 def reliable_hub_center(result):
     """Recover the hub center in optical coordinates for observation motion only."""
     if (not result.valid or result.detected_feature_count < 3
@@ -150,81 +102,6 @@ def observation_center(centers, intrinsics, optical_rotation):
         "center_frames": len(centers),
         "center_spread_mm": float(1000 * spread),
     }
-
-
-def capture_target(controller, camera_path, resolution, timestamp, publish_frame, attempt=1):
-    import omni.physics.tensors as tensors
-    import omni.replicator.core as rep
-    from pxr import UsdGeom
-
-    task = controller.task
-    camera = UsdGeom.Camera.Get(task.stage, camera_path)
-    cache = UsdGeom.XformCache()
-    relative = cache.ComputeRelativeTransform(camera.GetPrim(), task.prim(task.flange))[0]
-    base = task.get_world_pose(task.robot + "/base_link", cache)
-    sim_view = tensors.create_simulation_view("numpy")
-    arm = sim_view.create_articulation_view(task.robot)
-    indices = [arm.shared_metatype.dof_names.index(f"joint_{i}") for i in range(1, 7)]
-    q = np.asarray(arm.get_dof_positions()[0], dtype=float)[indices]
-    flange_xyz, flange_rotation, _ = controller.arm.fk(np.zeros(3), q)[-1]
-    xyz = base.point(flange_xyz + flange_rotation @ np.array(relative.ExtractTranslation()))
-    rotation = base.rotation @ flange_rotation @ task._rotation_matrix(relative) @ np.diag([1., -1., -1.])
-    width, height = resolution
-    k = camera_intrinsics(width, height, camera.GetFocalLengthAttr().Get(), camera.GetHorizontalApertureAttr().Get())
-
-    samples, centers, frames, attached = [], [], [], []
-    target, consensus = observation_consensus(samples, controller.config)
-    try:
-        reference = task.observe(truth=True)
-    except RuntimeError:
-        reference = None
-    started = perf_counter()
-    product = rep.create.render_product(str(camera_path), resolution, force_new=True)
-    try:
-        rgb_annotator = rep.AnnotatorRegistry.get_annotator("rgb")
-        depth_annotator = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
-        for annotator in (rgb_annotator, depth_annotator):
-            annotator.attach([product.path])
-            attached.append(annotator)
-        for index in range(1, config.MAX_OBSERVATION_FRAMES + 1):
-            rep.orchestrator.step(rt_subframes=config.RENDER_SUBFRAMES, delta_time=0., pause_timeline=False)
-            rgb = np.asarray(rgb_annotator.get_data())
-            depth = np.asarray(depth_annotator.get_data(), dtype=np.float32)
-            if (rgb.dtype != np.uint8 or rgb.shape not in ((height, width, 3), (height, width, 4))
-                    or depth.shape not in ((height, width), (height, width, 1))
-                    or not np.any(np.isfinite(depth) & (depth > 0))):
-                frames.append({"quality": "INVALID", "reason": "Missing or invalid RGB-D buffer"})
-                continue
-            result = estimate(config.ObservationMode.FASTEN, rgb[..., :3], depth.reshape(height, width), k, timestamp)
-            optical = result
-            center = reliable_hub_center(optical)
-            if center is not None:
-                centers.append(center)
-            if result.quality == "FULL":
-                result = to_world(result, rotation, xyz)
-                orientation = Rotation.from_quat(result.orientation_quaternion).as_matrix()
-                samples.append((index, result.fitted_feature_points, orientation))
-                target, consensus = observation_consensus(samples, controller.config)
-            measured = project(optical.measured_feature_points, k) if optical.valid else []
-            fitted = project(optical.fitted_feature_points, k) if optical.valid else []
-            agreed = project((target[1] - xyz) @ rotation, k) if target is not None else []
-            diagnostics = detection_diagnostics(optical, rotation, xyz, k, reference)
-            frames.append({"quality": optical.quality, "reason": optical.failure_reason,
-                           **{key: value for key, value in diagnostics.items()
-                              if key not in ("overlays", "reference_px", "failure_reason")}})
-            publish_frame(rgb[..., :3], depth.reshape(height, width), measured, fitted, agreed,
-                          {"index": index, "attempt": attempt, "quality": optical.quality,
-                           "detected": optical.detected_feature_count,
-                           "hub_center_px": project(center[None, :], k)[0].tolist()
-                           if center is not None else None, **consensus})
-            if target is not None:
-                break
-    finally:
-        for annotator in reversed(attached):
-            annotator.detach([product.path])
-        product.destroy()
-    return target, {"frames": frames, **consensus, "wall_time_s": perf_counter() - started,
-                    "centering": observation_center(centers, k, rotation)}
 
 
 def start_fastening(controller, target):
@@ -297,71 +174,3 @@ def _nut_position_metrics(delta, outward):
         metrics[f"nut_{i}_axial_mm"] = float(along)
         metrics[f"nut_{i}_lateral_mm"] = float(across)
     return metrics
-
-
-class VisionPublisher:
-    """Publish the detector's own frames and results from the Isaac Jazzy process."""
-
-    def __enter__(self):
-        self.enabled = False
-        self.node = self.context = None
-        try:
-            import rclpy
-            from rclpy.context import Context
-            from sensor_msgs.msg import CompressedImage
-            from std_msgs.msg import String
-
-            self.ros, self.image_type, self.state_type = rclpy, CompressedImage, String
-            self.context = Context()
-            rclpy.init(context=self.context)
-            self.node = rclpy.create_node("cn7_fasten_vision", context=self.context)
-            qos = config.monitor_qos()
-            self.images = self.node.create_publisher(CompressedImage, config.MONITOR_FRAME_TOPIC, qos)
-            self.states = self.node.create_publisher(String, config.MONITOR_STATE_TOPIC, qos)
-            self.enabled = True
-        except Exception as error:
-            self.disable(error)
-        return self
-
-    def __exit__(self, *_):
-        try:
-            if self.node is not None:
-                self.node.destroy_node()
-        except Exception as error:
-            self.disable(error)
-        finally:
-            try:
-                if self.context is not None:
-                    self.ros.try_shutdown(context=self.context)
-            except Exception as error:
-                self.disable(error)
-
-    def disable(self, error):
-        self.enabled = False
-        print(f"Vision monitor transport unavailable: {error}", file=sys.stderr, flush=True)
-
-    def state(self, corner, state, message="", **details):
-        if not self.enabled:
-            return
-        try:
-            if state == "HOME":
-                self.session = uuid4().hex
-                self.observation_status = {}
-            self.observation_status.update(details)
-            data = json.dumps(dict(session=self.session, corner=corner, state=state, message=message,
-                                   **self.observation_status))
-            self.states.publish(self.state_type(data=data))
-        except Exception as error:
-            self.disable(error)
-
-    def frame(self, rgb, depth, measured, fitted, agreed, metadata):
-        if not self.enabled:
-            return
-        try:
-            packet = BytesIO()
-            np.savez_compressed(packet, rgb=rgb, depth=depth, measured=measured, fitted=fitted,
-                                agreed=agreed, metadata=json.dumps(dict(session=self.session, **metadata)))
-            msg = self.image_type(format=config.MONITOR_FRAME_FORMAT, data=packet.getvalue())
-            self.images.publish(msg)
-        except Exception as error:
-            self.disable(error)
