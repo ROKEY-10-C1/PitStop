@@ -39,11 +39,13 @@ if [ ! -f "$REPO/amr_nav/ws/install/setup.bash" ] || [ -n "$(find "$MSGS" -newer
       source /opt/ros/jazzy/setup.bash
       cd "$REPO/amr_nav/ws" && colcon build --base-paths src > "$LOG/colcon.log" 2>&1 )
 fi
-ros ros2 launch "$REPO/amr_nav/launch/localization.launch.py" > "$LOG/nav2.log" 2>&1 & pids+=($!)
-ros python3 "$REPO/amr_nav/mission.py" --ros-args -p use_sim_time:=true -p reset_state:=true > "$LOG/mission.log" 2>&1 & pids+=($!)
+# AMR 1의 노드는 네임스페이스 /amr_1, TF는 /amr_1/tf (cn7_common/amr_topics.py, 2026-12-02)
+NS=amr_1; NSR=(-r "__ns:=/$NS" -r /tf:=tf -r /tf_static:=tf_static)
+ros ros2 launch "$REPO/amr_nav/launch/localization.launch.py" namespace:=$NS > "$LOG/nav2.log" 2>&1 & pids+=($!)
+ros python3 "$REPO/amr_nav/mission.py" --ros-args "${NSR[@]}" -p use_sim_time:=true -p reset_state:=true > "$LOG/mission.log" 2>&1 & pids+=($!)
 ros "$REPO/omnigraph/tools/cell_sequencer.sh" > "$LOG/sequencer.log" 2>&1 & pids+=($!)
-ros ros2 topic echo /amr/state std_msgs/msg/String > "$LOG/amr_state.log" 2>&1 & pids+=($!)
-ros python3 "$REPO/amr_nav/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args -p use_sim_time:=true > "$LOG/lane_trace.log" 2>&1 & pids+=($!)   # 레인 이탈 실측(정답 vs AMCL)
+ros ros2 topic echo /$NS/state std_msgs/msg/String > "$LOG/amr_state.log" 2>&1 & pids+=($!)
+ros python3 "$REPO/amr_nav/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args "${NSR[@]}" -p use_sim_time:=true > "$LOG/lane_trace.log" 2>&1 & pids+=($!)   # 레인 이탈 실측(정답 vs AMCL)
 ros python3 "$REPO/amr_nav/cell_dispatcher.py" --ros-args -p use_sim_time:=true > "$LOG/dispatcher.log" 2>&1 & pids+=($!)
 echo "action 서버 대기..."
 for _ in $(seq 1 120); do grep -q "action 서버 준비" "$LOG/mission.log" 2>/dev/null && break; sleep 2; done

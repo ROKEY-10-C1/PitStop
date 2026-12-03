@@ -126,8 +126,8 @@ def record(out_path, argv):
             self.truth, self.status = None, {}
             self.tf = Buffer()
             TransformListener(self.tf, self)
-            self.create_subscription(Odometry, '/ground_truth', lambda m: setattr(self, 'truth', m), 10)
-            self.create_subscription(String, '/amr/status', self.on_status, 10)
+            self.create_subscription(Odometry, 'ground_truth', lambda m: setattr(self, 'truth', m), 10)
+            self.create_subscription(String, 'status', self.on_status, 10)
             self.f = open(out_path, 'w')
             self.create_timer(1.0 / RATE, self.tick)
             self.get_logger().info(f'기록: {out_path}')

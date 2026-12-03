@@ -56,7 +56,7 @@ def test_charging_ends_run_with_wheel_results():
     seq = [("clock", .5)] + [x for w, side in (("FL", "left"), ("FR", "right")) for x in (
         (1, f"/mount_robot/{side}/cmd", f"{w}:judge"), (2, f"/mount_robot/{side}/state", f"{w}:judge:done"),
         (3, f"/fasten_robot/{side}/cmd", f"{w}:tighten"), (4, f"/fasten_robot/{side}/state", f"{w}:tighten:done"))]
-    rows = feed(Deriver(new_id=lambda: RUN), seq + [(9, "/amr/state", "charging")])
+    rows = feed(Deriver(new_id=lambda: RUN), seq + [(9, "/amr_1/state", "charging")])
     end = [r for r in rows if r.table == "runs"][-1]
     wheels = {r.key[2]: r for r in rows if r.table == "wheel_results"}
     assert end.values["result"] == "ok" and end.values["complete"] is True
@@ -76,16 +76,16 @@ def test_clock_reset_aborts_and_starts_new():
 
 def test_joined_mid_run_incomplete():
     rows = feed(Deriver(new_id=lambda: RUN), [("clock", 80.), (80, "/mount_robot/left/cmd", "RL:pick"),
-                                             (81, "/amr/state", "charging")])
+                                             (81, "/amr_1/state", "charging")])
     end = [r for r in rows if r.table == "runs"][-1]
     assert end.values["result"] == "ok" and end.values["complete"] is False
 
 
 def test_amr_legs_become_steps():
-    rows = feed(Deriver(new_id=lambda: RUN), [("clock", .1), (.1, "/amr/state", "docked"), ("clock", 117.5),
-                                             (117.5, "/amr/state", "undocked"), ("clock", 170.7),
-                                             (170.7, "/amr/state", "placed"), ("clock", 187.8),
-                                             (187.8, "/amr/state", "charging")])
+    rows = feed(Deriver(new_id=lambda: RUN), [("clock", .1), (.1, "/amr_1/state", "docked"), ("clock", 117.5),
+                                             (117.5, "/amr_1/state", "undocked"), ("clock", 170.7),
+                                             (170.7, "/amr_1/state", "placed"), ("clock", 187.8),
+                                             (187.8, "/amr_1/state", "charging")])
     legs = [(r.key[4], round(r.values["duration_s"], 1)) for r in rows if r.table == "step_results"]
     assert legs == [("cell_work", 117.4), ("outbound", 53.2), ("return", 17.1)]
     assert all(r.key[2:4] == ("amr", "-") for r in rows if r.table == "step_results")
@@ -94,7 +94,7 @@ def test_amr_legs_become_steps():
 
 
 def test_amr_fault_leg_fails():
-    rows = feed(Deriver(new_id=lambda: RUN), [("clock", 1.), (1, "/amr/state", "docked"), (5, "/amr/state", "fault")])
+    rows = feed(Deriver(new_id=lambda: RUN), [("clock", 1.), (1, "/amr_1/state", "docked"), (5, "/amr_1/state", "fault")])
     st = only(rows, "step_results")
     assert (st.key[4], st.values["result"], st.values["fail_code"]) == ("docked_to_fault", "fail", "fault")
     assert [r for r in rows if r.table == "runs"][-1].values["result"] == "fault"
@@ -102,7 +102,7 @@ def test_amr_fault_leg_fails():
 
 def test_reject_and_orphan_state_become_events():
     rows = feed(Deriver(new_id=lambda: RUN), [("clock", 1.), (1, "/mount_robot/left/state", "FL:release:fail:order"),
-                                             (2, "/amr/state", "docked"),
+                                             (2, "/amr_1/state", "docked"),
                                              (3, "/wheel_cell/events", '{"code": "seated", "corner": "FL"}')])
     ev = [r for r in rows if r.table == "events"]
     assert [r.values["code"] for r in ev] == ["orphan_state", "docked", "seated"]
@@ -126,7 +126,16 @@ def test_close_aborts_open_run():
 
 def test_topics_cover_all_slots():
     t = Deriver().topics()
-    assert "/mount_robot/left/cmd" in t and "/rail/right/state" in t and "/amr/state" in t and len(t) == 20
+    assert "/mount_robot/left/cmd" in t and "/rail/right/state" in t and "/amr_1/state" in t and len(t) == 26
+    assert "/amr_3/work_station" in t and "/amr_2/safety" in t and "/amr/state" not in t    # AMR 3대 × (state·work_station·safety)
+
+
+def test_any_amr_number_drives_the_run():
+    """AMR 2가 낸 state·work_station도 AMR 1과 같이 실행을 만들고 끝낸다(2026-12-02 /amr_<k>/)."""
+    rows = feed(Deriver(new_id=lambda: RUN), [("clock", .5), (.5, "/amr_2/work_station", '{"order": "ORD-9", "station": "B"}'),
+                                             (.6, "/amr_2/state", "docked"), ("clock", 9.), (9, "/amr_2/state", "charging")])
+    runs = [r for r in rows if r.table == "runs"]
+    assert runs[-1].values["order_id"] == "ORD-9" and runs[-1].values["result"] == "ok"
 
 
 def test_table_keys_match_schema():
@@ -138,14 +147,14 @@ def test_table_keys_match_schema():
 def test_messages_before_first_clock_rebased_to_sim():
     """collector가 켜진 뒤 한참 지나 /clock보다 먼저 온 메시지: 시작 시각을 sim 기준으로 옮긴다(total_s 음수 방지)."""
     d = Deriver(new_id=lambda: RUN)
-    d.on_message("/amr/state", "idle", 1000.)          # wall 기준 첫 메시지(collector는 이미 오래 떠 있었다)
+    d.on_message("/amr_1/state", "idle", 1000.)          # wall 기준 첫 메시지(collector는 이미 오래 떠 있었다)
     rows = []
-    rows += d.on_message("/amr/state", "picked", 1880.)
+    rows += d.on_message("/amr_1/state", "picked", 1880.)
     rows += d.on_message("/mount_robot/left/cmd", "FL:pick", 1880.5)
     rows += d.on_clock(1., 1881.)                       # 첫 /clock: sim 1 s = wall 1881
     rows += d.on_message("/mount_robot/left/state", "FL:pick:done", 1890.)
     d._sim = 60.
-    rows += d.on_message("/amr/state", "charging", 1940.)
+    rows += d.on_message("/amr_1/state", "charging", 1940.)
     step = [r for r in rows if r.table == "step_results" and r.values["actor"] == "mount_left"][0]
     assert step.values["start_s"] == 0.5 and step.values["duration_s"] == 0.5
     end = [r for r in rows if r.table == "runs"][-1]
@@ -154,12 +163,12 @@ def test_messages_before_first_clock_rebased_to_sim():
 
 def test_safety_and_hold_become_events_without_starting_run():
     d = Deriver(new_id=lambda: RUN)
-    assert feed(d, [(1, "/amr/safety", '{"state": "clear"}')]) == []     # 실행 밖 상태 변화: 새 실행을 만들지 않는다
-    rows = feed(d, [(2, "/amr/state", "picked"), (3, "/amr/safety", '{"state": "stop", "nearest_m": 0.4}'),
-                    (4, "/cell/hold_state", '{"state": "held", "active": []}'), (5, "/amr/safety", "garbage")])
+    assert feed(d, [(1, "/amr_1/safety", '{"state": "clear"}')]) == []     # 실행 밖 상태 변화: 새 실행을 만들지 않는다
+    rows = feed(d, [(2, "/amr_1/state", "picked"), (3, "/amr_1/safety", '{"state": "stop", "nearest_m": 0.4}'),
+                    (4, "/cell/hold_state", '{"state": "held", "active": []}'), (5, "/amr_1/safety", "garbage")])
     codes = [r.values["code"] for r in rows if r.table == "events"]
     assert codes == ["picked", "safety_stop", "hold_held", "bad_message"]
-    assert "/amr/safety" in d.topics() and "/cell/hold_state" in d.topics()
+    assert "/amr_1/safety" in d.topics() and "/cell/hold_state" in d.topics()
 
 
 def _fb(pos, moving):
@@ -169,7 +178,7 @@ def _fb(pos, moving):
 def test_fasten_carriage_move_from_feedback():
     d = Deriver(new_id=lambda: RUN)
     assert feed(d, [("clock", 1.), (1, "/fasten_robot/left/feedback", _fb("F", False))]) == []   # 실행 밖: 새 실행 안 만듦
-    rows = feed(d, [(2, "/amr/state", "picked"), ("clock", 10.), (10, "/fasten_robot/left/feedback", _fb("F", False)),
+    rows = feed(d, [(2, "/amr_1/state", "picked"), ("clock", 10.), (10, "/fasten_robot/left/feedback", _fb("F", False)),
                     ("clock", 11.), (11, "/fasten_robot/left/feedback", _fb("F", True)),
                     ("clock", 12.), (12, "/fasten_robot/left/feedback", _fb("F", True)),
                     ("clock", 14.5), (14.5, "/fasten_robot/left/feedback", _fb("R", False)),
@@ -183,12 +192,12 @@ def test_fasten_carriage_move_from_feedback():
 def test_cars_in_one_play_numbered_and_complete():
     ids = iter([RUN, RUN2])
     d = Deriver(new_id=lambda: next(ids))
-    rows = feed(d, [("clock", .5), (.5, "/amr/work_station", '{"order": "ORD-1", "station": "B"}'),
+    rows = feed(d, [("clock", .5), (.5, "/amr_1/work_station", '{"order": "ORD-1", "station": "B"}'),
                     (1, "/mount_robot/left/cmd", "FL:pick"), (2, "/mount_robot/left/state", "FL:pick:done"),
-                    ("clock", 90.), (90, "/amr/state", "charging"),
-                    ("clock", 95.), (95, "/amr/work_station", '{"order": "ORD-2", "station": "B"}'),
+                    ("clock", 90.), (90, "/amr_1/state", "charging"),
+                    ("clock", 95.), (95, "/amr_1/work_station", '{"order": "ORD-2", "station": "B"}'),
                     (96, "/mount_robot/left/cmd", "FL:pick"), (97, "/mount_robot/left/state", "FL:pick:done"),
-                    ("clock", 180.), (180, "/amr/state", "charging")])
+                    ("clock", 180.), (180, "/amr_1/state", "charging")])
     runs = [r for r in rows if r.table == "runs"]
     assert [r.values.get("vehicle") for r in runs if "host" in r.values] == [1, 2]
     ends = [r for r in runs if "host" not in r.values]
@@ -203,6 +212,6 @@ def test_cars_in_one_play_numbered_and_complete():
 def test_rewind_resets_car_number():
     ids = iter([RUN, RUN2])
     d = Deriver(new_id=lambda: next(ids))
-    rows = feed(d, [("clock", 5.), (5, "/amr/state", "charging"), ("clock", .2), (.3, "/amr/state", "picked")])
+    rows = feed(d, [("clock", 5.), (5, "/amr_1/state", "charging"), ("clock", .2), (.3, "/amr_1/state", "picked")])
     starts = [r for r in rows if r.table == "runs" and "host" in r.values]
     assert [r.values["vehicle"] for r in starts] == [1, 1]

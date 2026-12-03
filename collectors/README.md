@@ -8,10 +8,10 @@ ROS2 토픽을 받아 중앙 PostgreSQL(이 PC 10.10.0.4, DB `cell`)에 쌓는�
 
 | 표 | 무엇 |
 |---|---|
-| `runs` | 차 1대의 실행(입고 → 충전 칸). `/clock`이 뒤로 가면 새 Play, AMR `charging`(ok)·`fault`에서 끝. `vehicle` = 같은 Play 안 차 번호(1 → 2 → 3), `order_id` = `/amr/work_station`의 order. `complete` = 처음부터 끝까지 받았나(같은 Play의 앞 차 끝부터 이어 받았으면 참) |
+| `runs` | 차 1대의 실행(입고 → 충전 칸). `/clock`이 뒤로 가면 새 Play, AMR `charging`(ok)·`fault`에서 끝. `vehicle` = 같은 Play 안 차 번호(1 → 2 → 3), `order_id` = `/amr_<k>/work_station`의 order. `complete` = 처음부터 끝까지 받았나(같은 Play의 앞 차 끝부터 이어 받았으면 참) |
 | `step_results` | 로봇 칸 명령(`FL:pick`, `P+:move`)과 답(`…:done`, `…:fail:<이유>`) 짝 1개 = 1줄. 실패·재시도(`attempt`)도. `metrics`(JSONB)는 단계 요약용. 체결 캐리지 이동은 `actor=fasten_rail_<side>`, `step=R:move|F:move`(셀이 명령 토픽 없이 옮기므로 `/fasten_robot/<side>/feedback`의 `rail.moving` 변화로 만듦, `metrics.from`=출발 위치). AMR 구간도 `actor=amr`로: `inbound`(집기→도킹), `cell_work`(도킹→언도크), `outbound`(언도크→출고 칸), `return`(출고 칸→충전 칸) |
 | `wheel_results` | 실행 끝에 바퀴마다: 장착(`judge` done), 체결(`tighten` done), 재시도 수 |
-| `events` | AMR 상태, 정차·출발 허가, 셀 이벤트, AMR 안전 정지(`safety_<state>`, `/amr/safety`)·일시정지(`hold_<state>`, `/cell/hold_state`), 짝 없는 답·형식이 틀린 메시지 |
+| `events` | AMR 상태, 정차·출발 허가, 셀 이벤트, AMR 안전 정지(`safety_<state>`, `/amr_<k>/safety`)·일시정지(`hold_<state>`, `/cell/hold_state`), 짝 없는 답·형식이 틀린 메시지 |
 | `recordings` | MinIO MCAP 메타데이터(`bucket`, `object_key`, 토픽, 시간 범위, 크기, sha256). `reason`은 `fail`(실패한 장착·체결 단계)·`success`(성공한 장착·체결 단계, 전부)·`manual`(수동). 원본 파일 본문은 MinIO에 저장 |
 
 MCAP 원본 저장소(MinIO) 설치·키 규칙·보관 기간: [minio/README.md](minio/README.md).

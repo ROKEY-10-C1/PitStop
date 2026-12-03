@@ -4,8 +4,8 @@
   /cell/order   (cn7_fleet_msgs/action/CellOrder)  주문 한 건 = 입고 칸 차 한 대. 받은 순서대로 한 건씩.
   /cell/order_state (std_msgs/String JSON, latched)  대기열·진행 중 주문·최근 결과·막힘
 
-주문을 받으면 AMR 미션(/amr_task)에 bring(입고 칸 → B 도킹) → discharge(셀 허가 → 출고 칸 → 충전 칸)를 차례로 보낸다.
-B 장착·체결은 셀 시퀀서가 B 도킹(/amr/work_station)을 보고 진행한다. 칸·충전 칸 규칙과 막힘은 order_book.py.
+주문을 받으면 AMR 미션(/amr_<k>/amr_task)에 bring(입고 칸 → B 도킹) → discharge(셀 허가 → 출고 칸 → 충전 칸)를 차례로 보낸다.
+B 장착·체결은 셀 시퀀서가 B 도킹(/amr_<k>/work_station)을 보고 진행한다. 칸·충전 칸 규칙과 막힘은 order_book.py.
 
 취소: 대기 중이면 바로 없앰. 진행 중이면 AMR 작업을 취소(AMR은 감속해 서고 상태를 저장)하고 canceled로 끝낸 뒤
 대기열을 막는다(차·AMR이 중간 자리). 실패도 같다. 막힌 동안 오는 주문은 rejected.
@@ -13,6 +13,8 @@ B 장착·체결은 셀 시퀀서가 B 도킹(/amr/work_station)을 보고 진�
     python3 amr_nav/cell_dispatcher.py --ros-args -p use_sim_time:=true
 """
 import json
+import os
+import sys
 import threading
 import time
 from collections import deque
@@ -31,9 +33,12 @@ try:
     from order_book import OrderBook
 except ImportError:                                     # 저장소 루트에서 python3 -m 으로 실행
     from amr_nav.order_book import OrderBook
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from cn7_common.amr_topics import amr_topic  # noqa: E402  AMR별 이름 /amr_<k>/ (2026-12-02)
 
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 POLL_S = .1
+AMR_K = 1                                               # 2단계: AMR 한 대(4단계에서 주문마다 k)
 
 
 class Dispatcher(Node):
@@ -46,7 +51,7 @@ class Dispatcher(Node):
         self.line = deque()                             # 받은 순서의 goal id (대기·진행)
         self.active = None                              # 진행 중 entry(+stage)
         self.state_pub = self.create_publisher(String, '/cell/order_state', LATCHED)
-        self.amr = ActionClient(self, AmrTask, '/amr_task', callback_group=self.group)
+        self.amr = ActionClient(self, AmrTask, amr_topic(AMR_K, 'amr_task'), callback_group=self.group)
         self.server = ActionServer(self, CellOrder, '/cell/order', execute_callback=self.execute,
                                    goal_callback=self.on_goal, handle_accepted_callback=self.on_accepted,
                                    cancel_callback=self.on_cancel, callback_group=self.group)

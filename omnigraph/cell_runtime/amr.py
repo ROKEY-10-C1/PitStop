@@ -1,4 +1,4 @@
-"""AMR 차량 제어기 — 경로는 amr_nav/mission.py가 /cmd_vel·/amr/lift_cmd·/amr/state로 몬다(2026-12-01부터 유일한 구동).
+"""AMR 차량 제어기 — 경로는 amr_nav/mission.py가 /amr_1/cmd_vel·lift_cmd·state로 몬다(2026-12-01부터 유일한 구동).
 
 운동학 이동이다(PhysX 힘 없음). 자세·차 위치는 session 레이어에만 쓰므로 Stop하면 되돌릴 수 있다.
 물리 설비(plant, plant.CellPlant)가 붙어 있으면 B 도킹~언도크 구간은 물리 설비로 교대한다:
@@ -95,7 +95,7 @@ class Amr:
         self.faulted = False
         self.safety.reset()
         self.drive.reset()
-        self.lift_target = None                # 마지막 /amr/lift_cmd
+        self.lift_target = None                # 마지막 /amr_1/lift_cmd
         self.gate_passed = False               # 셀 입구를 지나 물리 차를 켰는가
         self.want_plant = False                # docked를 받았는데 설비가 아직 준비 전
         self.lift_pub = None                   # 마지막으로 발행한 리프트 값
@@ -122,7 +122,7 @@ class Amr:
             self.dirty.add(node)
 
     def publish_safety(self, field):
-        """/amr/safety: 상태·구역 세트·외부 정지가 바뀔 때만."""
+        """/amr_1/safety: 상태·구역 세트·외부 정지가 바뀔 때만."""
         key = (self.safety.state, field, self.hold)
         if key == self.safety_pub:
             return
@@ -361,7 +361,7 @@ class Amr:
 
     # ---- 매 물리 스텝 ----
     def step(self, dt, lift_cmd=None, states=(), field=None):
-        """차량 제어기 역할만 한다. 경로는 mission.py가 /cmd_vel·/amr/lift_cmd로 몬다.
+        """차량 제어기 역할만 한다. 경로는 mission.py가 /amr_1/cmd_vel·lift_cmd로 몬다.
         속도는 drive(CmdDrive)가 사양 한계로 따르고, 안전 라이다 배율·외부 정지·B 인터록이 0까지 줄인다."""
         if lift_cmd is not None:
             self.lift_target = float(lift_cmd)
@@ -411,7 +411,7 @@ class Amr:
         self.write()
         at_target = self.lift_target is not None and abs(self.lift - self.lift_target) < 1e-6
         if self.lift_pub is None or abs(self.lift - self.lift_pub) > 5e-4 or (at_target and self.lift != self.lift_pub):
-            self.lift_pub = self.lift              # /amr/lift: mission이 리프트 도착을 확인한다
+            self.lift_pub = self.lift              # /amr_1/lift: mission이 리프트 도착을 확인한다
             self.publish("LiftPub", "%.4f" % self.lift)
 
 

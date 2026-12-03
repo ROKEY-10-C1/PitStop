@@ -2,21 +2,23 @@
 """차량 이송 action 서버: cn7_fleet_msgs/action/AmrTask, 이름 amr_task (관제·amr_task.py가 goal을 보냄).
 
 레일 셀 공정(2026-12-01, amr_nav/): 경로는 셀 그래프와 같은 omnigraph/cell_runtime/plan.make_plan()을
-scene/cell_runtime.json의 route로 만든다(amr_nav/cell_route.py). Isaac AMR은 /cmd_vel·/amr/lift_cmd로만 움직인다.
+scene/cell_runtime.json의 route로 만든다(amr_nav/cell_route.py). Isaac AMR은 cmd_vel·lift_cmd로만 움직인다.
+네임스페이스: AMR k마다 /amr_<k>(cn7_common/amr_topics.py, 2026-12-02). 아래 이름은 모두 그 아래 상대 이름이다
+  (/amr_1/state 등). TF도 그 아래 tf·tf_static을 쓴다(실행: -r __ns:=/amr_1 -r /tf:=tf -r /tf_static:=tf_static).
   bring      입고 통로 끝 → 입고 칸 1 차 밑 → 들어 올림('picked') → 입고 통로 → 0° 회전 → 게이트(작업 높이)
-             → B 정밀 도킹 → /amr/dock_pose, /amr/work_station, 'docked'
+             → B 정밀 도킹 → dock_pose, work_station, 'docked'
   discharge  B 셀 허가(/wheel_cell/amr_release) → 'undocked' → 이송 높이 → 전방 출차 → 동쪽 복귀 통로
              → 출고 통로 → 출고 칸 1 내려놓기('placed') → 서쪽 통로 → 충전 칸 주차('charging')
 
 주행: 고정 레인 추종(cmd_vel 직접, 구간마다 yaw 고정). Nav2 자유 경로(NavigateToPose + MPPI)는 2026-11-26 시험에서
   레인을 벗어나 차를 135° 돌려 주차 차량에 겹쳤다 → 쓰지 않음.
 위치: TF map→base_link(Nav2 AMCL: 지도 + /scan_merged(라이다 두 개) + /odom). 정차점(경로 단계 목표마다, 실제 공장의
-  바닥 QR 코드·반사판 자리) station_marker_radius 안에서는 dock_marker_topic(기본 Isaac /ground_truth) 값을 마커 판독으로
-  쓰고, 정차할 때마다 그 값으로 AMCL을 다시 맞춘다(/initialpose).
+  바닥 QR 코드·반사판 자리) station_marker_radius 안에서는 dock_marker_topic(기본 Isaac ground_truth) 값을 마커 판독으로
+  쓰고, 정차할 때마다 그 값으로 AMCL을 다시 맞춘다(initialpose).
 B 도킹: 도크 앞 0.15 m까지 레인 추종 → fine_dock(마커 판독 위치로 mm 맞춤, 목표 0.5 mm·0.001°).
   opennav_docking은 시험했지만 40 mm대·1.6°가 남아 정밀도에 기여하지 않아 뺐다(2026-12-01).
-리프트: /amr/lift_cmd(Float64, lift_joint m)로 목표를 주고 Isaac이 내는 /amr/lift(String)가 1 mm 안이면 다음 단계.
-안전: 단계마다 /amr/safety_field에 구역 세트(full/near/idle/cell). 감속·정지는 Isaac(차량 쪽 안전 스캐너)이 한다.
+리프트: lift_cmd(Float64, lift_joint m)로 목표를 주고 Isaac이 내는 lift(String)가 1 mm 안이면 다음 단계.
+안전: 단계마다 safety_field에 구역 세트(full/near/idle/cell). 감속·정지는 Isaac(차량 쪽 안전 스캐너)이 한다.
 
 에러 (멈추고 보고, 자동 복구는 도킹 재시도 한 번만):
   - 정밀 도킹: 목표 0.5 mm·0.001° (2026-12-01 사용자) / 하드 한계 ±5 mm (KUKA KMP 1500 데이터시트) · 0.2° (추정)
@@ -27,10 +29,10 @@ B 도킹: 도크 앞 0.15 m까지 레인 추종 → fine_dock(마커 판독 위�
   처음부터: -p reset_state:=true
 
 토픽
-  /amr/state (String, latched): picked, docked, undocked, placed, charging, dock_failed
-  /amr/dock_pose (PoseStamped, map, latched), /amr/work_station (String JSON, latched)
-  amr/status (String JSON, latched, 2 Hz): 관제 cc_gateway용 전체 상태
-  표시: /amr/payload, /amr/route, /amr/trail, /amr/lift_joint_states
+  state (String, latched): picked, docked, undocked, placed, charging, dock_failed
+  dock_pose (PoseStamped, map, latched), work_station (String JSON, latched)
+  status (String JSON, latched, 2 Hz): 관제 cc_gateway용 전체 상태
+  표시: payload, route, trail, lift_joint_states
 
 실행: amr_nav/README.md
 """
@@ -67,7 +69,7 @@ from cn7_common.cell.process import AMR_LIFT_ENTRY                 # noqa: E402
 from cn7_common.cell.fitment import BODY_LENGTH, BODY_WIDTH        # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_STATE = os.path.join(HERE, 'state', 'amr_state.json')
+STATE_DIR = os.path.join(HERE, 'state')       # 이어서 하기 파일 <amr_id>.json
 DEFAULT_CONFIG = os.path.join(REPO, 'scene', 'cell_runtime.json')  # omnigraph/build_cell_graph.py가 씀
 PLAN_VERSION = 3                           # 2026-12-01 레일 셀 경로(B 한 번 도킹 → 충전 칸)
 CAR_SIZE = (BODY_LENGTH, BODY_WIDTH)
@@ -131,39 +133,39 @@ class Mission(Node):
         self.dock_yaw_tol = math.radians(p('dock_yaw_tol_deg', 0.2))   # 추정
         self.timeout_factor = p('timeout_factor', 3.0)      # 구간 시간 제한 = 예상 × 이 값 + 10 s (추정)
         self.release_timeout = p('release_timeout', 180.0)
-        self.amr_id = p('amr_id', self.get_namespace().strip('/') or 'amr_01')
-        self.state_file = p('state_file', DEFAULT_STATE)
+        self.amr_id = p('amr_id', self.get_namespace().strip('/') or 'amr_1')
+        self.state_file = p('state_file', os.path.join(STATE_DIR, self.amr_id + '.json'))   # AMR마다 따로
         reset = p('reset_state', False)
         # 경로·리프트 높이: 셀 그래프 빌더가 쓴 설정(scene/cell_runtime.json)의 route
         self.route = load_route(p('config', DEFAULT_CONFIG))
         self.lifts = self.route['lift']
         self.dock_target = (self.route['stops']['B'], 0., 0.)
         self.start = tuple(self.route['start'])
-        # 정차점 마커 판독(2026-12-01): 경로 단계 목표 station_marker_radius 안이면 이 토픽(Isaac /ground_truth)을
+        # 정차점 마커 판독(2026-12-01): 경로 단계 목표 station_marker_radius 안이면 이 토픽(Isaac ground_truth)을
         # 바닥 QR·반사판 판독 대신 쓴다
         self.marker = None
         self.marker_radius = p('station_marker_radius', 0.3)   # m, 정차점 마커를 읽는 거리 (추정)
-        marker_topic = p('dock_marker_topic', '/ground_truth')
+        marker_topic = p('dock_marker_topic', 'ground_truth')
         # 시작할 때 AMCL 초기 위치(route start = 입고 통로 끝). Isaac 시작 자세와 같다
         self.init_pose = self.start if p('set_initial_pose', True) else None
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel', 10)
-        self.lift_pub = self.create_publisher(JointState, 'amr/lift_joint_states', 10)
-        self.lift_cmd_pub = self.create_publisher(Float64, 'amr/lift_cmd', 10)     # Isaac AMR 리프트 목표
-        self.field_pub = self.create_publisher(String, '/amr/safety_field', latched)  # 안전 스캐너 구역 세트
+        self.lift_pub = self.create_publisher(JointState, 'lift_joint_states', 10)
+        self.lift_cmd_pub = self.create_publisher(Float64, 'lift_cmd', 10)     # Isaac AMR 리프트 목표
+        self.field_pub = self.create_publisher(String, 'safety_field', latched)  # 안전 스캐너 구역 세트
         self.lift_seen = False
-        self.create_subscription(String, '/amr/lift', self.on_lift, latched)      # Isaac 리프트 위치
-        self.payload_pub = self.create_publisher(MarkerArray, 'amr/payload', latched)
-        self.status_pub = self.create_publisher(String, '/amr/state', latched)   # 'docked' 등 한 단어 (wheel_part cell_node)
-        self.status_json_pub = self.create_publisher(String, 'amr/status', latched)  # 관제용 전체 상태 JSON, 2 Hz
-        self.dock_pose_pub = self.create_publisher(PoseStamped, '/amr/dock_pose', latched)   # 실제로 선 위치
-        self.station_pub = self.create_publisher(String, '/amr/work_station', latched)
+        self.create_subscription(String, 'lift', self.on_lift, latched)      # Isaac 리프트 위치
+        self.payload_pub = self.create_publisher(MarkerArray, 'payload', latched)
+        self.status_pub = self.create_publisher(String, 'state', latched)   # 'docked' 등 한 단어 (wheel_part cell_node)
+        self.status_json_pub = self.create_publisher(String, 'status', latched)  # 관제용 전체 상태 JSON, 2 Hz
+        self.dock_pose_pub = self.create_publisher(PoseStamped, 'dock_pose', latched)   # 실제로 선 위치
+        self.station_pub = self.create_publisher(String, 'work_station', latched)
         self.release = None
         self.create_subscription(String, '/wheel_cell/amr_release', self.on_release, latched)
-        self.route_pub = self.create_publisher(MarkerArray, 'amr/route', latched)
-        self.trail_pub = self.create_publisher(Path, 'amr/trail', latched)
+        self.route_pub = self.create_publisher(MarkerArray, 'route', latched)
+        self.trail_pub = self.create_publisher(Path, 'trail', latched)
         self.init_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', 10)
         self.trail = Path()
         self.trail.header.frame_id = 'map'
@@ -339,7 +341,7 @@ class Mission(Node):
         self.payload_pub.publish(out)          # stamp 0 = RViz가 최신 TF로 그림
 
     def publish_status(self):
-        """{ns}/amr/status: 관제 cc_gateway가 robots[].state·mission·리프트·고장을 이 값으로 채운다."""
+        """{ns}/status: 관제 cc_gateway가 robots[].state·mission·리프트·고장을 이 값으로 채운다."""
         st = self.state
         name, i, n, resumed = self.step_info
         try:
@@ -412,7 +414,7 @@ class Mission(Node):
 
     # ---------- 동작 ----------
     def move_lift(self, target):
-        """Isaac AMR에 리프트 목표를 주고(/amr/lift_cmd), 보고된 높이(/amr/lift)가 1 mm 안에 들 때까지 기다린다."""
+        """Isaac AMR에 리프트 목표를 주고(lift_cmd), 보고된 높이(lift)가 1 mm 안에 들 때까지 기다린다."""
         self.info(f'리프트 {self.lift:.3f} → {target:.3f} m (lift_joint)')
         self.feedback('lift')
         # 시작 전 대기 한도는 release_timeout: B에서는 Isaac이 설비 인터록(체결 완료·팔 비킴)이 될 때까지 리프트를
@@ -559,7 +561,7 @@ class Mission(Node):
             self.report(arg)
         elif kind == 'station':
             self.state['station'] = arg
-            self.publish_station(arg)              # /amr/work_station을 /amr/state보다 먼저(셀 그래프 내장 구동과 같음)
+            self.publish_station(arg)              # work_station을 state보다 먼저(셀 그래프 내장 구동과 같음)
             self.report('docked')                  # Isaac: 물리 설비로 교대, 시퀀서: 공정 시작
         elif kind == 'wait':
             self.wait_for_release(arg)

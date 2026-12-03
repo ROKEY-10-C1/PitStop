@@ -4,7 +4,7 @@ set -eo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source /opt/ros/jazzy/setup.bash
 set -a; . ./.env; set +a
-export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-102}" PYTHONUNBUFFERED=1
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-103}" PYTHONUNBUFFERED=1
 # collector 전용 venv(psycopg 설치, ROS 패키지는 시스템 것): python3 -m venv --system-site-packages ~/.cn7/collector-venv
 PY="${CN7_COLLECTOR_PY:-$HOME/.cn7/collector-venv/bin/python}"
 [ -x "$PY" ] || PY=/usr/bin/python3

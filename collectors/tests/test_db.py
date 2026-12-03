@@ -29,7 +29,7 @@ def one_run():
     d = Deriver(new_id=lambda: RUN)
     rows = d.on_clock(.1, .1)
     for t, topic, text in ((1, "/mount_robot/left/cmd", "FL:judge"), (2, "/mount_robot/left/state", "FL:judge:done"),
-                           (3, "/amr/state", "charging")):
+                           (3, "/amr_1/state", "charging")):
         rows += d.on_message(topic, text, float(t))
     return rows
 

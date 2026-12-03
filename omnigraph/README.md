@@ -126,29 +126,29 @@ amr_nav/run_cycle.sh --nodes-only
 
 ## 토픽
 
-내보내는 토픽:
+내보내는 토픽(AMR 토픽은 2026-12-02부터 AMR k마다 `/amr_<k>/…`, 지금 장면은 AMR 1 한 대 — `cn7_common/amr_topics.py`):
 
 | 토픽 | 타입 | 내용 |
 |---|---|---|
 | `/clock` | rosgraph_msgs/Clock | 시뮬레이션 시계 |
-| `/ground_truth`, `/odom` | nav_msgs/Odometry | AMR 자세 (매 물리 스텝, B~C는 물리 AMR) |
-| `/tf` | tf2_msgs/TFMessage | odom → base_link |
-| `/amr/lift` | std_msgs/String | 리프트 값(m, 바뀔 때만, latched). mission이 리프트 도착을 확인한다 |
+| `/amr_1/ground_truth`, `/amr_1/odom` | nav_msgs/Odometry | AMR 자세 (매 물리 스텝, B~C는 물리 AMR) |
+| `/amr_1/tf` | tf2_msgs/TFMessage | odom → base_link (AMR마다 따로인 TF 트리) |
+| `/amr_1/lift` | std_msgs/String | 리프트 값(m, 바뀔 때만, latched). mission이 리프트 도착을 확인한다 |
 | `/mount_robot/<side>/state`, `/fasten_robot/<side>/state` | std_msgs/String | `<wheel>:<step>:done\|fail:<r>\|busy` |
-| `/amr/safety` | std_msgs/String | 안전 JSON (`amr`, `state` clear·slow·stop, `field` full·near·idle, `hold`, `nearest_m`, `stopped_s`), 바뀔 때 1번, latched |
+| `/amr_1/safety` | std_msgs/String | 안전 JSON (`amr`, `state` clear·slow·stop, `field` full·near·idle, `hold`, `nearest_m`, `stopped_s`), 바뀔 때 1번, latched |
 | `/cell/hold_state` | std_msgs/String | 일시정지 JSON (`state` run·holding·held, `active` 끝내는 중인 칸, `deferred` 받아 둔 명령 수), latched |
-| `/scan_front_left`, `/scan_rear_right` | sensor_msgs/LaserScan | 안전 라이다 (12.5 Hz, frame `LidarFL`·`LidarRR`) |
+| `/amr_1/scan_front_left`, `/amr_1/scan_rear_right` | sensor_msgs/LaserScan | 안전 라이다 (12.5 Hz, frame `LidarFL`·`LidarRR`) |
 | `/mount_robot/<side>/joint_states`, `/fasten_robot/<side>/joint_states` | sensor_msgs/JointState | 팔 관절각·속도·힘 (50 Hz). 설비가 만들어진 뒤부터 |
 | `/mount_robot/<side>/feedback`, `/fasten_robot/<side>/feedback`, `/rail/<side>/feedback` | std_msgs/String | 진행 JSON (`t`, `job`, `busy`, `held`; 체결 `ctrl` 상태·측정값·`elapsed`; 레일 `pos`·`x`·`moving`). 10 Hz (`cell_runtime/feedback.py`) |
-| `/amr/feedback` | std_msgs/String | AMR 진행 JSON `{"t", "amrs": [{"amr", "order", "step"(경로 단계 이름), "index", "total", "x", "y", "yaw", "lift", "speed", "in_cell", "safety"?, "carrying"?}]}`, 10 Hz |
+| `/amr_1/feedback` | std_msgs/String | AMR 진행 JSON `{"t", "amrs": [{"amr", "order", "step"(경로 단계 이름), "index", "total", "x", "y", "yaw", "lift", "speed", "in_cell", "safety"?, "carrying"?}]}`, 10 Hz |
 
-받는 토픽: `/cmd_vel`, `/amr/lift_cmd`, `/amr/state`(docked·undocked → 물리 설비 교대), `/amr/safety_field`, `/cell/hold`(std_msgs/Bool, true 일시정지·false 이어서), `/mount_robot/<side>/cmd`, `/fasten_robot/<side>/cmd` (`<wheel>:<step>`).
+받는 토픽: `/amr_1/cmd_vel`, `/amr_1/lift_cmd`, `/amr_1/state`(docked·undocked → 물리 설비 교대), `/amr_1/safety_field`, `/cell/hold`(std_msgs/Bool, true 일시정지·false 이어서), `/mount_robot/<side>/cmd`, `/fasten_robot/<side>/cmd` (`<wheel>:<step>`).
 
 - 장착: `cn7_common/contract.py` 계약(단계 `prepare`, `wait_tire`, `pick`, `transfer`, `align`, `insert`, `release`, `home`, `judge`).
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `order`(같은 바퀴의 바로 앞 단계가 done이 아님, `prepare`는 바퀴 처음에만), `fault`, 그리고 장착 실패 사유(`pick`·`ik`·`jam`·`release`·`timeout`·`feed`).
 - 체결: side left = FL·RL, right = FR·RR. 단계 `tighten`(전륜 F, 후륜 R), `reload`(R). 순서는 `FL:tighten` → `FL:reload` → `RL:tighten`.
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `state`(순서 위반), `fault`, 그리고 컨트롤러 실패 `timeout`·`ik`·`wheel`·`path`·`magazine`·`align`·`reload`·`nut`·`control`.
-- `/amr/state`·`/amr/work_station`·`/amr/dock_pose`는 `amr_nav/mission.py`가 낸다. 허가 `/wheel_cell/amr_release`(mission이 받음): `{"amr","order","cycle","station"}`이 `/amr/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
+- `/amr_<k>/state`·`/amr_<k>/work_station`·`/amr_<k>/dock_pose`는 `amr_nav/mission.py`(네임스페이스 `/amr_<k>`)가 낸다. 허가 `/wheel_cell/amr_release`(mission이 받음): `{"amr","order","cycle","station"}`이 `/amr_<k>/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
 - 레일(레일 셀): `/rail/<side>/cmd` `"P+:move"`·`"P0:move"` → `/rail/<side>/state` `"<pos>:move:done|fail:<r>"`. 장착 캐리지만 이 토픽을 쓰고, 체결 캐리지는 `plant.fasten_prepare()`가 F↔R로 옮긴다.
   실패 사유: `not_ready`, `moving`, `mount_busy`, `mount_at_hub`, `fasten_not_clear`, `fault`. 허브 쪽 장착 단계(transfer·align·insert·release)는 FL·FR P+, RL·RR P0에서, 체결은 전륜 F, 후륜·재장전 R에서만 받는다.
 - 그 밖은 [`../wheel_part/INTERFACE.md`](../wheel_part/INTERFACE.md).
@@ -158,12 +158,12 @@ amr_nav/run_cycle.sh --nodes-only
 ```bash
 source /opt/ros/jazzy/setup.bash
 export ROS_DOMAIN_ID=102
-ros2 topic echo /amr/state --qos-durability transient_local
+ros2 topic echo /amr_1/state --qos-durability transient_local
 ros2 topic echo /fasten_robot/left/state
 ros2 topic hz /mount_robot/left/joint_states      # 약 50 Hz (Play 뒤 설비가 준비되면)
 ros2 topic echo /fasten_robot/left/feedback
 ros2 topic pub --once /mount_robot/left/cmd std_msgs/msg/String "data: FL:pick"   # 2초 뒤 FL:pick:done
-ros2 topic echo /amr/safety --qos-durability transient_local
+ros2 topic echo /amr_1/safety --qos-durability transient_local
 ros2 topic echo /cell/hold_state --qos-durability transient_local
 ros2 topic pub --once /cell/hold std_msgs/msg/Bool "data: true"    # 일시정지 → holding → held
 ros2 topic pub --once /cell/hold std_msgs/msg/Bool "data: false"   # 이어서 진행 → run

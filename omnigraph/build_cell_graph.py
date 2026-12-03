@@ -14,11 +14,11 @@ Isaac PC의 저장소 복제본에서 한 번 실행한다 (local PC에서는 am
 그래프 /World/CellGraph (Play하면 물리 스텝마다 돈다):
     Tick(OnPhysicsStep, 없으면 OnPlaybackTick) → Clock, 구독 노드들, Runtime
     구독 노드 X의 execOut → Rx_X (ScriptNode): 받은 메시지를 cell_runtime.receive()로 넘김
-    Runtime (ScriptNode): cell_runtime.tick() — AMR 차량 제어(/cmd_vel) + 물리 설비 + 로봇 칸(장착 2대·체결 2대, 실제 로봇)
+    Runtime (ScriptNode): cell_runtime.tick() — AMR 차량 제어(/amr_1/cmd_vel) + 물리 설비 + 로봇 칸(장착 2대·체결 2대, 실제 로봇)
         execOut      → Truth, Odom, Tf (매 스텝)
-        tx_<발행 노드>(bool) → Gate_<노드>(Branch) → State_<로봇>, SafetyPub(/amr/safety),
-                                                    HoldPub(/cell/hold_state), LiftPub(/amr/lift) (바뀔 때만)
-        tx_ScanFL/RR(12.5 Hz) → Gate → ScanFL/RR(IsaacReadLidarBeams) → LaserFL/RR(/scan_front_left·rear_right)
+        tx_<발행 노드>(bool) → Gate_<노드>(Branch) → State_<로봇>, SafetyPub(/amr_1/safety),
+                                                    HoldPub(/cell/hold_state), LiftPub(/amr_1/lift) (바뀔 때만)
+        tx_ScanFL/RR(12.5 Hz) → Gate → ScanFL/RR(IsaacReadLidarBeams) → LaserFL/RR(/amr_1/scan_front_left·rear_right)
     구독 Hold(/cell/hold, std_msgs/Bool): true 일시정지, false 이어서 진행(cell_runtime/runtime.py)
     ScriptNode 본문은 scripts/node.py 하나이고, 로직은 저장소의 cell_runtime 패키지에 있다.
     코드를 고치면 Isaac PC 복제본에 올린 뒤 이 빌더를 다시 실행한다(VERSION이 바뀌어 모듈을 새로 읽음).
@@ -49,6 +49,7 @@ REPO = os.path.dirname(HERE)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 from cn7_common.contract import WHEELS, robot_slots  # noqa: E402  (순수 모듈)
+from cn7_common.amr_topics import amr_name  # noqa: E402  (AMR별 토픽 /amr_<k>/, 2026-12-02)
 SCENE_DIR = os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "scene")
 BASE = "wheel_cell.usda"
 OVERLAY = "cell_overlay.usda"
@@ -96,6 +97,9 @@ CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
 # 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (wheel_cell/assets/kmp1500.urdf laser_front_left·
 # laser_rear_right 장착 자세, amr_part/tools/gz_robot.py 사양 270°·0.5°·0.1~30 m)
+# 장면의 AMR 번호(2단계: 한 대). AMR 토픽은 모두 amr_<k>/ 아래(cn7_common/amr_topics.py)
+AMR_K = 1
+AMR_NS = amr_name(AMR_K)
 LIDARS = [("LidarFL", "scan_front_left", (.92, .32, .20), 45.), ("LidarRR", "scan_rear_right", (-.92, -.32, .20), -135.)]
 LIDAR_FOV, LIDAR_RES, LIDAR_RANGE = 270., .5, (.1, 30.)
 AMR_FOOTPRINT = (-1.80, 1.80, -.44, .44)        # AMR 몸(2.0 × 0.8, physical_data.AMR_SIZE)과 행거(3.60 × 0.88)를 감싼 외형
@@ -489,20 +493,20 @@ def graph():
     tick, delta, time_out = tick_ports(physics)
 
     # 구독: (노드, 토픽, 메시지). CmdVel은 Twist 전용 노드.
-    string_subs = [("LiftCmd", "amr/lift_cmd", "Float64"),
+    string_subs = [("LiftCmd", AMR_NS + "/lift_cmd", "Float64"),
                    ("Hold", "cell/hold", "Bool"),
                    # mission.py가 내는 AMR 상태(docked·undocked → 물리 설비 교대)와 안전 구역 세트
-                   ("AmrState", "amr/state", "String"),
-                   ("SafetyField", "amr/safety_field", "String"),
+                   ("AmrState", AMR_NS + "/state", "String"),
+                   ("SafetyField", AMR_NS + "/safety_field", "String"),
                    *[("Cmd_" + name, cmd, "String") for name, (cmd, _) in ROBOTS.items()]]
     subscribers = ["CmdVel", *[name for name, _, _ in string_subs]]
     # 바뀔 때만 발행하는 String 노드
-    string_pubs = [("SafetyPub", "amr/safety"), ("HoldPub", "cell/hold_state"),
-                   ("LiftPub", "amr/lift"),        # 리프트 lift_joint 값(바뀔 때만): ROS 구동 mission이 도착 확인
+    string_pubs = [("SafetyPub", AMR_NS + "/safety"), ("HoldPub", "cell/hold_state"),
+                   ("LiftPub", AMR_NS + "/lift"),        # 리프트 lift_joint 값(바뀔 때만): ROS 구동 mission이 도착 확인
                    *[("State_" + name, state) for name, (_, state) in ROBOTS.items()],
                    *[("Fb_" + name, feedback_topic(state)) for name, (_, state) in ROBOTS.items()
                      if FEEDBACK_HZ > 0],
-                   *([("Fb_amr", "amr/feedback")] if FEEDBACK_HZ > 0 else [])]
+                   *([("Fb_amr", AMR_NS + "/feedback")] if FEEDBACK_HZ > 0 else [])]
     tx_nodes = [name for name, _ in string_pubs]
     pose_pubs = ("Truth", "Odom", "Tf")
     ros_nodes = ("Clock", *subscribers, *pose_pubs, *tx_nodes)
@@ -519,19 +523,19 @@ def graph():
         ("Context.inputs:useDomainIDEnvVar", False),
         ("Context.inputs:domain_id", DOMAIN_ID),
         ("Clock.inputs:topicName", "clock"),
-        ("CmdVel.inputs:topicName", "cmd_vel"),
+        ("CmdVel.inputs:topicName", AMR_NS + "/cmd_vel"),
         *[v for name, topic, msg in string_subs for v in message(name, "std_msgs", "msg", msg, topic)],
         *[v for name, topic in string_pubs for v in message(name, "std_msgs", "msg", "String", topic)],
         *[(f"{name}.inputs:qosProfile", LATCHED_QOS) for name in sorted(latched)],
-        ("Truth.inputs:topicName", "ground_truth"),
+        ("Truth.inputs:topicName", AMR_NS + "/ground_truth"),
         ("Truth.inputs:odomFrameId", "map"),
         ("Truth.inputs:chassisFrameId", "base_link"),
         ("Truth.inputs:publishRawVelocities", True),
-        ("Odom.inputs:topicName", "odom"),
+        ("Odom.inputs:topicName", AMR_NS + "/odom"),
         ("Odom.inputs:odomFrameId", "odom"),
         ("Odom.inputs:chassisFrameId", "base_link"),
         ("Odom.inputs:publishRawVelocities", True),
-        ("Tf.inputs:topicName", "tf"),
+        ("Tf.inputs:topicName", AMR_NS + "/tf"),
         ("Tf.inputs:parentFrameId", "odom"),
         ("Tf.inputs:childFrameId", "base_link"),
     ]
@@ -606,7 +610,7 @@ def joint_graph(time_out):
 
 
 def scan_graph(time_out):
-    """라이다 점을 ROS LaserScan(/scan_front_left·/scan_rear_right)으로 발행한다(Runtime이 12.5 Hz로 켬).
+    """라이다 점을 ROS LaserScan(/amr_1/scan_front_left·/amr_1/scan_rear_right)으로 발행한다(Runtime이 12.5 Hz로 켬).
     판정(cell_runtime/lidar.py)은 이 노드와 상관없이 라이다를 직접 읽는다. 실패하면 발행만 빼고 경고한다."""
     keys = og.Controller.Keys
     reads = ["Scan" + name[-2:] for name, _, _, _ in LIDARS]
@@ -631,7 +635,7 @@ def scan_graph(time_out):
                         (f"{GRAPH}/{r}.outputs:execOut", f"{GRAPH}/{pub}.inputs:execIn"),
                         (f"{GRAPH}/Context.outputs:context", f"{GRAPH}/{pub}.inputs:context"),
                         (time_out, f"{GRAPH}/{pub}.inputs:timeStamp")]
-            values += [(f"{GRAPH}/{pub}.inputs:topicName", topic), (f"{GRAPH}/{pub}.inputs:frameId", name)]
+            values += [(f"{GRAPH}/{pub}.inputs:topicName", AMR_NS + "/" + topic), (f"{GRAPH}/{pub}.inputs:frameId", name)]
         og.Controller.edit(GRAPH, {keys.CONNECT: connect, keys.SET_VALUES: values})
         stage = omni.usd.get_context().get_stage()
         for r, (name, _, _, _) in zip(reads, LIDARS):
@@ -639,7 +643,7 @@ def scan_graph(time_out):
             if not rel:
                 rel = stage.GetPrimAtPath(f"{GRAPH}/{r}").CreateRelationship("inputs:lidarPrim")
             rel.SetTargets([Sdf.Path(f"{AMR}/{name}")])
-        print("laser scan", ", ".join(t for _, t, _, _ in LIDARS))
+        print("laser scan", ", ".join(AMR_NS + "/" + t for _, t, _, _ in LIDARS))
         return reads
     except Exception as error:
         carb.log_warn("[CellGraph] LaserScan 발행 노드 실패(판정은 그대로): %s" % error)

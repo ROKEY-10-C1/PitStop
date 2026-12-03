@@ -1,7 +1,7 @@
 """레일 셀이 이미 내는 토픽에서 표 줄을 만든다 (설계 4.1절).
 
 로봇 칸 cmd("FL:pick", 레일 "P+:move")를 받으면 대기, 같은 칸 state("<cmd>:done" / "<cmd>:fail:<이유>")가 오면
-step_results 1줄. 실행은 /clock이 1 s 넘게 뒤로 가면 새로 시작하고, /amr/state charging(ok)·fault에서 끝난다.
+step_results 1줄. 실행은 /clock이 1 s 넘게 뒤로 가면 새로 시작하고, /amr_<k>/state charging(ok)·fault에서 끝난다(AMR k=1~3, 2026-12-02).
 ROS·DB를 모른다: collector 노드가 받은 문자열과 시각을 넣고, 나온 Row를 DB에 넣는다.
 """
 import json
@@ -11,6 +11,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import NamedTuple
 
+from cn7_common.amr_topics import amr_topics, split_amr_topic
 from cn7_common.contract import WHEELS, robot_slots
 
 # 표별 기본 키 (schema.sql과 같은 순서)
@@ -34,9 +35,9 @@ def row(table, values):
 # 차 번호: Play(/clock 되감기) 안에서 실행(입고 → 충전 칸)이 끝날 때마다 1 → 2 → 3. 앞 실행부터 이어 받았으면 complete.
 RESET_S = 1.                                 # /clock이 이만큼 뒤로 가면 새 실행(Stop → Play)
 FROM_START_S = 2.                            # 실행 첫 메시지가 sim 이 시각 안이면 처음부터 받은 것
-OTHER_TOPICS = ("/amr/state", "/amr/work_station", "/wheel_cell/amr_release", "/wheel_cell/events")
+OTHER_TOPICS = (*amr_topics("state"), *amr_topics("work_station"), "/wheel_cell/amr_release", "/wheel_cell/events")
 # 바뀔 때만 오는 JSON 상태(안전 정지·일시정지) → events "<접두>_<state>". 실행 밖에서 오면 새 실행을 만들지 않는다.
-STATUS_TOPICS = {"/amr/safety": "safety", "/cell/hold_state": "hold"}
+STATUS_TOPICS = {**{t: "safety" for t in amr_topics("safety")}, "/cell/hold_state": "hold"}
 # 체결 캐리지(F/R)는 셀이 명령 토픽 없이 스스로 옮긴다. 체결 로봇 feedback JSON의 rail.moving 변화로 이동 1줄을 만든다.
 FASTEN_FEEDBACK = {"/fasten_robot/%s/feedback" % side: "fasten_rail_%s" % side for side in ("left", "right")}
 _WHEEL_CMD = re.compile(r"^(FL|FR|RL|RR):([a-z_]+)$")
@@ -54,7 +55,7 @@ class _Run:
     def __init__(self, run_id, t0, wall, from_start, vehicle, chained):
         self.id, self.t0, self.wall0, self.from_start = run_id, t0, wall, from_start
         self.vehicle, self.chained = vehicle, chained    # chained: 같은 Play의 앞 실행 끝부터 이어 받음
-        self.order = None                    # /amr/work_station의 order
+        self.order = None                    # /amr_<k>/work_station의 order
         self.pending = {}                    # 칸 → (wheel, step, start_s)
         self.attempts = Counter()            # (칸, wheel, step) → 지금까지 답 받은 수
         self.wheels = {}                     # wheel → dict(first, last, judge, tighten, retries)
@@ -169,6 +170,8 @@ class Deriver:
                 return out
             out.append(self._start(wall))
         t = self._t(wall)
+        amr = split_amr_topic(topic)          # (k, 이름) 또는 None
+        name = amr[1] if amr else None
         if topic in self._cmd:
             slot = self._cmd[topic]
             cmd = self._parse_cmd(slot, text)
@@ -178,12 +181,12 @@ class Deriver:
                 self.run.pending[slot] = (cmd[0], cmd[1], t)
         elif topic in self._state:
             out += self._on_state(self._state[topic], text or "", t)
-        elif topic == "/amr/state":
+        elif name == "state":
             out.append(self._event("amr", text, None, t))
             out += self._amr_leg(text, t)
             if text in ("charging", "fault"):
                 out += self._end("ok" if text == "charging" else "fault", wall)
-        elif topic == "/amr/work_station":
+        elif name == "work_station":
             out.append(self._event("work_station", "work_station", text, t))
             try:
                 self.run.order = json.loads(text).get("order") or self.run.order

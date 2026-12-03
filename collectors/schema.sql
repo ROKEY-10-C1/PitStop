@@ -25,7 +25,7 @@ CREATE INDEX IF NOT EXISTS recordings_fail_idx ON recordings (run_id, wheel, ste
 
 -- 사람이 보는 실행 번호(1, 2, 3 …). run_id(UUID)는 표 연결·MinIO 키용으로 그대로 둔다. DB가 넣을 때 매긴다
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS run_no BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE;
--- 차 번호(같은 Play 안 1 → 2 → 3)와 AMR 작업 order(/amr/work_station)
+-- 차 번호(같은 Play 안 1 → 2 → 3)와 AMR 작업 order(/amr_<k>/work_station)
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS vehicle SMALLINT;
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS order_id TEXT;
 

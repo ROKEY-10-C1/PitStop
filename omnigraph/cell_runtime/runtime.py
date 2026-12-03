@@ -58,8 +58,8 @@ class Runtime:
         self.inbox = []
         self.outq = {}
         self.cost = self.cost_sim = 0.
-        self.cmd = self.lift_cmd = None        # 마지막 /cmd_vel·/amr/lift_cmd
-        self.safety_field = None               # mission이 고른 안전 구역 세트(/amr/safety_field)
+        self.cmd = self.lift_cmd = None        # 마지막 /amr_1/cmd_vel·lift_cmd
+        self.safety_field = None               # mission이 고른 안전 구역 세트(/amr_1/safety_field)
         self.hold = False                      # 외부 일시정지
         self.deferred = []                     # 일시정지 중에 받은 로봇 명령 (cmd 노드, 문자열)
         self.hold_state = None

@@ -7,8 +7,8 @@ R 2.27, 장착이 항상 -x 쪽, 간격 2.5 m 이상). 평벨트 정지점은 P+
     장착: (차가 들어오는 동안) P+ FL 집기 → 허브 바깥 450 mm 대기 → (B 도킹) FL 밀어 넣기 → 놓기 → P+ RL 타이어 집기
           → 캐리지 P0(든 채, 가는 동안 팔은 타이어를 세움) → RL 장착 → 캐리지 P+(체결 캐리지가 비키면)
     체결: (B 도킹 때 명령 3개를 한꺼번에) F에서 FL 체결(FL을 놓자마자) → R로 이동·재장전 → RL 체결(RL을 놓자마자) → F
-    후륜 장착 단계에 들어가면 B 허가(출발은 설비 인터록: 4바퀴 체결·팔이 차 옆을 벗어남). 끝: /amr/state charging.
-허가(/wheel_cell/amr_release)는 /amr/work_station의 amr·order·cycle·station에 4개 플래그를 붙여 보낸다.
+    후륜 장착 단계에 들어가면 B 허가(출발은 설비 인터록: 4바퀴 체결·팔이 차 옆을 벗어남). 끝: /amr_<k>/state charging.
+허가(/wheel_cell/amr_release)는 /amr_<k>/work_station의 amr·order·cycle·station에 4개 플래그를 붙여 보낸다.
 시뮬레이터도 내부 인터록(체결 완료·후륜 유지)을 따로 확인하므로, 허가가 일러도 조건이 될 때까지 기다린다.
 
     ./omnigraph/tools/cell_sequencer.sh [--timeout 120]
@@ -30,6 +30,7 @@ from std_msgs.msg import String
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # 저장소 루트
 from cn7_common.contract import MOUNT_STEPS, ROBOT_KINDS, SIDE_NAMES  # noqa: E402
+from cn7_common.amr_topics import AMR_COUNT, amr_topic  # noqa: E402  AMR별 /amr_<k>/ (2026-12-02)
 
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 FLAGS = ("work_complete", "robots_clear", "load_retained", "route_clear")
@@ -92,16 +93,18 @@ class Sequencer(Node):
         self.log = []
         self.reset_cycle()
         self.create_timer(.05, self.tick)
-        self.say("시작: /amr/work_station 대기")
+        self.say("시작: /amr_<k>/work_station 대기 (k=1~%d)" % AMR_COUNT)
 
     def subscribe_amr(self):
         """AMR 상태(latched) 구독. 시뮬레이션을 다시 시작하면 새로 구독해 마지막 메시지를 다시 받는다: 새 Isaac이 처음에
         보낸 'B 도킹'을 재시작 감지보다 먼저 받고 reset_cycle이 지워서, 도킹을 영영 기다렸다(2026-11-30)."""
         for sub in self.amr_subs:
             self.destroy_subscription(sub)
-        self.amr_subs = [self.create_subscription(String, "/amr/work_station", self.on_station, LATCHED),
-                         self.create_subscription(String, "/amr/state", self.on_amr, LATCHED),
-                         self.create_subscription(String, "/cell/hold_state", self.on_hold, LATCHED)]
+        # 허가는 work_station JSON의 amr(=AMR 번호)로 보낸다 → 어느 AMR이 B에 와도 같은 처리
+        self.amr_subs = [sub for k in range(1, AMR_COUNT + 1) for sub in (
+            self.create_subscription(String, amr_topic(k, "work_station"), self.on_station, LATCHED),
+            self.create_subscription(String, amr_topic(k, "state"), lambda m, k=k: self.on_amr(m, k), LATCHED))]
+        self.amr_subs.append(self.create_subscription(String, "/cell/hold_state", self.on_hold, LATCHED))
 
     def reset_cycle(self):
         """한 사이클 처음 상태. 시뮬레이션이 Stop → Play로 다시 시작하면(/clock이 뒤로 감) 여기서부터 다시 한다."""
@@ -132,8 +135,8 @@ class Sequencer(Node):
             return
         self.say("work_station %s" % self.station.get("station"))
 
-    def on_amr(self, msg):
-        self.say("amr/state %s" % msg.data)
+    def on_amr(self, msg, k=1):
+        self.say("amr_%d/state %s" % (k, msg.data))
         if msg.data == "charging":           # 공정 끝: 차를 출고 칸에 두고 AMR이 충전 칸에 주차
             self.finish(0, "charging")
         elif msg.data == "fault":

@@ -5,7 +5,7 @@ python3 amr_nav/amr_task.py bring --in-slot 1            입고 칸 1 → 도킹
 python3 amr_nav/amr_task.py discharge                  B 셀 허가 → 출고 칸 1 → 충전 칸
 python3 amr_nav/amr_task.py bring                        멈췄던 bring 이어서 (칸 번호 0 = 저장된 값)
 python3 amr_nav/amr_task.py auto --in-slot 1            bring 뒤 discharge (B 도킹 → 셀 허가 → 출고 칸 → 충전 칸)
-옵션: --ns /amr_01 (action 이름 앞), --order CN7-001
+옵션: --ns /amr_1 (action 이름 앞, 기본 /amr_1), --order CN7-001
 Ctrl+C = goal 취소 (AMR은 그 자리에서 멈추고 상태를 저장 → 같은 명령으로 이어서)
 """
 import argparse
@@ -82,7 +82,7 @@ def main():
     ap.add_argument('--in-slot', type=int, default=0)
     ap.add_argument('--out-slot', type=int, default=0)
     ap.add_argument('--order', default='')
-    ap.add_argument('--ns', default='')
+    ap.add_argument('--ns', default='/amr_1')
     a = ap.parse_args()
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # Ctrl+C를 직접 받아 goal 취소를 보냄
     c = Client(a.ns)
