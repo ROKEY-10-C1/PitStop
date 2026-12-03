@@ -47,7 +47,7 @@ def _gui():
 
 
 STATION = "B"                         # 차가 도킹하는 유일한 정차점
-OUTLET_INSPECT = os.environ.get("CN7_OUTLET_INSPECT", "1") != "0"   # 배출구 카메라 판별(tire_anomaly/inspection)
+OUTLET_INSPECT = os.environ.get("CN7_OUTLET_INSPECT", "1") != "0"   # 배출구 카메라 판별(control/tire_judge)
 # 배출구 첫 타이어가 결함(흠집·구멍·이질 재질·변형)으로 나올 확률. 0이면 모두 정상. 시드를 주면 같은 결함이 반복된다.
 OUTLET_DEFECT_RATE = float(os.environ.get("CN7_OUTLET_DEFECT_RATE", "0.25"))
 OUTLET_DEFECT_SEED = os.environ.get("CN7_OUTLET_DEFECT_SEED") or None
@@ -427,7 +427,7 @@ class CellPlant:
         if self.inspection is None:                         # 첫 차는 Play 직후(bind) 이미 시작했다
             self._start_inspection()
 
-    # ---- 배출구 판별 (tire_anomaly/inspection/live.py) ----
+    # ---- 배출구 판별 (isaac/tire_station/live.py) ----
     def _now(self):
         import omni.timeline
         return omni.timeline.get_timeline_interface().get_current_time()
@@ -436,7 +436,7 @@ class CellPlant:
         if not OUTLET_INSPECT:
             return
         try:
-            from tire_anomaly.inspection.live import LiveOutletInspection
+            from tire_station.live import LiveOutletInspection
             self.inspect_car += 1
             if self.inspection is not None:
                 self.inspection.close()

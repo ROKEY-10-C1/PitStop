@@ -57,7 +57,7 @@ amr/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시
 
 ```bash
 # 타이어 판별·비전 서비스 (judge venv)
-bash tire_anomaly/inspection/run_judge.sh
+bash control/tire_judge/run_judge.sh
 bash control/vision_service/run_vision.sh
 
 # collector (관제 PC, pm2가 실행). 직접 시험은:

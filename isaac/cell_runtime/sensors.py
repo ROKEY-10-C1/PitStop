@@ -207,7 +207,7 @@ def _corner(label):
 
 def grid():
     """로봇팔 창 2×2 자리: (카메라 열 x, 레이저 열 x, 위 줄 y, 창 폭, 창 높이). 배출구 타이어 판별 창도 같은 자리에 띄운다
-    (tire_anomaly/inspection/monitor.py, 2026-12-02 사용자). 판별은 장착 집기 전에 끝나 로봇팔 창과 거의 겹치지 않는다."""
+    (isaac/tire_station/monitor.py, 2026-12-02 사용자). 판별은 장착 집기 전에 끝나 로봇팔 창과 거의 겹치지 않는다."""
     px_cam, px_laser, y_top = _corner("Left")
     return px_cam, px_laser, y_top, WIN_W, WIN_H
 

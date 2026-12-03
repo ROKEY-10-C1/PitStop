@@ -98,7 +98,7 @@ def sidewall_top(points, radius, window=.006):
 
 def outlet_defect(stage, path, wheel, kind, points):
     """A defect the outlet camera can see on the upper sidewall (between rim flange and tread), like the
-    tire_anomaly training defects: scratch = light grey arc, hole = black disc, wrong_material = brown band."""
+    tire_station training defects: scratch = light grey arc, hole = black disc, wrong_material = brown band."""
     from math import cos, sin, radians
     inner, outer = wheel.inner, wheel.radius
     r0, r1 = inner+.30*(outer-inner), outer-.12*(outer-inner)
@@ -313,7 +313,7 @@ class VisualAssets:
 
     def tire_instance(self, path, wheel, damaged):
         """damaged: False, True (small sidewall cut, --inject-defect) or an outlet defect kind
-        (OUTLET_DEFECTS: clearly visible to the outlet camera, tire_anomaly/inspection)."""
+        (OUTLET_DEFECTS: clearly visible to the outlet camera, control/tire_judge)."""
         kind = damaged if isinstance(damaged, str) and damaged in TIRE_DEFECTS else None
         name = f"{LIB}/Tire_{wheel.inches}" + (f"_Rejected_{kind}" if kind else "_Rejected" if damaged else "")
         if not self.stage.GetPrimAtPath(name):

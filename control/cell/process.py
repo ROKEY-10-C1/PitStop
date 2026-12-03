@@ -22,7 +22,7 @@ LINE_Y = 3.80
 # middle of the 1F bridge at supply_x and are diverted to the left or right lane (2026-11-30).
 # Outlet camera inspection (2026-12-01): the tyre appears 0.6 m further upstream so it enters the camera view
 # from the top, is seen by the through-beam sensor under the camera centre, and the camera streams only while
-# the tyre is within INSPECT_HALF of the sensor (tire_anomaly/inspection).
+# the tyre is within INSPECT_HALF of the sensor (control/tire_judge).
 TIRE_OUTLET_X = LAYOUT.supply_x+1.55       # tyre appears here on the open outlet belt (sim-to-real reference)
 TIRE_OUTLET_MOUTH_X = LAYOUT.supply_x+.85  # through-beam sensor line under the outlet camera centre
 TIRE_CAMERA_X = TIRE_OUTLET_MOUTH_X        # /World/TireOutletCam looks straight down here
@@ -196,7 +196,7 @@ def motion(points, start, speed=SPEED):
         yield time, b
 
 
-OUTLET_JUDGE_S = .5   # outlet camera verdict after the tyre leaves the inspect zone (tire_anomaly/inspection)
+OUTLET_JUDGE_S = .5   # outlet camera verdict after the tyre leaves the inspect zone (control/tire_judge)
 
 
 def outlet_reject(launch):

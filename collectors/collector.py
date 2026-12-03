@@ -145,7 +145,7 @@ class Collector(Node):
             self.create_timer(1., self.record_due)
         self.inspect = None
         if os.environ.get("CN7_INSPECT", "1") != "0":
-            # 배출구 판별(tire_anomaly/inspection): 이미지·판정 짝 → tire_inspections, 이미지는 MinIO
+            # 배출구 판별(control/tire_judge): 이미지·판정 짝 → tire_inspections, 이미지는 MinIO
             self.inspect = inspection.InspectionLog(keep_ok=float(os.environ.get("CN7_INSPECT_KEEP_OK", 0.05)))
             self.create_subscription(Image, "/tire_inspection/image", self.on_inspection_image, qos)
             self.create_subscription(String, "/tire_inspection/verdict",

@@ -53,7 +53,7 @@ SELECT r.run_no, c.vehicle, c.actor, c.wheel, c.step, c.attempt, c.reason, c.buc
        c.sim_start_s, c.sim_end_s, c.created_at
 FROM recordings c JOIN runs r USING (run_id) ORDER BY r.run_no DESC, c.created_at;
 
--- 배출구 카메라 타이어 판별(tire_anomaly/inspection). 이미지 본문은 MinIO(inspection/<run_id>/<car>_<자리>_<시도>.png),
+-- 배출구 카메라 타이어 판별(control/tire_judge). 이미지 본문은 MinIO(inspection/<run_id>/<car>_<자리>_<시도>.png),
 -- 불량·시간 초과는 항상, 정상은 일부만 올린다. run_id는 실행 밖 시험이면 비어 있다.
 CREATE TABLE IF NOT EXISTS tire_inspections (
   inspection_id UUID PRIMARY KEY, run_id UUID REFERENCES runs, tire_id TEXT NOT NULL, vehicle SMALLINT,

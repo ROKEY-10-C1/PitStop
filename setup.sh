@@ -47,7 +47,7 @@ if [ "$what" != judge ]; then
 fi
 if [ "$what" != app ]; then
   nvidia-smi >/dev/null 2>&1 || warn "NVIDIA GPU를 찾지 못했다. 판별은 CPU로 느리게 돈다(requirements의 cu128 torch는 그대로 설치된다)."
-  bash "$REPO/tire_anomaly/inspection/setup_judge.sh"
+  bash "$REPO/control/tire_judge/setup_judge.sh"
 fi
 check || true
 echo "끝. 위치: $REPO/venvs/app, $REPO/venvs/judge. 설명은 docs/ENV_SETUP.md"

@@ -1,4 +1,4 @@
-"""리플레이 스케줄의 배출구 카메라 불량·교체 (tire_anomaly/inspection)."""
+"""리플레이 스케줄의 배출구 카메라 불량·교체 (control/tire_judge)."""
 import sys
 from pathlib import Path
 

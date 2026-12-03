@@ -10,7 +10,7 @@ source /opt/ros/jazzy/setup.bash
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
 echo "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} RMW=$RMW_IMPLEMENTATION venv=$VENV"
 if [ ! -x "$VENV/bin/python" ]; then
-  echo "venv가 없다: $VENV (bash tire_anomaly/inspection/setup_judge.sh)" >&2
+  echo "venv가 없다: $VENV (bash control/tire_judge/setup_judge.sh)" >&2
   exit 1
 fi
 cd "$REPO"

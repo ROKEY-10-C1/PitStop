@@ -427,7 +427,7 @@ def supply_bridge(stage):
     part = prefix+"/Span"
     xform(stage, part, (x,0,z))
     # Flat belt (2026-12-01): the rubber top is the belt surface z, no rollers in view. The outlet camera
-    # sees the same flat belt as the tyre defect training scene (tire_anomaly/scene.py).
+    # sees the same flat belt as the tyre defect training scene (isaac/tire_station/scene.py).
     box(stage, part+"/Bed", (0,0,-.030), (.67,2*half,.060), RUBBER)
     # -x edge is closed; the +x edge opens at the centre for the outlet belt.
     box(stage, part+"/Edge_0", (-.347,0,.04), (.040,2*half,.12), BRUSHED)
@@ -451,7 +451,7 @@ def supply_bridge(stage):
     ref.AddTranslateOp().Set(Gf.Vec3d(TIRE_OUTLET_X,0,z))
     for sign in (-1,1):
         # Through-beam pair under the camera centre: tyre-present trigger for the outlet camera
-        # (it streams only while the tyre is within process.INSPECT_HALF, tire_anomaly/inspection).
+        # (it streams only while the tyre is within process.INSPECT_HALF, control/tire_judge).
         box(stage, outlet+f"/OutletSensor_{sign+1}", (TIRE_OUTLET_MOUTH_X,sign*.40,z+.10),
             (.04,.04,.12), RED)
     # Top-down camera over the sensor; image up = travel direction (-x). The tyre appears above the view
@@ -994,7 +994,7 @@ def order(stage, assets, arm, data, record):
         for t in data["reloads"]:
             animate_arm(stage,arm,fasten,solve_plan(arm,FASTEN_PLAN_X,side,reload_keys(side,t)))
     for name,out in data.get("outlet_rejects",{}).items():
-        # Judged defective by the outlet camera (tire_anomaly/inspection): taken off the belt after the
+        # Judged defective by the outlet camera (control/tire_judge): taken off the belt after the
         # camera zone; the replacement for the same station is in deliveries.
         # Visibly defective (scratch / hole / wrong material, fixed per tyre id) for the outlet camera model.
         kind=outlet_defect_kind(f"car{number}/{name}#0")
@@ -1094,7 +1094,7 @@ def main():
     parser.add_argument("--inject-defect", action="store_true", help="Reject and replace first FL wheel")
     parser.add_argument("--outlet-rejects", default="",
                         help="Tyres the outlet camera judged defective: 'car1/FL#0,car2/RR#0' or a verdict "
-                             ".jsonl from tire_anomaly/inspection (lines with ok=false)")
+                             ".jsonl from control/tire_judge (lines with ok=false)")
     parser.add_argument("--random-rejects", type=float, default=0.,
                         help="Each tyre is defective (visible sidewall cut, off at the outlet, replaced) with this "
                              "probability; added to --outlet-rejects")

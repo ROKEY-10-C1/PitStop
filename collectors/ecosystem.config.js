@@ -34,7 +34,7 @@ module.exports = {
     time: true,
   }, {
     name: "tire-judge",                // 배출구 타이어 판별(YOLO) /tire_inspection/image → verdict
-    script: "tire_anomaly/inspection/run_judge.sh",
+    script: "control/tire_judge/run_judge.sh",
     interpreter: "bash",
     cwd: require("path").resolve(__dirname, ".."),
     env: ROS_ENV,
