@@ -127,7 +127,8 @@ class Amr:
             self.spawned = False
             self._visible([self.path], True)
             self._visible(self.shell(), False)
-            self._visible([parked_prim(self.k)], True)
+            # 충전 칸 모습: 1번은 처음부터 표시하지 않는다(가장 먼저 출발할 AMR, 2026-12-03 사용자 요청). 2·3번만 보인다
+            self._visible([parked_prim(self.k)], self.k != 1)
         self.write()
 
     # ---- 발행 ----
