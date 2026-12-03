@@ -20,8 +20,8 @@ from math import sqrt
 from pxr import Gf, PhysxSchema, Sdf, UsdGeom, UsdPhysics
 
 from .conveyor import collider
-from control.cell.physical_data import annulus_inertia, box_inertia
-from control.cell.process import CN7_R16
+from common.cell.physical_data import annulus_inertia, box_inertia
+from common.cell.process import CN7_R16
 from .sim_util import body, constrain, drive, mass_properties
 
 WHEEL_CENTRE_Z = .512          # wheel centre above the flange when held

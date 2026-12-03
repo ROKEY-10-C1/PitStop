@@ -47,8 +47,8 @@ if not HERE or not os.path.isdir(os.path.join(HERE, "cell_runtime")):
 REPO = os.path.dirname(HERE)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
-from control.contract import WHEELS, robot_slots  # noqa: E402  (순수 모듈)
-from control.amr_topics import amr_node, amr_prim, amr_topic  # noqa: E402  (AMR별 토픽·노드·prim, 2026-12-02)
+from common.contract import WHEELS, robot_slots  # noqa: E402  (순수 모듈)
+from common.amr_topics import amr_node, amr_prim, amr_topic  # noqa: E402  (AMR별 토픽·노드·prim, 2026-12-02)
 SCENE_DIR = os.environ.get("CN7_SCENE_DIR") or os.path.join(REPO, "isaac", "scene")
 BASE = "wheel_cell.usda"
 OVERLAY = "cell_overlay.usda"
@@ -64,9 +64,9 @@ VERSION = str(time.time())                      # 그래프 재생성 시 cell_r
 PHYSICS_TICK = "isaacsim.core.nodes.OnPhysicsStep"
 PLAYBACK_TICK = "omni.graph.action.OnPlaybackTick"
 SIM_TIME = "isaacsim.core.nodes.IsaacReadSimulationTime"
-# 로봇 칸: 이름 → (cmd 토픽, state 토픽). 이름·명령 형식은 control/contract.py.
+# 로봇 칸: 이름 → (cmd 토픽, state 토픽). 이름·명령 형식은 common/contract.py.
 # 레일 셀: 차는 B에 한 번 도킹하고, 좌우 레일마다 장착 캐리지(P+/P0)와 체결 캐리지(F/R)가 따로 움직인다.
-ROBOTS = robot_slots()                          # 장착·체결 좌우 + 레일 좌우 (control/contract.py)
+ROBOTS = robot_slots()                          # 장착·체결 좌우 + 레일 좌우 (common/contract.py)
 RAIL_Y = 2.50                                   # process.ROBOT_BASE_Y (로봇 베이스 줄)
 RAIL_X = (-4.2, 6.4)                            # 레일 길이(보이기)
 CARRIAGE_P0_X = -0.33                           # 캐리지 원점 = P0의 장착 로봇 베이스(process.MOUNT_BASE_X)
@@ -97,7 +97,7 @@ CORNERS = WHEELS
 # 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (isaac/scene_build/assets/kmp1500.urdf laser_front_left·
 # laser_rear_right 장착 자세, Gazebo AMR 사양 270°·0.5°·0.1~30 m)
 # 장면에 만드는 AMR 번호(3a: 한 대. 3b에서 (1, 2, 3)). AMR k의 토픽은 /amr_<k>/…, 그래프 노드는 amr_node(이름, k),
-# prim은 amr_prim(k) (AMR 1은 예전 이름 그대로: control/amr_topics.py)
+# prim은 amr_prim(k) (AMR 1은 예전 이름 그대로: common/amr_topics.py)
 SCENE_AMRS = (1,)
 
 
@@ -115,9 +115,9 @@ LATCHED_QOS = '{"history":"keepLast","depth":10,"reliability":"reliable","durabi
 
 
 def load_route_config():
-    """control.cell.process 값을 그래프 ScriptNode에 그대로 주입한다."""
-    from control.cell import process as cell_process
-    from control.cell.physical_data import AMR_ACCELERATION, AMR_LIFT_SPEED, AMR_SPEED_X, AMR_SPEED_Y
+    """common.cell.process 값을 그래프 ScriptNode에 그대로 주입한다."""
+    from common.cell import process as cell_process
+    from common.cell.physical_data import AMR_ACCELERATION, AMR_LIFT_SPEED, AMR_SPEED_X, AMR_SPEED_Y
 
     offset = -cell_process.AMR_LIFT_ENTRY       # URDF lift_joint = 행거 높이 - entry
     route = {

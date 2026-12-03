@@ -11,10 +11,10 @@ import numpy as np
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
 from scipy.spatial.transform import Rotation
 
-from control.cell.fitment import BOLT_ANGLES, NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
-from control.cell.robot import Arm
-from control.fasten.config import Settings
-from control.paths import FASTEN_DIR
+from common.cell.fitment import BOLT_ANGLES, NUT_SEAT, OFFSET, PITCH, WEB_THICKNESS
+from common.cell.robot import Arm
+from common.fasten.config import Settings
+from common.paths import FASTEN_DIR
 
 ASSETS = FASTEN_DIR / "assets"
 TRAVEL_HALF_WIDTH = 1.06
@@ -939,7 +939,7 @@ def author_phase_zero_home(stage, robot, side, reference_deg=None):
 class FastenCell:
     def __init__(self, stage, through):
         import omni.physx
-        from control.cell.physical_data import AMR_LIFT_MASS, AMR_MASS, BODY_MASS, WHEEL_MASS
+        from common.cell.physical_data import AMR_LIFT_MASS, AMR_MASS, BODY_MASS, WHEEL_MASS
         self.physics = omni.physx.get_physx_interface()
         self.stage = stage
         self.through = through
@@ -1048,7 +1048,7 @@ class FastenCell:
         return self.controllers[0].task.get_world_pose(self.deck, UsdGeom.XformCache())
 
     def drive_deck(self, dt):
-        from control.cell.physical_data import AMR_ACCELERATION, AMR_SPEED_X, AMR_TRACTION_COEFFICIENT
+        from common.cell.physical_data import AMR_ACCELERATION, AMR_SPEED_X, AMR_TRACTION_COEFFICIENT
         pose = self.deck_pose()
         if abs(pose.xyz[2]) > .025 or pose.rotation[2, 2] < np.cos(np.deg2rad(3.)):
             raise RuntimeError("AMR is outside the grounded chassis envelope")

@@ -47,7 +47,7 @@ def tick(db, version, config_path):
 
 def receive(db, version, config_path, name):
     rt = get_runtime(db, version, config_path)
-    from control.amr_topics import split_amr_node
+    from common.amr_topics import split_amr_node
     if split_amr_node(name)[0] == "CmdVel":                 # CmdVel(AMR 1), CmdVel_2, …
         lin = rt.io.get(name, "outputs:linearVelocity")
         ang = rt.io.get(name, "outputs:angularVelocity")

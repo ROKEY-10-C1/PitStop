@@ -1,11 +1,11 @@
 """체결 비전 합의 뒤 체결 시작 — 합의된 허브 자세로 접근 위상을 고른다(Isaac 프로세스 전용).
-순수 계산(합의·진단·중심)은 control/fasten/vision.py에 있고 비전 노드도 그것을 쓴다."""
+순수 계산(합의·진단·중심)은 common/fasten/vision.py에 있고 비전 노드도 그것을 쓴다."""
 from copy import copy
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from control.fasten import config
+from common.fasten import config
 
 
 def start_fastening(controller, target):

@@ -102,8 +102,8 @@ async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_d
     from pxr import UsdGeom
 
     from tire_station.replay_station import defect_kind, label_defects, randomize
-    from control.tire_judge.view import model_input, view_box
-    from control.tire_judge.train_yolo import CLASSES
+    from services.vision.tire_judge.view import model_input, view_box
+    from services.vision.tire_judge.train_yolo import CLASSES
 
     out = Path(os.path.expanduser(out))
     out.mkdir(parents=True, exist_ok=True)

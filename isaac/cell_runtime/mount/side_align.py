@@ -381,7 +381,7 @@ class AlignSteps:
             self.event("hub_shot", ok=False)
             return None
         import cv2
-        from control.mount.vision.wrist_estimate import USD_FROM_OPTICAL
+        from common.mount.vision.wrist_estimate import USD_FROM_OPTICAL
         rgb, depth, k, R_cam, p_cam = shot
         img = np.ascontiguousarray(np.asarray(rgb)[..., 2::-1]).copy()
         R = R_cam@USD_FROM_OPTICAL
@@ -420,7 +420,7 @@ class AlignSteps:
                 seen.append([round(float(d[v, u])*1000, 1), round(z*1000, 1)])
         meas, sdiag = None, {}
         if e is not None:
-            from control.vision_service import client as vision
+            from services.vision.vision_service import client as vision
             RG, oG = self.grip_frame()
             studs = [self._stud_local(st, i) for i in range(5)]          # 설계 스터드 패턴(허브 프레임)
             arrays = dict(depth=depth, k=k, R_cam=R_cam, p_cam=p_cam, RG=RG, oG=oG, R_GW=self.wheel_RG,

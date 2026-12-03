@@ -40,8 +40,8 @@ class PickSteps:
         wrist = getattr(self.env, "wrist", {}).get(self.label)
         if wrist is not None:
             from types import SimpleNamespace
-            from control.mount.vision.wrist_estimate import save_shot
-            from control.vision_service import client as vision
+            from common.mount.vision.wrist_estimate import save_shot
+            from services.vision.vision_service import client as vision
             RG, oG = self.grip_frame()
             shot = yield from wrist.capture_frames(RG, oG, hold=self.command)
             save_shot(shot, str(self.env.out/f"wrist_{st.name}"))

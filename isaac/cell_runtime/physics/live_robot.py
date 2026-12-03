@@ -10,11 +10,11 @@ import numpy as np
 from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics
 
 from .conveyor import collider, quaternion
-from control.cell.physical_data import CAMERA_MASS, CAMERA_SIZE, box_inertia
-from control.cell.process import RAIL_Y
+from common.cell.physical_data import CAMERA_MASS, CAMERA_SIZE, box_inertia
+from common.cell.process import RAIL_Y
 from .sim_util import body, collision, combined_properties, constrain, cube, drive, pose, reference, rotate, tensor_properties, transform, urdf_properties
-from control.paths import CELL_ASSETS
-from control.cell.live_params import FRONT_SEAT, GUIDE_EXIT, GUIDE_LEAD, GUIDE_RETREAT, REAR_SEAT, ROOT, SOURCE_POSE
+from common.paths import CELL_ASSETS
+from common.cell.live_params import FRONT_SEAT, GUIDE_EXIT, GUIDE_LEAD, GUIDE_RETREAT, REAR_SEAT, ROOT, SOURCE_POSE
 
 
 class Robot:

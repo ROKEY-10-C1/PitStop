@@ -8,7 +8,7 @@ import carb
 
 from ..robots import RobotSlot
 
-from control.contract import RAIL_POSITIONS as POSITIONS
+from common.contract import RAIL_POSITIONS as POSITIONS
 
 WAIT = ("mount_busy", "arm_not_clear", "fasten_not_clear", "spacing")   # 곧 풀리는 조건: 실패 대신 기다렸다 출발
 

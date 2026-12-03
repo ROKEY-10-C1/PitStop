@@ -1,13 +1,13 @@
 # 장착 로봇 데이터 (`data/mount/`)
 
 **Kawasaki RS080N** + **SCHUNK PHL-W 63-080-S** 트레드 클램프 장착 로봇의 물리값·티칭·설정·문서를 둔다. 제어 코드는
-`control/mount/`에 있고, 장착은 통합 셀에서만 돈다(2026-12-02, 단독 실행기 `run.py`·`cell_mount_run.py`·`cell_process.py`·
+`common/mount/`에 있고, 장착은 통합 셀에서만 돈다(2026-12-02, 단독 실행기 `run.py`·`cell_mount_run.py`·`cell_process.py`·
 `cell_mount_ros2.*`·`ros2_nodes/`와 시험 셀 `mount_test.py`·`bench/`·`config/fast.json`은 지웠다. 예전 실행은 커밋 `c5196dd` 이전에서 확인).
 
 ```bash
 ./data/mount/tools/fetch_assets.sh     # 처음 한 번: RS080N USD 받기 (커밋하지 않음)
 ./cell/run.sh --build --gui --play     # 차 전체(장착·체결·AMR): 레일 셀 통합 (기본 domain 102)
-amr/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서 (AMR은 /cmd_vel로만 움직인다)
+services/amr/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서 (AMR은 /cmd_vel로만 움직인다)
 ```
 
 AMR 도킹 오차는 차 한 대에 한 변환(차 가운데 기준 yaw + x·y·z)이다. 로봇은 기준 위치만 알고, 레이저로 찾으며 다가가기
@@ -25,7 +25,7 @@ AMR 도킹 오차는 차 한 대에 한 변환(차 가운데 기준 yaw + x·y·
 | `tools/` | 에셋 받기, USD 구조 조사 도구 |
 | `docs/troubleshooting/` | 트러블슈팅 기록과 이미지(노션 「트러블슈팅 → 장착로봇팔」 원본) |
 | `cell_mount.py` | 조립 셀 라이브 물리에 장착로봇·장착 물리를 넣는 모듈 ([`docs/CELL_INTEGRATION.md`](docs/CELL_INTEGRATION.md)) |
-| `mount_control.py` | **장착 제어 라이브러리**(코드는 `control/mount/`로 옮김, 이 파일은 호환용 연결. `cell_mount`, `cell_layout`, `params`, `scene`, `geom`도 같음. 티칭·설정·출력은 이 폴더에 남음): `CellEnv`(셀·PhysX·기록, OmniGraph용 붙이기 모드 포함)와 `MountSide`(로봇 1대, 단계별 동작). OmniGraph 레일 셀(`isaac/cell_runtime`)이 이 모듈을 직접 쓴다. 분리 직후 1단계와 이벤트까지 같음을 확인했고(TS-22), 그 뒤 집기·걸림 복구·레이저 정렬 수정이 들어감 |
+| `mount_control.py` | **장착 제어 라이브러리**(코드는 `common/mount/`로 옮김, 이 파일은 호환용 연결. `cell_mount`, `cell_layout`, `params`, `scene`, `geom`도 같음. 티칭·설정·출력은 이 폴더에 남음): `CellEnv`(셀·PhysX·기록, OmniGraph용 붙이기 모드 포함)와 `MountSide`(로봇 1대, 단계별 동작). OmniGraph 레일 셀(`isaac/cell_runtime`)이 이 모듈을 직접 쓴다. 분리 직후 1단계와 이벤트까지 같음을 확인했고(TS-22), 그 뒤 집기·걸림 복구·레이저 정렬 수정이 들어감 |
 | `docs/STUD_SPEC.md` | 허브 스터드·너트 규격, 장착 쪽과 체결 쪽 형상 비교 |
 | `config/fixed.json`, `teach/cell_fixed.json` | 고정 셀(`MOUNT_FIXED=1`: 허브 공차 0, 허브 회전각 Play마다 무작위(2026-12-02), 레이저 정렬)과 옛 티칭값(`MOUNT_PERCEPTION=teach`일 때만, 기본은 매번 측정: 타이어 회전각 무작위) |
 | `cell_layout.py`, `tools/extend_belt_end.py` | 벨트 끝 적재식 공급(연장 벨트, V 끝 스토퍼: `scene/overrides/factory.usda`) |

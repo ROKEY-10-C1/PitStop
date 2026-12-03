@@ -69,7 +69,7 @@ def test_reject_hides_real_tire_until_replacement_passes():
 
 
 def test_proxies_move_down_the_outlet():
-    from control.cell import process
+    from common.cell import process
     stage, stations, fake, live = make()
     live.step(1.0)
     p = live.proxies["car1/FL#0"]["path"]

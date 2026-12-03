@@ -3,8 +3,8 @@
 
 from pxr import UsdGeom
 
-from control.cell.fitment import OFFSET
-from control.cell.cell_config import CONFIG
+from common.cell.fitment import OFFSET
+from common.cell.cell_config import CONFIG
 
 
 def _cross(o,a,b):

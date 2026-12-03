@@ -36,7 +36,7 @@
 - **구현**: `transfer(stage_only=True)` — 집어 세운 뒤 허브 축 450 mm 바깥(타이어 안쪽 면 y ≈ 1.18 m > 차 옆면 0.91 m)에서 대기.
   도킹 뒤 `transfer`는 남은 450 → 120 mm 직선만. 후륜은 캐리지가 P0로 가는 동안 같은 동작(세우는 자세는 도착할 베이스
   기준 `base_goal`, 관절 이동만, 타이어를 가이드 위로 들어 올린 뒤(`lifted`) 캐리지 출발).
-- **계약**: `control/contract.py` `MOUNT_STEPS`에 `stage`, `transfer`는 `pick` 또는 `stage` 뒤 허용.
+- **계약**: `common/contract.py` `MOUNT_STEPS`에 `stage`, `transfer`는 `pick` 또는 `stage` 뒤 허용.
 
 ## 5. 세 번째 손가락 (타이어 아래 받침)
 

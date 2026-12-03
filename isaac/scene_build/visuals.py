@@ -313,7 +313,7 @@ class VisualAssets:
 
     def tire_instance(self, path, wheel, damaged):
         """damaged: False, True (small sidewall cut, --inject-defect) or an outlet defect kind
-        (OUTLET_DEFECTS: clearly visible to the outlet camera, control/tire_judge)."""
+        (OUTLET_DEFECTS: clearly visible to the outlet camera, services/vision/tire_judge)."""
         kind = damaged if isinstance(damaged, str) and damaged in TIRE_DEFECTS else None
         name = f"{LIB}/Tire_{wheel.inches}" + (f"_Rejected_{kind}" if kind else "_Rejected" if damaged else "")
         if not self.stage.GetPrimAtPath(name):

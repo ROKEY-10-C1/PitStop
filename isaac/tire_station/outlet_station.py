@@ -21,9 +21,9 @@ import json
 import queue
 import threading
 
-from control.tire_judge.contract import EVENT_TOPIC, IMAGE_TOPIC, VERDICT_TOPIC, OutletInspector, frame_id, parse_verdict
-from control.tire_judge import view
-from control.tire_judge.view import MAP_FOCAL, model_input
+from services.vision.tire_judge.contract import EVENT_TOPIC, IMAGE_TOPIC, VERDICT_TOPIC, OutletInspector, frame_id, parse_verdict
+from services.vision.tire_judge import view
+from services.vision.tire_judge.view import MAP_FOCAL, model_input
 
 CAMERA_PATH = "/World/TireOutletCam"
 
@@ -33,7 +33,7 @@ VIEW_KEEP = 60     # 한 타이어 10 Hz x 약 1.3 s = 13장, 판정이 늦어�
 
 def outlet_zone():
     """센서(카메라 중심) ± INSPECT_HALF 촬영 구간(x)."""
-    from control.cell.process import INSPECT_HALF, TIRE_OUTLET_MOUTH_X
+    from common.cell.process import INSPECT_HALF, TIRE_OUTLET_MOUTH_X
     return TIRE_OUTLET_MOUTH_X - INSPECT_HALF, TIRE_OUTLET_MOUTH_X + INSPECT_HALF
 
 
@@ -121,7 +121,7 @@ class OutletStation:
         """이번 장의 결함 박스 [(종류, [x0,y0,x1,y1] 모델 입력 0~1)]. 보이는 픽셀 기준(가려진 부분 제외)."""
         if self._box_annotator is None:
             return []
-        from control.tire_judge.view import view_box
+        from services.vision.tire_judge.view import view_box
         data = self._box_annotator.get_data() or {}
         rows = data.get("data") if isinstance(data, dict) else None
         labels = (data.get("info") or {}).get("idToLabels", {}) if isinstance(data, dict) else {}
@@ -188,7 +188,7 @@ class OutletStation:
             safe = name.replace("/", "_").replace("#", "_").replace("@", "_")
             label = self.label_of(tid)
             if self._box_annotator is not None:
-                from control.tire_judge.train_yolo import CLASSES
+                from services.vision.tire_judge.train_yolo import CLASSES
                 rows = [f"{CLASSES.index(k)} {(b[0] + b[2]) / 2:.6f} {(b[1] + b[3]) / 2:.6f} "
                         f"{b[2] - b[0]:.6f} {b[3] - b[1]:.6f}"
                         for k, b in self._boxes(full_w, full_h) if k in CLASSES]

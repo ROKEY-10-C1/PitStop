@@ -68,7 +68,7 @@ def main():
     car, = run(s, "/Asset")
     results.append(expect("car on its wheels, origin height m", car[2], 0., .02))
     # AMR stands on the floor; the lift drive holds the hanger at its zero (raised) position.
-    s = scene("amr/KUKA_KMP1500_AMR.usd", z=.01)
+    s = scene("services/amr/KUKA_KMP1500_AMR.usd", z=.01)
     chassis, hanger = run(s, "/Asset/Chassis", "/Asset/Hanger")
     results.append(expect("AMR chassis height m", chassis[2], 0., .01))
     results.append(expect("AMR hanger height m", hanger[2], 0., .005))

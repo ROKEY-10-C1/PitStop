@@ -11,10 +11,10 @@ from math import atan2, degrees, pi, radians, sqrt
 from pxr import Gf, PhysxSchema, Usd, UsdGeom, UsdPhysics
 
 from .conveyor import collider, quaternion
-from control.cell.physical_data import AMR_ACCELERATION, AMR_LIFT_MASS, AMR_LIFT_SPEED, AMR_MASS, AMR_SPEED_Y
-from control.cell.physical_data import AMR_TRACTION_COEFFICIENT, BODY_MASS
-from control.cell.fitment import ARCH_RADIUS
-from control.cell.process import AMR_BAY_Y, AMR_GATE_LIFT, AMR_GATE_X, AMR_LIFT_CARRY, AMR_LIFT_ENTRY, STATIONS
+from common.cell.physical_data import AMR_ACCELERATION, AMR_LIFT_MASS, AMR_LIFT_SPEED, AMR_MASS, AMR_SPEED_Y
+from common.cell.physical_data import AMR_TRACTION_COEFFICIENT, BODY_MASS
+from common.cell.fitment import ARCH_RADIUS
+from common.cell.process import AMR_BAY_Y, AMR_GATE_LIFT, AMR_GATE_X, AMR_LIFT_CARRY, AMR_LIFT_ENTRY, STATIONS
 from .sim_util import cube, vec
 
 SILL_INNER = .65          # car y where the sill starts (inboard of it the shell is at 1.5-1.6 m)

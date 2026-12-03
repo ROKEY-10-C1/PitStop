@@ -8,11 +8,11 @@ from random import Random
 
 from pxr import Gf, PhysxSchema, UsdPhysics
 
-from control.cell.cell_config import CONFIG
+from common.cell.cell_config import CONFIG
 from .sim_util import body, constrain, convex_prism, drive, mass_properties, pin, rotate
-from control.cell.fitment import BOLT_CENTERS, FLANGE_RADIUS, OFFSET, PCD, PILOT, PILOT_LENGTH, STUD_DIAMETER, STUD_PROJECTION
-from control.cell.physical_data import TIRE_MASS, annulus_inertia, box_inertia
-from control.cell.process import CN7_R16, HUB_Z
+from common.cell.fitment import BOLT_CENTERS, FLANGE_RADIUS, OFFSET, PCD, PILOT, PILOT_LENGTH, STUD_DIAMETER, STUD_PROJECTION
+from common.cell.physical_data import TIRE_MASS, annulus_inertia, box_inertia
+from common.cell.process import CN7_R16, HUB_Z
 
 PILOT_CHAMFER = (.0015, .0010)   # length, radial: 1.5 mm x ~34 deg lead-in on the pilot (drawing practice)
 STUD_CHAMFER = (.0020, .0015)    # dog point on the stud end

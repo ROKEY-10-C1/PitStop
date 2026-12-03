@@ -7,7 +7,7 @@ GUI에서 Play하는 것과 그래프·런타임 코드가 같다. 차이는 시
     ./cell/run.sh                     # 헤드리스, 필요하면 장면 빌드, 바로 Play
     ./cell/run.sh --build             # 장면·그래프 다시 빌드
     ./cell/run.sh --gui               # 창 띄우고 Play 버튼은 사람이 누름 (--play면 바로 시작)
-AMR 경로·셀 허가는 시스템 ROS 쪽 노드가 낸다: amr/run_cycle.sh (mission.py, Nav2 AMCL, 셀 시퀀서)
+AMR 경로·셀 허가는 시스템 ROS 쪽 노드가 낸다: services/amr/run_cycle.sh (mission.py, Nav2 AMCL, 셀 시퀀서)
 
 끝나는 조건(헤드리스): AMR charging(충전 칸 주차), 설비 오류, --t-max(물리 시간) 초과. 결과는 RESULT 줄(JSON).
 """

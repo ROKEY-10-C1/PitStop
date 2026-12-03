@@ -345,7 +345,7 @@ def main():
     build_wheel(src, HERE/"vehicle"/wheel); built.append("vehicle/"+wheel)
     build_car(src, HERE/"vehicle"/"Hyundai_Avante_CN7_Body.usd", wheel)
     built.append("vehicle/Hyundai_Avante_CN7_Body.usd")
-    build_amr(src, HERE/"amr"/"KUKA_KMP1500_AMR.usd"); built.append("amr/KUKA_KMP1500_AMR.usd")
+    build_amr(src, HERE/"amr"/"KUKA_KMP1500_AMR.usd"); built.append("services/amr/KUKA_KMP1500_AMR.usd")
     for item in built:
         print("wrote", item, f"{(HERE/item).stat().st_size/1e6:.1f} MB")
 

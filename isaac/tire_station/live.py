@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import random
 
-from control.tire_judge.contract import tire_id
+from services.vision.tire_judge.contract import tire_id
 from .outlet_station import CAMERA_PATH, OutletStation
 
 WHEEL_ASSET_PRIM = "/Wheel_205_55R16/Visuals"
@@ -31,7 +31,7 @@ CLOSE_AFTER_S = 5.0      # 이 차 타이어가 모두 통과한 뒤 판별 창�
 class LiveOutletInspection:
     def __init__(self, stage, stations, car=1, *, start=0.0, gap=4.2, speed=None, station=None, root=None,
                  defect_rate=0.0, defects=None, seed=None, monitor=True):
-        from control.cell import process
+        from common.cell import process
 
         self.stage = stage
         self.defect_rate = float(defect_rate)
@@ -112,7 +112,7 @@ class LiveOutletInspection:
         return self.rng.choice(CLASSES)
 
     def _z(self, x):
-        from control.cell.process import CN7_R16, belt_height
+        from common.cell.process import CN7_R16, belt_height
         return belt_height(x) + CN7_R16.width / 2
 
     def _active(self):
@@ -126,8 +126,8 @@ class LiveOutletInspection:
 
         from pxr import UsdGeom
 
-        from control.cell import process
-        from control.cell.layout import LAYOUT
+        from common.cell import process
+        from common.cell.layout import LAYOUT
 
         xf = UsdGeom.XformCache().GetLocalToWorldTransform(self.stage.GetPrimAtPath(self.stations[name].tire))
         xd, yd, zd = (float(v) for v in xf.ExtractTranslation())

@@ -19,10 +19,10 @@
 
 | 파일 | 담당 | 쓰는 곳 |
 |---|---|---|
-| [`control/cell/physical_data.py`](../control/cell/physical_data.py) | 질량(차체·바퀴·AMR·리프트), AMR 속도·크기, 컨베이어, 패드·가이드 마찰 | 라이브 셀, 에셋 생성, AMR URDF |
-| [`control/cell/fitment.py`](../control/cell/fitment.py) | 차체 치수(전장·전폭·축거·윤거), 휠·허브 맞춤 치수(PCD, 보어, 파일럿, 스터드, 오프셋) | 라이브 셀, 장면 생성 |
-| [`control/cell/process.py`](../control/cell/process.py) | 공정 위치(허브 높이, 도크 위치, 로봇 위치), 타이어 규격 `CN7_R16` | 라이브 셀, 장면, 장착 시뮬 |
-| [`control/cell/cell_config.py`](../control/cell/cell_config.py) · [`calibration.json`](../scene_build/calibration.json) | 실측 전 추정값(현가, 베어링, 타이어 강성, 센서 잡음)과 실측 방법 | 라이브 셀 |
+| [`common/cell/physical_data.py`](../common/cell/physical_data.py) | 질량(차체·바퀴·AMR·리프트), AMR 속도·크기, 컨베이어, 패드·가이드 마찰 | 라이브 셀, 에셋 생성, AMR URDF |
+| [`common/cell/fitment.py`](../common/cell/fitment.py) | 차체 치수(전장·전폭·축거·윤거), 휠·허브 맞춤 치수(PCD, 보어, 파일럿, 스터드, 오프셋) | 라이브 셀, 장면 생성 |
+| [`common/cell/process.py`](../common/cell/process.py) | 공정 위치(허브 높이, 도크 위치, 로봇 위치), 타이어 규격 `CN7_R16` | 라이브 셀, 장면, 장착 시뮬 |
+| [`common/cell/cell_config.py`](../common/cell/cell_config.py) · [`calibration.json`](../scene_build/calibration.json) | 실측 전 추정값(현가, 베어링, 타이어 강성, 센서 잡음)과 실측 방법 | 라이브 셀 |
 | [`isaac/cell_runtime/mount/params.py`](../isaac/cell_runtime/mount/params.py) · [`PARAMS_table.md`](../data/mount/PARAMS_table.md) | 장착 시뮬 값(값마다 근거 종류: 카탈로그·순정·문헌·계산·모델·추정) | 장착 단독 시뮬, 셀 통합 시 라이브 셀 값 일부를 덮어씀(`wheel_mount_sim/cell_mount.py`) |
 
 ## 1. AMR — KUKA KMP 1500 omniMove
@@ -41,7 +41,7 @@
 
 ### 물리 설정
 
-| 항목 | 라이브 셀 (`cell.py`, `carrier.py`) | 에셋 `amr/KUKA_KMP1500_AMR.usd` |
+| 항목 | 라이브 셀 (`cell.py`, `carrier.py`) | 에셋 `services/amr/KUKA_KMP1500_AMR.usd` |
 |---|---|---|
 | 몸체 | `DockedAMR` 711 kg (무게중심 z 0.23 m, 상자 관성) + `DockLift` 144 kg (무게중심 z 0.58 m) | 다관절 하나: `Chassis` 711 kg + `Hanger` 144 kg |
 | 리프트 관절 | 수직 직선 관절, 범위 −0.06 ~ +0.14 m (200 mm), 강성 1.6 MN/m, 최대 힘 (1,500+144) kg × g | `LiftJoint` 범위 −0.12 ~ 0 m (장면 애니메이션의 120 mm만 담음) |
@@ -177,7 +177,7 @@
 
 ```
 map/assets/
-├── amr/
+├── services/amr/
 │   └── KUKA_KMP1500_AMR.usd          # AMR 차대 + 차체 행거(승강)
 ├── vehicle/
 │   ├── Hyundai_Avante_CN7_Body.usd   # 차체 (허브·브레이크·현가 포함, 바퀴 장착 선택 가능)
@@ -198,7 +198,7 @@ map/assets/
 
 | 구분 | 파일 | 모델명 | 에셋에 담긴 질량 |
 |---|---|---|---|
-| AMR | `amr/KUKA_KMP1500_AMR.usd` | KUKA KMP 1500 omniMove | 차대 711 kg + 승강부 144 kg |
+| AMR | `services/amr/KUKA_KMP1500_AMR.usd` | KUKA KMP 1500 omniMove | 차대 711 kg + 승강부 144 kg |
 | 차체 | `vehicle/Hyundai_Avante_CN7_Body.usd` | 현대 아반떼 CN7 페이스리프트 G1.6 IVT | 1,196.6 kg |
 | 바퀴 | `vehicle/CN7_Wheel_205-55R16.usd` | 205/55 R16 타이어 + 6.5J × 16 휠 | 17.1 kg |
 | 카메라 | `data/fasten/assets/RealSense_D455.usd` | Intel RealSense D455 (브래킷 포함), 124 × 29 × 26 mm | 0.116 kg |
@@ -215,7 +215,7 @@ map/assets/
 
 ## 에셋별 상세
 
-### AMR — `amr/KUKA_KMP1500_AMR.usd`
+### AMR — `services/amr/KUKA_KMP1500_AMR.usd`
 
 | 항목 | 내용 |
 |---|---|

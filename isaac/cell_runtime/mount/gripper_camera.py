@@ -14,7 +14,7 @@ import sys
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-for _p in (REPO, os.path.join(REPO, "control", "mount", "vision")):   # wrist_estimate가 쓰는 wheel_mode
+for _p in (REPO, os.path.join(REPO, "common", "mount", "vision")):   # wrist_estimate가 쓰는 wheel_mode
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -36,7 +36,7 @@ def intrinsics():
     return np.array([[f, 0., (WIDTH - 1) / 2], [0., f, (HEIGHT - 1) / 2], [0., 0., 1.]])
 
 
-from control.mount.vision.wrist_estimate import USD_FROM_OPTICAL, estimate_shot  # noqa: E402  (외부 비전 노드도 쓰는 순수 계산)
+from common.mount.vision.wrist_estimate import USD_FROM_OPTICAL, estimate_shot  # noqa: E402  (외부 비전 노드도 쓰는 순수 계산)
 
 
 class D405Rig:

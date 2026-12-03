@@ -20,7 +20,7 @@
 # 터미널 1: 셀(Isaac 내장 ROS)
 ./cell/run.sh --build --gui --play                                  # 전체 공정(AMR 1대, 입고 칸 시작)
 # 터미널 2: 지도·mission·시퀀서(시스템 ROS)
-amr/run_cycle.sh --nodes-only
+services/amr/run_cycle.sh --nodes-only
 ```
 
 - 기본 domain은 102(2026-12-01 177에서 바꿈). 같은 LAN 다른 PC가 102·177을 쓰므로 혼자 시험할 때는 빈 도메인(예: 197)을 쓴다. 같은 도메인에 셀이 둘이면

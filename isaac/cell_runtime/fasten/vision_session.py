@@ -4,10 +4,10 @@ from pathlib import Path
 
 import numpy as np
 
-from control.cell.fitment import WHEELBASE, half_track
-from control.cell.layout import LAYOUT
-from control.paths import FASTEN_DIR
-from control.fasten.config import (
+from common.cell.fitment import WHEELBASE, half_track
+from common.cell.layout import LAYOUT
+from common.paths import FASTEN_DIR
+from common.fasten.config import (
     CAMERA_HEIGHT_M, DEFAULT_OBSERVATION_DISTANCE, HUB_TO_STUD_CENTER, OBSERVATION_TOOL_STAND_OFF_M, VISION_RESOLUTION,
 )
 

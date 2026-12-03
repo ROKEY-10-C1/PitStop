@@ -27,10 +27,10 @@ mounted there without a rail move, rear wheel carried back to P0).
 import sys
 from math import radians, sin, cos, sqrt
 
-from control.paths import CELL_DATA, REPO, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (control/paths.py)
+from common.paths import CELL_DATA, REPO, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (common/paths.py)
 CELL = CELL_DATA
 
-from control.cell.process import BELT_Z, CN7_R16, LINE_Y, MOUNT_BASE_X  # noqa: E402
+from common.cell.process import BELT_Z, CN7_R16, LINE_Y, MOUNT_BASE_X  # noqa: E402
 
 SCENE_DIR = REPO/"isaac"/"scene"
 
@@ -53,7 +53,7 @@ import os as _os
 FEED_TIMEOUT = 25.                         # s for the head tire to reach the stop
 
 # flat belt (rail cell): pick point in front of the mount robot at P+, same offset to its base as at P0
-from control.cell.fitment import WHEELBASE  # noqa: E402
+from common.cell.fitment import WHEELBASE  # noqa: E402
 RAIL_PICK_X = MOUNT_BASE_X+WHEELBASE+PICK_DX       # 1.89 m
 FLAT_EYE_LEAD = .006                       # eye beam this far before the stop tread: belt stops in ~6 mm (0.32 m/s,
                                            # rubber on belt ~0.8 g) and the tire centre ends near RAIL_PICK_X
@@ -101,7 +101,7 @@ def author_flat_belt(stage, pick_x):
     (레일 셀 RAIL_PICK_X, 단독 장착 벤치 MOUNT_BASE_X+PICK_DX). 보이기와 형상만 현재 편집 레이어에 쓰고, 물리(키네마틱 몸체·
     표면 속도·끝 센서)는 런타임 _EndStop._flat이 붙인다. 끝 센서가 타이어를 보면 벨트 전체가 멈춘다(끝 막이는 닿지 않음)."""
     from pxr import Gf, Sdf, Usd, UsdGeom
-    from control.cell import process as P
+    from common.cell import process as P
     end_x = pick_x - TIRE_R - FLAT_END_GAP                # 벨트 끝(-x)
     x1 = FLAT_BELT_X1
     factory = stage.GetPrimAtPath("/World/Factory")

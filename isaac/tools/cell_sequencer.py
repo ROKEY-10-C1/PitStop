@@ -29,8 +29,8 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # 저장소 루트
-from control.contract import MOUNT_STEPS, ROBOT_KINDS, SIDE_NAMES  # noqa: E402
-from control.amr_topics import AMR_COUNT, amr_topic  # noqa: E402  AMR별 /amr_<k>/ (2026-12-02)
+from common.contract import MOUNT_STEPS, ROBOT_KINDS, SIDE_NAMES  # noqa: E402
+from common.amr_topics import AMR_COUNT, amr_topic  # noqa: E402  AMR별 /amr_<k>/ (2026-12-02)
 
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 FLAGS = ("work_complete", "robots_clear", "load_retained", "route_clear")

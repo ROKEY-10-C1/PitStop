@@ -18,7 +18,7 @@ cell_runtime/            Play 중에 도는 패키지 (ScriptNode가 import)
   runtime.py             Runtime: 받은 메시지 배분 → AMR → 로봇 칸 → 발행할 노드 목록 (USD 변경은 session 레이어)
   amr_sim/               AMR 쪽: amr.py(Amr: 경로 이동·차 운반·장면 반영·발행 값 쓰기, B 물리 설비 교대), drive.py, safety.py(안전 라이다 판정, 순수), lidar.py(PhysX 라이다 2개 읽기), session_xform.py(xformOp 쓰기를 Sdf.ChangeBlock 한 번으로)
   plant.py               CellPlant: Play 뒤 physics.Cell(장착 셀·타이어 공급·AMR 위 차)을 만들고 인터록·이동·로봇 제어
-  mount/                 장착 로봇 칸과 단계(slot.py, side_*.py), 촬영 gripper_camera.py·laser_profiler.py·sensors.py (계산은 control/mount/vision)
+  mount/                 장착 로봇 칸과 단계(slot.py, side_*.py), 촬영 gripper_camera.py·laser_profiler.py·sensors.py (계산은 common/mount/vision)
   rail/slot.py           RailSlot(장착 캐리지 칸: P+/P0 이동, 체결 캐리지 F/R은 plant가 따로 이동)
   fasten/                체결 로봇 칸(slot.py), 체결(fastening.py), 비전 체결(vision_fasten.py·vision_session.py), 체결 시작 vision_capture.py
   robots.py              RobotSlot(로봇 칸 틀), FakeRobot
@@ -59,7 +59,7 @@ ROS2 브리지 lib(`exts/isaacsim.ros2.bridge/jazzy/lib`)를 **Isaac을 띄우�
 ./isaac/run.sh --isaac                            # Isaac 앱을 같은 환경으로 → isaac/scene/cell_scene.usda 열고 Play
 
 # 터미널 2: 지도·mission·시퀀서 (시스템 ROS 2 Jazzy). AMR은 mission.py의 /cmd_vel로만 움직인다
-amr/run_cycle.sh --nodes-only
+services/amr/run_cycle.sh --nodes-only
 ```
 
 공정 값(AMR·레일 속도, 발행 주기, 구동 방식)은 코드에 고정했다(2026-12-02, 설정으로 바꾸지 않음). 남은 환경변수는 실행 환경·도구용이다. "빌드"는 `--build`로 장면을 만들 때 그래프에 들어가 다시 빌드해야 바뀐다.
@@ -116,13 +116,13 @@ amr/run_cycle.sh --nodes-only
 - 안전 라이다: AMR 앞 왼쪽·뒤 오른쪽 PhysX Lidar 2개(`LidarFL`·`LidarRR`, Gazebo AMR과 같은 SICK S300 사양 270°·0.5°·0.1~30 m). 충돌체만 본다. 실행 중 충돌체가 붙는 고정 구조물 중 차가 지나가도록 설계된 것(B에 미리 선 숨은 물리 AMR·차·리프트, 받침대 기둥 `Stand_*`) 외형 안의 점은 판정에서 뺀다(2026-12-01). 시험할 때는 충돌체가 있는 물체를 GUI에서 통로에 놓는다(사람 모델은 지웠다).
 - 진행 방향(가려는 속도 방향, 게걸음이면 옆) 직사각형: 폭 = 외형(몸·행거 + 실은 차) + 양쪽 0.2 m(셀 안 출차 `cell` 0.1 m). 보호 길이 = v·0.1 + v²/(2·0.25) + 0.3 m(1 m/s에서 2.4 m), 경고 = 보호 + 1.0 m. 목표 앞에서는 v를 √(2·0.25·남은 거리)로 줄여 구역을 줄인다(목표 너머 끝벽을 안 본다). 제자리 동작(회전·리프트)은 외형 둘레 0.2 m.
 - 경고 구역 → 최고 속도 × 0.3, 보호 구역 → 0.25 m/s²로 감속해 정지, 두 구역이 1 s 비면 다시 가속. 정지 중에는 다음 단계로 넘어가지 않고, 치우면 그 자리에서 이어 간다.
-- 구역 세트(`control/cell/plan.py`): `full` 통로 주행·게이트, `cell` 셀 안 출차(옆 여유 0.1 m: 레일 로봇이 차 옆 0.14 m를 지남), `near` 칸 진입·차 집기·내려놓기·B 정차·언도크(경고 구역 없음), `idle` B 작업 대기(물리 설비 교대 중, 판정 쉼). 구역을 완전히 끄는 단계는 없다.
+- 구역 세트(`common/cell/plan.py`): `full` 통로 주행·게이트, `cell` 셀 안 출차(옆 여유 0.1 m: 레일 로봇이 차 옆 0.14 m를 지남), `near` 칸 진입·차 집기·내려놓기·B 정차·언도크(경고 구역 없음), `idle` B 작업 대기(물리 설비 교대 중, 판정 쉼). 구역을 완전히 끄는 단계는 없다.
 - 외부 일시정지 `/cell/hold`(std_msgs/Bool): `true`면 AMR은 같은 감속으로 서고, 로봇·캐리지는 하던 한 단계(이동)를 끝낸 뒤 멈춘다. 그동안 온 로봇 명령은 받아 두었다가 `false`가 오면 받은 순서대로 시작한다. 받아 두고 기다리던 명령(캐리지 대기 이동, 체결 대기)도 시작하지 않는다. 시퀀서는 일시정지 동안 응답 제한 시간을 세지 않는다.
 - 숫자(반응 시간·여유·감속 배율)는 추정값이다. SICK S300·KMP 1500 안전 구역 사양을 찾으면 출처와 함께 `cell_runtime/amr_sim/safety.py`를 바꾼다.
 
 ## 토픽
 
-내보내는 토픽(AMR 토픽은 2026-12-02부터 AMR k마다 `/amr_<k>/…`, 지금 장면은 AMR 1 한 대 — `control/amr_topics.py`):
+내보내는 토픽(AMR 토픽은 2026-12-02부터 AMR k마다 `/amr_<k>/…`, 지금 장면은 AMR 1 한 대 — `common/amr_topics.py`):
 
 | 토픽 | 타입 | 내용 |
 |---|---|---|
@@ -140,11 +140,11 @@ amr/run_cycle.sh --nodes-only
 
 받는 토픽: `/amr_1/cmd_vel`, `/amr_1/lift_cmd`, `/amr_1/state`(docked·undocked → 물리 설비 교대), `/amr_1/safety_field`, `/cell/hold`(std_msgs/Bool, true 일시정지·false 이어서), `/mount_robot/<side>/cmd`, `/fasten_robot/<side>/cmd` (`<wheel>:<step>`).
 
-- 장착: `control/contract.py` 계약(단계 `prepare`, `wait_tire`, `pick`, `transfer`, `align`, `insert`, `release`, `home`, `judge`).
+- 장착: `common/contract.py` 계약(단계 `prepare`, `wait_tire`, `pick`, `transfer`, `align`, `insert`, `release`, `home`, `judge`).
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `order`(같은 바퀴의 바로 앞 단계가 done이 아님, `prepare`는 바퀴 처음에만), `fault`, 그리고 장착 실패 사유(`pick`·`ik`·`jam`·`release`·`timeout`·`feed`).
 - 체결: side left = FL·RL, right = FR·RR. 단계 `tighten`(전륜 F, 후륜 R), `reload`(R). 순서는 `FL:tighten` → `FL:reload` → `RL:tighten`.
   실패 사유: `not_ready`, `not_docked`, `side`, `unknown_step`, `state`(순서 위반), `fault`, 그리고 컨트롤러 실패 `timeout`·`ik`·`wheel`·`path`·`magazine`·`align`·`reload`·`nut`·`control`.
-- `/amr_<k>/state`·`/amr_<k>/work_station`·`/amr_<k>/dock_pose`는 `amr/mission.py`(네임스페이스 `/amr_<k>`)가 낸다. 허가 `/wheel_cell/amr_release`(mission이 받음): `{"amr","order","cycle","station"}`이 `/amr_<k>/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
+- `/amr_<k>/state`·`/amr_<k>/work_station`·`/amr_<k>/dock_pose`는 `services/amr/mission.py`(네임스페이스 `/amr_<k>`)가 낸다. 허가 `/wheel_cell/amr_release`(mission이 받음): `{"amr","order","cycle","station"}`이 `/amr_<k>/work_station`과 같고 `work_complete`·`robots_clear`·`load_retained`·`route_clear`가 모두 true.
 - 레일(레일 셀): `/rail/<side>/cmd` `"P+:move"`·`"P0:move"` → `/rail/<side>/state` `"<pos>:move:done|fail:<r>"`. 장착 캐리지만 이 토픽을 쓰고, 체결 캐리지는 `plant.fasten_prepare()`가 F↔R로 옮긴다.
   실패 사유: `not_ready`, `moving`, `mount_busy`, `mount_at_hub`, `fasten_not_clear`, `fault`. 허브 쪽 장착 단계(transfer·align·insert·release)는 FL·FR P+, RL·RR P0에서, 체결은 전륜 F, 후륜·재장전 R에서만 받는다.
 

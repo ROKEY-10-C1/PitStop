@@ -43,7 +43,7 @@ class MountSensors:
         self.measuring = []
         for k, (side, u) in enumerate(sorted(units.items())):
             # 2026-12-01: 측정도 실제 센서로 — 손목 D405 렌더 영상(WHEEL_MODE)으로 타이어, 레이저 빔 레이캐스트로 그리퍼 안 휠과
-            # 휠–허브 상대 위치. 제어 코드(control/mount)는 env.wrist·env.laser가 있으면 정답 대신 이것만 쓴다
+            # 휠–허브 상대 위치. 제어 코드(common/mount)는 env.wrist·env.laser가 있으면 정답 대신 이것만 쓴다
             env = u.env
             if cams is not None and lasers is not None:
                 self.rigs[side] = (cams[u.label], lasers[u.label])

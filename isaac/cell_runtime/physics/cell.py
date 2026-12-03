@@ -7,14 +7,14 @@ from random import Random
 from pxr import Gf, PhysicsSchemaTools, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, UsdUtils
 
 from .conveyor import setup_factory
-from control.cell.physical_data import BODY_MASS, PAD_DYNAMIC_FRICTION, PAD_STATIC_FRICTION
-from control.cell.physical_data import box_inertia
-from control.cell.physical_data import GUIDE_DYNAMIC_FRICTION, GUIDE_STATIC_FRICTION
-from control.cell.physical_data import AMR_LIFT_MASS, AMR_MASS, AMR_SIZE
-from control.cell.process import AMR_BAY_Y, BUFFER_SLOT_X, CELL_STOPS, STATIONS
-from control.cell.layout import LAYOUT
+from common.cell.physical_data import BODY_MASS, PAD_DYNAMIC_FRICTION, PAD_STATIC_FRICTION
+from common.cell.physical_data import box_inertia
+from common.cell.physical_data import GUIDE_DYNAMIC_FRICTION, GUIDE_STATIC_FRICTION
+from common.cell.physical_data import AMR_LIFT_MASS, AMR_MASS, AMR_SIZE
+from common.cell.process import AMR_BAY_Y, BUFFER_SLOT_X, CELL_STOPS, STATIONS
+from common.cell.layout import LAYOUT
 from .sim_util import body, cube, mass_properties, material, pose, reference, transform
-from control.cell.live_params import HZ, INTERLOCK_FAULTS, MIN_RAIL_SPACING, REFERENCE, ROOT, TERMINAL_PHASES
+from common.cell.live_params import HZ, INTERLOCK_FAULTS, MIN_RAIL_SPACING, REFERENCE, ROOT, TERMINAL_PHASES
 from .carrier import Carrier
 from .live_robot import Robot
 from .station import make_station
@@ -125,10 +125,10 @@ class Cell:
         self.buffer_stands=buffer_stands(stage)
         rng=Random(seed)
         self.stations=[make_station(stage,car,name,rng.uniform(-180.,180.),sections,mats,seed) for name in STATIONS]
-        # Mount robots and mount physics (hub pins, wheel pad, ring tire) from control/mount;
+        # Mount robots and mount physics (hub pins, wheel pad, ring tire) from common/mount;
         # the layout stays as built. See isaac/cell_runtime/mount/cell_mount.py.
         from cell_runtime.mount.cell_mount import install as install_mount
-        from control.cell.process import MOUNT_BASE_X, ROBOT_BASE_Y
+        from common.cell.process import MOUNT_BASE_X, ROBOT_BASE_Y
         # mount_dx: rail cell carriages that start away from P0 (cell: P+) build the arms there
         self.mount_arms=(install_mount(stage,self.stations,MOUNT_BASE_X+mount_dx,ROBOT_BASE_Y,arms=robots)
                          if os.environ.get("CELL_MOUNT_SIM","1")!="0" else {})

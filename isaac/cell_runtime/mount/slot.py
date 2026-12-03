@@ -1,6 +1,6 @@
 """장착 로봇 칸 — mount_control.MountSide 단계를 ROS2 명령 하나씩 실행한다.
 
-토픽 계약은 control/contract.py: "<wheel>:<step>" → "<wheel>:<step>:done|fail:<reason>|busy".
+토픽 계약은 common/contract.py: "<wheel>:<step>" → "<wheel>:<step>:done|fail:<reason>|busy".
 단계:
     prepare, wait_tire, pick(측정+집기), transfer, align, insert, release(놓고 후퇴), home, judge
 허브 쪽 단계(transfer, align, insert, release)는 로봇이 그 바퀴 작업 위치에 있을 때만 받는다(plant.hub_ready):
@@ -10,7 +10,7 @@ import carb
 
 from ..robots import RobotSlot
 
-from control.contract import MOUNT_AT_HUB as AT_HUB, MOUNT_STEPS as STEPS, mount_step_allowed
+from common.contract import MOUNT_AT_HUB as AT_HUB, MOUNT_STEPS as STEPS, mount_step_allowed
 
 
 class MountRobot(RobotSlot):

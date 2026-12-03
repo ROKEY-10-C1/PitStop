@@ -1,4 +1,4 @@
-"""Put the control.mount mount robots and mount physics into the live wheel cell (isaac/scene_build/cell.py).
+"""Put the common.mount mount robots and mount physics into the live wheel cell (isaac/scene_build/cell.py).
 
 The cell layout stays as built (robot bases, pick zone, hubs, conveyors). Only mount-related physics is
 replaced by the models validated in this folder (docs/GOALS.md, params.py):
@@ -21,7 +21,7 @@ import os as _os
 
 import numpy as np
 
-from control.paths import MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (control/paths.py)
+from common.paths import MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (common/paths.py)
 
 from . import params as P  # noqa: E402
 from . import scene as S  # noqa: E402
@@ -197,7 +197,7 @@ def _wheel(stage, station, M, V):
 
 
 def install(stage, stations, base_x, base_y, arms=True):
-    """Mount physics of control.mount into the live cell. Returns {side label: paths} of the mount arms."""
+    """Mount physics of common.mount into the live cell. Returns {side label: paths} of the mount arms."""
     root = ROOT+"/MountSim"
     UsdGeom.Scope.Define(stage, root)
     M, V = _materials(stage, root)

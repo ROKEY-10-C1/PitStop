@@ -14,9 +14,9 @@ Entry point that keeps `from physics import ...` working. The code lives in:
     carrier.py      AMR carrier and dock clamps
     cell.py         the cell: build and step everything
 """
-from control.cell.live_params import *  # noqa: F401,F403
+from common.cell.live_params import *  # noqa: F401,F403
 from .sim_util import *  # noqa: F401,F403
-from control.cell.process import STATIONS  # noqa: F401
+from common.cell.process import STATIONS  # noqa: F401
 from .carrier import Carrier  # noqa: F401
 from .cell import Cell  # noqa: F401
 from .live_robot import Robot  # noqa: F401

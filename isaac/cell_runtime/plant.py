@@ -1,6 +1,6 @@
 """레일 셀 물리 설비 — 장착 로봇 2대(MountSide)·타이어 공급·AMR 위 차체(physics.Cell)와 체결 로봇 2대(FastenController).
 
-장착 제어(control/mount)·체결 제어(isaac/cell_runtime/fasten/fastening.py)를 OmniGraph 런타임에 붙인다.
+장착 제어(common/mount)·체결 제어(isaac/cell_runtime/fasten/fastening.py)를 OmniGraph 런타임에 붙인다.
 제어 로직은 여기 하나다(docs/RUNTIME_STRATEGY.md). 순서는 정하지 않는다: 외부 시퀀서가 로봇 칸 명령으로 정하고,
 여기서는 각 단계가 물리적으로 가능한지(정차 위치·완료·적재 유지)만 확인한다.
 
@@ -30,7 +30,7 @@ from .interlock import CAR_CLEAR_Y  # noqa: F401  (예전 import 경로 호환)
 _HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(_HERE))
 BIND_AFTER_STEPS = 3                  # 설비를 만든 뒤 텐서 뷰를 만들기까지 기다리는 물리 스텝
-from control.contract import WHEELS
+from common.contract import WHEELS
 
 
 def _gui():
@@ -47,7 +47,7 @@ def _gui():
 
 
 STATION = "B"                         # 차가 도킹하는 유일한 정차점
-OUTLET_INSPECT = os.environ.get("CN7_OUTLET_INSPECT", "1") != "0"   # 배출구 카메라 판별(control/tire_judge)
+OUTLET_INSPECT = os.environ.get("CN7_OUTLET_INSPECT", "1") != "0"   # 배출구 카메라 판별(services/vision/tire_judge)
 # 배출구 첫 타이어가 결함(흠집·구멍·이질 재질·변형)으로 나올 확률. 0이면 모두 정상. 시드를 주면 같은 결함이 반복된다.
 OUTLET_DEFECT_RATE = float(os.environ.get("CN7_OUTLET_DEFECT_RATE", "0.25"))
 OUTLET_DEFECT_SEED = os.environ.get("CN7_OUTLET_DEFECT_SEED") or None

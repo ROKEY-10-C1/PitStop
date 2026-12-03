@@ -13,14 +13,14 @@ import time
 
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
-from control.amr_topics import AMR_COUNT, amr_prim
+from common.amr_topics import AMR_COUNT, amr_prim
 
 REC_HZ = 30.
 SENSOR_ROOT = "/World/MountCams"
 ROOTS = ("/World/Live", "/World/LeftFastenRobot", "/World/RightFastenRobot", "/World/RailLeft", "/World/RailRight",
          "/World/ReloadedNuts")
 KINEMATIC = (*(p for k in range(1, AMR_COUNT + 1) for p in (amr_prim(k), amr_prim(k) + "/Hanger")),
-             *(f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)))   # AMR k prim은 control/amr_topics.py
+             *(f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)))   # AMR k prim은 common/amr_topics.py
 
 
 def _quat_matrix(pos, quat):

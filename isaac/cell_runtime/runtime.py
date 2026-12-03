@@ -23,7 +23,7 @@ import omni.timeline
 import omni.usd
 from pxr import Sdf, Usd
 
-from control.amr_topics import split_amr_node
+from common.amr_topics import split_amr_node
 from .amr_sim.amr import Amr
 from .feedback import Feedback
 from .graph_io import GraphIO

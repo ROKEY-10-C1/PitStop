@@ -5,8 +5,8 @@ from math import degrees
 import numpy as np
 from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
 
-from control.cell.cell_config import CONFIG
-from control.cell.live_params import ROOT
+from common.cell.cell_config import CONFIG
+from common.cell.live_params import ROOT
 
 
 def vec(v):

@@ -1,4 +1,4 @@
-"""AMR 차량 제어기 — 경로는 amr/mission.py가 /amr_1/cmd_vel·lift_cmd·state로 몬다(2026-12-01부터 유일한 구동).
+"""AMR 차량 제어기 — 경로는 services/amr/mission.py가 /amr_1/cmd_vel·lift_cmd·state로 몬다(2026-12-01부터 유일한 구동).
 
 운동학 이동이다(PhysX 힘 없음). 자세·차 위치는 session 레이어에만 쓰므로 Stop하면 되돌릴 수 있다.
 물리 설비(plant, plant.CellPlant)가 붙어 있으면 B 도킹~언도크 구간은 물리 설비로 교대한다:
@@ -17,12 +17,12 @@ from pxr import Sdf, Usd, UsdGeom
 
 from . import safety
 from .drive import CmdDrive
-from control.cell.plan import clamp, make_plan, wrap
+from common.cell.plan import clamp, make_plan, wrap
 from .session_xform import SessionXforms
 
 CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
-from control.contract import WHEELS as CORNERS
-from control.amr_topics import amr_name, amr_node, amr_prim
+from common.contract import WHEELS as CORNERS
+from common.amr_topics import amr_name, amr_node, amr_prim
 AMR = amr_prim(1)                          # AMR 1의 prim(예전 상수). 클래스 안에서는 self.path
 LIFT_OFFSET = .16
 # 행거 핀(로케이터 블록) 안쪽 면과 차 하부 커버 사이 틈: 앞뒤·좌우 각 5 mm(isaac/cell_runtime/physics/cell.py 로케이터 ±0.585 m,

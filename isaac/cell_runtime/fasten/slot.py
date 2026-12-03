@@ -8,7 +8,7 @@
 """
 import carb
 
-from control.contract import FASTEN_STEPS
+from common.contract import FASTEN_STEPS
 
 from .. import interlock
 

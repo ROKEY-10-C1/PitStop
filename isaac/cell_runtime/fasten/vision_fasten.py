@@ -95,9 +95,9 @@ def observation_pose(task, camera):
     실제 차·허브 자세는 쓰지 않는다."""
     from pxr import Gf, UsdGeom
     from cell_runtime.fasten.fastening import phase_zero_rotation
-    from control.cell.fitment import WHEELBASE, half_track
-    from control.cell.layout import LAYOUT
-    from control.fasten.config import DEFAULT_OBSERVATION_DISTANCE, HUB_TO_STUD_CENTER
+    from common.cell.fitment import WHEELBASE, half_track
+    from common.cell.layout import LAYOUT
+    from common.fasten.config import DEFAULT_OBSERVATION_DISTANCE, HUB_TO_STUD_CENTER
 
     cache = UsdGeom.XformCache()
     flange = task.prim(task.flange)
@@ -118,8 +118,8 @@ def observation_pose(task, camera):
 
 def observation_pose_hub(task):
     """진단용 공칭 허브 중심(B 도킹, LAYOUT)과 바깥 방향."""
-    from control.cell.fitment import WHEELBASE, half_track
-    from control.cell.layout import LAYOUT
+    from common.cell.fitment import WHEELBASE, half_track
+    from common.cell.layout import LAYOUT
     axle_x = WHEELBASE / 2 if task.corner.startswith("F") else -WHEELBASE / 2
     return (np.array([LAYOUT.dock_x + axle_x, task.side * half_track(axle_x), LAYOUT.work_hub_z]),
             np.array([0., float(task.side), 0.]))
@@ -137,7 +137,7 @@ class VisionFasten:
         self.annotators = []
         self.trace = {}
         self.kept = []
-        self.pending = None     # 비전 노드에 보낸 프레임(control.vision_service), 응답 오면 _apply
+        self.pending = None     # 비전 노드에 보낸 프레임(services.vision.vision_service), 응답 오면 _apply
 
     @staticmethod
     def wants(f):
@@ -229,7 +229,7 @@ class VisionFasten:
             self.fail(str(error))
 
     def _step(self, dt):
-        from control.fasten.config import MAX_OBSERVATION_FRAMES, MIN_AGREEING_FRAMES
+        from common.fasten.config import MAX_OBSERVATION_FRAMES, MIN_AGREEING_FRAMES
         f = self.f
         self.time += dt
         if self.state == "OBSERVE_MOVE":
@@ -325,7 +325,7 @@ class VisionFasten:
     # ---- 카메라 ----
     def _attach(self):
         import omni.replicator.core as rep
-        from control.fasten.config import VISION_RESOLUTION
+        from common.fasten.config import VISION_RESOLUTION
         self.release()
         self.product = rep.create.render_product(self.camera, VISION_RESOLUTION, force_new=True)
         for name in ("rgb", "distance_to_image_plane"):
@@ -335,7 +335,7 @@ class VisionFasten:
 
     def _read(self):
         from pxr import UsdGeom
-        from control.fasten.config import VISION_RESOLUTION
+        from common.fasten.config import VISION_RESOLUTION
         width, height = VISION_RESOLUTION
         rgb = np.asarray(self.annotators[0].get_data())
         depth = np.asarray(self.annotators[1].get_data(), dtype=np.float32)
@@ -350,14 +350,14 @@ class VisionFasten:
         camera = UsdGeom.Camera.Get(task.stage, path)
         lens = task.get_world_pose(path, UsdGeom.XformCache())      # link_6 PhysX 자세 기준
         rotation = lens.rotation @ np.diag([1., -1., -1.])          # USD 카메라(-Z 시선) → 광학 좌표(+Z 시선)
-        from control.fasten.vision_geometry import camera_intrinsics
+        from common.fasten.vision_geometry import camera_intrinsics
         k = camera_intrinsics(width, height, camera.GetFocalLengthAttr().Get(),
                               camera.GetHorizontalApertureAttr().Get())
         return rgb[..., :3], depth.reshape(height, width), k, rotation, lens.xyz
 
     def _estimate(self, rgb, depth, k, rotation, xyz):
         """프레임을 비전 서비스로 보낸다(통합 모드: 인식 PC 노드, CN7_VISION_REMOTE=0: 여기서 같은 함수). 결과는 _apply."""
-        from control.vision_service import client
+        from services.vision.vision_service import client
         self.kept.append((self.attempt, rgb.copy(), depth.copy(), k, None, rotation, xyz))
         self.k, self.optical_rotation = k, rotation
         f = self.f
@@ -407,8 +407,8 @@ class VisionFasten:
         """합의 실패: 허브 중심이 믿을 만하면 관측 자세를 카메라 평면에서 옮겨 다시 찍는다(단독 시험과 같은 규칙)."""
         from types import SimpleNamespace
         from pxr import UsdGeom
-        from control.fasten.config import MAX_OBSERVATION_RETRIES, OBSERVATION_MAX_SHIFT_M, OBSERVATION_MIN_SHIFT_M
-        from control.fasten.vision import observation_center
+        from common.fasten.config import MAX_OBSERVATION_RETRIES, OBSERVATION_MAX_SHIFT_M, OBSERVATION_MIN_SHIFT_M
+        from common.fasten.vision import observation_center
         self.release()
         carb.log_warn("[CellGraph] 체결 %s 비전 시도 %d 합의 실패: 프레임 %s, 중심 %d개, 판정 %s"
                       % (self.f.task.corner, self.attempt, self.log, len(self.centers),

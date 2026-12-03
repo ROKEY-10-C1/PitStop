@@ -12,7 +12,7 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 PY=${CN7_TRAIN_PY:-$HOME/anomaly_venv/bin/python}
 RUNS=${CN7_YOLO_RUNS:-$HOME/yolo_runs}
 SDG=${CN7_SDG_DATA:-$HOME/tire_sdg_run/output/run_v2}       # 없으면 SDG 없이 맵 촬영 데이터로만 추가 학습
-BASE=${CN7_BASE_MODEL:-$REPO/control/tire_judge/models/yolo11s_mapcap3/weights/best.pt}
+BASE=${CN7_BASE_MODEL:-$REPO/services/vision/tire_judge/models/yolo11s_mapcap3/weights/best.pt}
 BG=$HOME/map_bg/images                                       # 맵 정상 사진(1~3번째 수집분), 라벨 없음
 CAP=${CN7_CAP_DIR:-$HOME/map_cap_v3}                         # 이번 촬영(무작위 결함 덮기 + 실사 대응 무늬)
 OLD=${CN7_CAP_OLD:-$HOME/map_cap}                            # 1차 촬영(빌드에 구운 고정 모양 결함). 시험에만 쓴다
@@ -51,13 +51,13 @@ if [ "${STAGE:-capture}" = "train" ]; then
   for item in "${RUNS_LIST[@]}"; do
     m=${item%%:*}; n=${item#*:}
     say "학습 시작 $n (기준 $m, SDG ${DATA[*]:-없음}, 배경 ${BGA[*]:-없음}, ${EX[*]})"; t0=$(date +%s)
-    (cd "$REPO" && "$PY" -B control/tire_judge/train_yolo.py "${DATA[@]}" --out "$RUNS" --model "$m" --epochs "$EPOCHS" \
+    (cd "$REPO" && "$PY" -B services/vision/tire_judge/train_yolo.py "${DATA[@]}" --out "$RUNS" --model "$m" --epochs "$EPOCHS" \
         --batch 16 --name "$n" "${BGA[@]}" "${EX[@]}") >> "$LOG" 2>&1
     say "학습 끝 $n rc=$? $(( $(date +%s) - t0 ))s"
     MS+=(--model "$RUNS/$n/weights/best.pt")
   done
   for d in "${TESTS[@]}"; do
-    (cd "$REPO" && "$PY" -B control/tire_judge/eval_map.py --images "$d/test/images" "${MS[@]}" "${CMP[@]}" \
+    (cd "$REPO" && "$PY" -B services/vision/tire_judge/eval_map.py --images "$d/test/images" "${MS[@]}" "${CMP[@]}" \
         --out "$HOME/${TAG}_eval_$(basename "$d").md") >> "$LOG" 2>&1
   done
   say "PIPELINE DONE rc=$?"

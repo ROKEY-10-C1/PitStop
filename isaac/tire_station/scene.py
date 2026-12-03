@@ -21,8 +21,8 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from control.cell import process  # noqa: E402
-from control.cell.layout import LAYOUT  # noqa: E402
+from common.cell import process  # noqa: E402
+from common.cell.layout import LAYOUT  # noqa: E402
 
 # YOLO 클래스 순서. 정상 프레임은 빈 라벨 파일로 둔다(오탐 학습 방지).
 CLASSES = ("scratch", "hole", "wrong_material", "deformation")

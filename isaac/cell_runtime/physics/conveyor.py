@@ -4,9 +4,9 @@ from math import degrees
 
 from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
 
-from control.cell.layout import LAYOUT
-from control.cell.physical_data import ROLLER_RATED_SPEED, ROLLER_TORQUE, tube_properties
-from control.cell.process import PICK_X, FEED_START_X, LINE_Y, REJECT_GATE_HALF, REJECT_X
+from common.cell.layout import LAYOUT
+from common.cell.physical_data import ROLLER_RATED_SPEED, ROLLER_TORQUE, tube_properties
+from common.cell.process import PICK_X, FEED_START_X, LINE_Y, REJECT_GATE_HALF, REJECT_X
 
 FACTORY="/World/Factory"
 START_AHEAD=.76

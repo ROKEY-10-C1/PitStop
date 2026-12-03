@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from control.paths import FASTEN_DIR, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (control/paths.py)
+from common.paths import FASTEN_DIR, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (common/paths.py)
 
 VMAX = np.array([3.1416, 3.1416, 2.7925, 3.2289, 2.8798, 4.8869])   # URDF joint speed limits (rad/s)
 LO = np.array([-3.14, -1.83, -2.70, -6.28, -2.53, -6.28])
@@ -128,7 +128,7 @@ def _late_imports():
     from pxr import Gf, PhysicsSchemaTools, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics
     sys.dont_write_bytecode = True
     from cell_runtime import physics
-    from control.cell import process
+    from common.cell import process
     from . import cell_layout
     from . import params
     from . import scene

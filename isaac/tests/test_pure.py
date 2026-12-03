@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from control.cell.plan import clamp, make_plan, wrap  # noqa: E402
+from common.cell.plan import clamp, make_plan, wrap  # noqa: E402
 from cell_runtime.robots import FakeRobot, parse_cmd  # noqa: E402
 
 ROUTE = {
@@ -81,8 +81,8 @@ def test_plan_reports():
 
 
 def test_contract_names():
-    """그래프 칸·시퀀서·로봇 칸이 같은 계약(control/contract.py)을 쓴다."""
-    from control import contract as C
+    """그래프 칸·시퀀서·로봇 칸이 같은 계약(common/contract.py)을 쓴다."""
+    from common import contract as C
     from cell_runtime import robots                  # mount.py·rail.py는 carb(Isaac)를 import해 여기서 못 읽는다
     slots = C.robot_slots()
     assert sorted(slots) == ["fasten_left", "fasten_right", "mount_left", "mount_right", "rail_left", "rail_right"]
