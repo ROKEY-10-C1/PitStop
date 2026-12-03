@@ -1,13 +1,15 @@
-# CN7 B→C 너트 체결 시험
+# CN7 통합 셀 너트 체결
 
 ## 실행
 
-체결은 통합 셀에서만 돈다(2026-12-02, 단독 실행기 `main.py`·모니터 `monitor.py`·최적화 `optimization/`는 지웠다. 예전 실행은 커밋 `c5196dd` 이전에서 확인).
+통합 셀에서 장착·체결·AMR 공정을 실행한다. 예전 B→C 단독 시험 코드는 커밋 `c5196dd`에서 확인한다.
 
 ```bash
 ./omnigraph/run.sh --build --gui --play     # 셀(Isaac 내장 ROS)
 amr_nav/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서(시스템 ROS)
 ```
+
+체결 전용 반복 시험은 [`bench/`](bench/README.md)에서 실행한다. 통합 셀의 장면·제어·기본 설정을 불러와 B의 허브에 휠을 미리 놓고 체결 명령을 보낸다. 저장소 루트에서 `./wheel_fasten_sim/bench/bench.sh --runs 1 --corners all`로 전륜·재장전·후륜을 확인할 수 있다. 이전 시험 산출물은 [근거 자료 목록](../EVIDENCE_STATUS.md)을 참고한다.
 
 첫 관측 위치는 B 도킹의 설계 위치와 차축·윤거·허브 높이에서 계산한다. 실제 허브 위치는 손목 D455 RGB·Depth 관측으로 추정한다.
 
@@ -15,9 +17,9 @@ amr_nav/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission�
 
 ## 공정과 모듈
 
-좌우 체결 로봇은 차량 쪽을 향한 수평 진입축과 World +Z를 향한 소켓 1(`Axis_1`)을 공통 HOME 기준으로 사용한다. FK로 구한 기존 플랜지 위치를 기준으로 IK를 풀고, 물리 시작 전에 USD 관절 상태와 Drive 목표를 같은 각도로 기록한다. 통합 체결은 첫 접근 전에 기존 PARK를 경유한다. 손목 카메라는 HOME에서 0° 위상을 유지하며 관측점으로 이동한 뒤 검출한 스터드에 맞춰 접근한다. Isaac Sim GUI에서 통합 USD를 직접 열 경우 `./omnigraph/run.sh --build`로 장면을 갱신한다.
+좌우 체결 로봇은 차량 쪽을 향한 수평 진입축과 World +Z를 향한 소켓 1(`Axis_1`)을 공통 HOME 기준으로 사용한다. FK로 구한 기존 플랜지 위치를 기준으로 IK를 풀고, 물리 시작 전에 USD 관절 상태와 Drive 목표를 같은 각도로 기록한다. 비전 체결은 HOME에서 0° 위상을 유지하며 바로 관측점으로 이동하고, 검출한 스터드에 맞춰 접근한다. 참값 기반 진단 실행에서는 첫 접근 전에 PARK를 경유한다. Isaac Sim GUI에서 통합 USD를 직접 열 경우 `./omnigraph/run.sh --build`로 장면을 갱신한다.
 
-`fastening.py`는 공통 상태 머신과 모션, `vision.py`는 촬영과 프레임 합의, `vision_session.py`는 손목 D455·브래킷 장착을 담당한다. 관측 거리는 `config.py`에서 0.26 m로 설정한다. `assets/`에는 로봇·헤드·D455 모델이 있고 `modeling/`에는 소형 헤드 모델 생성이 있다. 소형 헤드 USD는 기존 `wheel_fasten.usda`를 기반 레이어로 사용한다.
+`fastening.py`는 공통 상태 머신과 모션, `vision.py`는 프레임 합의와 체결 목표 계산, `vision_session.py`는 손목 D455·브래킷 장착을 담당한다. 관측 거리는 `config.py`에서 0.26 m로 설정한다. `assets/`에는 로봇·헤드·D455 모델이 있고 `modeling/`에는 소형 헤드 모델 생성이 있다. 소형 헤드 USD는 기존 `wheel_fasten.usda`를 기반 레이어로 사용한다.
 
 통합 셀은 로봇별 컨트롤러의 `request_fasten(corner)`, `request_reload()`, `result()`를 사용한다. 초기 체결을 외부에서 시작하려면 `autostart=False`로 생성한다. 통합 셀도 손목 D455로 체결한다(`omnigraph/cell_runtime/vision_fasten.py`): 장면 생성(`omnigraph/build_cell_graph.py` → `author_wrist_camera`)이 손목 D455·브래킷(`vision_session.setup_observation`)을 체결 로봇 두 대에 달고, 런타임은 `link_6` 아래 손목 카메라(UsdGeom.Camera, 이름에 Color가 든 것 우선)를 찾아 쓰며, 관측 자세는 그 카메라의 실제 장착 위치에서 계산한다(광축이 체결 축과 1° 넘게 어긋나면 실패). 카메라가 없으면 참값으로 넘어가지 않고 `fail:vision`. 컨트롤러가 SETTLE에서 접근하기 직전에 공칭 허브(B 도킹) 앞 관측 자세로 옮겨 GUI가 그린 RGB-D 프레임으로 3프레임 합의한 뒤 `vision.start_fastening`으로 넘긴다. 합의 실패는 허브 중심 보정으로 최대 2회 재관측하고, 그래도 안 되면 그 체결을 `fail:vision`으로 끝낸다. 렌더하지 않는 실행이거나 예전 참값 체결이 필요하면 `CN7_FASTEN_VISION=0`. 물리 단위는 m·s이고 내부 각도는 rad, USD 드라이브는 deg·deg/s, USD 쿼터니언은 wxyz 순서다. 체결 로봇 6관절 드라이브 게인은 `modeling/build_compact.py`의 `ARM_DRIVE_STIFFNESS`·`ARM_DRIVE_DAMPING`(가속도형 Kp 14000·Kd 46.89, ωn 896 rad/s·ζ 1.5) 한 곳에서 정하고 `wheel_fasten_compact.usda`에 덮어쓴다. `RS080N.usdc` 원래 값(Kp 3500·Kd 130, ζ 8.3)은 팔이 지령보다 약 2 mm 늦게 따라가 안착 오차가 0.6 mm대였고, 바꾼 뒤 같은 시드 전륜 10코너에서 0.09 mm로 줄었다(2026-12-02).
 
@@ -56,7 +58,7 @@ amr_nav/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission�
 
 시간은 Isaac Sim의 물리 시간이다. 전체 공정은 **23.47초(33.8%)** 단축됐다. 개선 전 수치는 당시 GUI·헤드리스 로그에서 확인했으며, 개선 후 수치는 헤드리스 시험 결과다.
 
-개선 전 전체 B→C 버전은 독립 커밋으로 확인되지 않았다. 촬영할 때는 별도 작업 디렉터리에서 `30afe7b`의 **FL 단독 수직 경유·PARK 복귀**를 보여주고, 현재 버전으로 **B→C 개선 동선**을 보여줄 수 있다. FL 단독 영상은 69.50초 기준 시험과 구분한다. 이전 전체 동선을 다시 구성해 촬영할 경우 영상에 ‘개선 전 동선 재현’으로 표시한다.
+개선 전 전체 B→C 버전은 독립 커밋으로 확인되지 않았다. 촬영할 때는 별도 작업 디렉터리에서 `30afe7b`의 **FL 단독 수직 경유·PARK 복귀**를 보여주고, `0619568`의 **B→C 개선 동선**을 보여줄 수 있다. FL 단독 영상은 69.50초 기준 시험과 구분한다. 이전 전체 동선을 다시 구성해 촬영할 경우 영상에 ‘개선 전 동선 재현’으로 표시한다.
 
 ### 개선 전 단계별 시험
 

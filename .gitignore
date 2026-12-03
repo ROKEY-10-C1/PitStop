@@ -49,6 +49,7 @@ tire_anomaly/output/
 wheel_mount_sim/bench/output/
 wheel_fasten_sim/benchmark_results/
 wheel_fasten_sim/spindle_benchmark_results/
+wheel_fasten_sim/bench/results/
 
 # 실행 로그
 *.log
