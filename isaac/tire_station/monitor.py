@@ -112,8 +112,8 @@ class InspectionMonitor:
                 except Exception:
                     pass
         self.viewport = None
-        # 자리: 로봇팔 카메라·레이저 창과 같은 2×2 칸(isaac/cell_runtime/mount/sensors.grid). 카메라 창은 카메라 열 위 칸,
-        # 패널은 레이저 열 두 칸 높이. 셀 밖(단독 실행)에서는 예전처럼 자리를 정하지 않는다.
+        # 자리: 로봇팔 카메라·레이저 창과 같은 2×2 칸(isaac/cell_runtime/mount/sensors.grid). 카메라 창은 오른쪽 열 위 칸,
+        # 패널은 그 아래 칸(세로로 쌓음). 셀 밖(단독 실행)에서는 예전처럼 자리를 정하지 않는다.
         grid = None
         try:
             from cell_runtime.mount.sensors import grid as _grid
@@ -122,8 +122,10 @@ class InspectionMonitor:
             pass
         if grid is not None:
             px_cam, px_panel, y_top, w, h = grid
-            size = (w, h)
-            self.TEXT_SIZE = (w - 20, self.TEXT_SIZE[1])
+            cam_h = 260                     # 오른쪽 열: 카메라 260 + 패널 나머지(2칸 높이 안에서)
+            size = (w, cam_h)
+            panel_h = 2 * h - cam_h
+            self.TEXT_SIZE = (w - 20, max(120, panel_h - 200))
         try:
             from omni.kit.viewport.utility import create_viewport_window
             kw = {} if grid is None else {"position_x": px_cam, "position_y": y_top}
@@ -138,12 +140,12 @@ class InspectionMonitor:
         self.text_provider = ui.ByteImageProvider()
         self.window = ui.Window(PANEL_WINDOW, width=610, height=640)
         if grid is not None:
-            self.window.position_x, self.window.position_y = px_panel, y_top
-            self.window.width, self.window.height = w, 2 * h + 8
+            self.window.position_x, self.window.position_y = px_panel, y_top + cam_h + 8
+            self.window.width, self.window.height = w, panel_h
         with self.window.frame:
             with ui.VStack(spacing=4):
                 # 마지막 불량 사진(+ 문제 부분 빨간 박스)을 가운데에 둔다
-                ui.ImageWithProvider(self.provider, height=280, alignment=ui.Alignment.CENTER,
+                ui.ImageWithProvider(self.provider, height=190 if grid is not None else 280, alignment=ui.Alignment.CENTER,
                                      fill_policy=ui.IwpFillPolicy.IWP_PRESERVE_ASPECT_FIT)
                 ui.ImageWithProvider(self.text_provider, width=self.TEXT_SIZE[0], height=self.TEXT_SIZE[1])
         self.window.focus()
