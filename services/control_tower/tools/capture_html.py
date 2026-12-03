@@ -1,6 +1,6 @@
 """로컬 HTML 파일을 Qt WebEngine으로 열어 PNG로 저장한다(화면 없이 offscreen).
 
-    QT_QPA_PLATFORM=offscreen system_monitor/.venv/bin/python services/control_tower/tools/capture_html.py <html> <png> [너비] [높이]
+    QT_QPA_PLATFORM=offscreen venvs/app/bin/python services/control_tower/tools/capture_html.py <html> <png> [너비] [높이]
 """
 import sys
 from pathlib import Path
