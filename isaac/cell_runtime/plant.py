@@ -46,9 +46,53 @@ def _gui():
         return False
 
 
+class _ActionWatch:
+    """AMR 상태(/amr_1/status)에서 stage가 running이 되면 started를 켠다(amr_task action이 들어와 일을 시작한 때).
+    ROS가 없으면 감지하지 못하므로 failed를 켜 호출 쪽이 예전처럼 바로 시작하게 한다."""
+
+    def __init__(self):
+        self.started = False
+        self.failed = False
+        try:
+            import threading
+
+            import rclpy
+            from rclpy.executors import SingleThreadedExecutor
+            from std_msgs.msg import String
+
+            if not rclpy.ok():
+                os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))
+                rclpy.init()
+            self.node = rclpy.create_node("cell_action_watch")
+            self.node.create_subscription(String, ACTION_STATUS_TOPIC, self._on_status, 10)
+            self.executor = SingleThreadedExecutor()
+            self.executor.add_node(self.node)
+            threading.Thread(target=self.executor.spin, daemon=True).start()
+        except Exception as error:
+            carb.log_warn("[CellGraph] action 감지 불가, Play 직후 타이어 배출: %r" % (error,))
+            self.failed = True
+
+    def _on_status(self, msg):
+        try:
+            if json.loads(msg.data).get("stage") == "running":
+                self.started = True
+        except ValueError:
+            pass
+
+    def close(self):
+        try:
+            self.executor.shutdown()
+            self.node.destroy_node()
+        except Exception:
+            pass
+
+
 STATION = "B"                         # 차가 도킹하는 유일한 정차점
 OUTLET_INSPECT = os.environ.get("CN7_OUTLET_INSPECT", "1") != "0"   # 배출구 카메라 판별(services/vision/tire_judge)
 # 배출구 첫 타이어가 결함(흠집·구멍·이질 재질·변형)으로 나올 확률. 0이면 모두 정상. 시드를 주면 같은 결함이 반복된다.
+# 첫 차 타이어 배출을 Play 직후가 아니라 AMR 작업(amr_task action)이 시작될 때 한다(2026-12-03 사용자). 0이면 예전처럼 Play 직후.
+OUTLET_ON_ACTION = os.environ.get("CN7_OUTLET_ON_ACTION", "1") != "0"
+ACTION_STATUS_TOPIC = "/amr_1/status"   # services/amr/mission.py가 2 Hz로 내는 JSON, stage == "running"이면 action 진행 중
 OUTLET_DEFECT_RATE = float(os.environ.get("CN7_OUTLET_DEFECT_RATE", "0.25"))
 OUTLET_DEFECT_SEED = os.environ.get("CN7_OUTLET_DEFECT_SEED") or None
 VIS_DIAG = float(os.environ.get("CN7_VIS_DIAG", "0") or 0)   # >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그
@@ -102,6 +146,7 @@ class CellPlant:
         self.freeze_pending = False
         self.inspection = None            # 배출구 판별(LiveOutletInspection), bind 직후(첫 차)나 activate에서 만든다
         self.inspect_car = 0
+        self.action_seen = None           # amr_task 시작 감지기(_ActionWatch), 첫 차 배출을 기다리는 동안만 있다
         self.fasten_log = os.environ.get("CN7_FASTEN_LOG")
         self.fasten_log_state = {}
 
@@ -234,7 +279,7 @@ class CellPlant:
             self.fasten[side] = controller
             if self.fasten_log:
                 controller.run_down_evidence = self._spindle_recorder(side, controller)
-        from .fasten.vision_fasten import VisionFasten           # 손목 D455 비전 체결(CN7_FASTEN_VISION=0이면 참값)
+        from .fasten.vision_fasten import VisionFasten           # 손목 D455 비전 체결
         gui = _gui()
         self.vision = {side: VisionFasten(f, self.env.DT, gui=gui) for side, f in self.fasten.items()}
         self.stations = {s.name: s for s in env.cell.stations}
@@ -425,7 +470,10 @@ class CellPlant:
         self.phase = STATION
         self.record_fasten("cell_phase", phase=STATION)
         carb.log_warn("[CellGraph] B 도킹: 물리 설비로 교대")
-        if self.inspection is None:                         # 첫 차는 Play 직후(bind) 이미 시작했다
+        if self.action_seen is not None:                    # action 감지를 못 한 채 B에 닿았다: 감지기를 닫고 바로 시작
+            self.action_seen.close()
+            self.action_seen = None
+        if self.inspection is None:                         # 첫 차는 action 시작 때 이미 시작했다
             self._start_inspection()
 
     # ---- 배출구 판별 (isaac/tire_station/live.py) ----
@@ -452,6 +500,13 @@ class CellPlant:
             self.inspection = None
 
     def _inspection_tick(self):
+        watch = self.action_seen
+        if watch is not None and self.inspection is None and (watch.started or watch.failed):
+            self.action_seen = None
+            watch.close()
+            carb.log_warn("[CellGraph] amr_task 시작 감지: 타이어 4개 배출 시작" if watch.started else
+                          "[CellGraph] action 감지 실패: 타이어 배출 시작")
+            self._start_inspection()
         if self.inspection is None:
             return
         try:
@@ -755,8 +810,12 @@ class CellPlant:
                     with Usd.EditContext(self.stage, self.layer):
                         self.bind()
                         if self.inspection is None and self.phase != "done":
-                            # Play하면 바로 타이어가 1F 배출구에서 나와 판별을 거쳐 B1 자리로 간다(2026-12-01 사용자)
-                            self._start_inspection()
+                            # 첫 차 타이어는 amr_task action이 시작되면 1F 배출구에서 나와 판별을 거쳐 B1 자리로 간다
+                            # (2026-12-01 Play 직후 → 2026-12-03 action 시작 때, CN7_OUTLET_ON_ACTION=0이면 Play 직후)
+                            if OUTLET_ON_ACTION and OUTLET_INSPECT:
+                                self.action_seen = _ActionWatch()
+                            else:
+                                self._start_inspection()
                 except Exception as error:
                     import traceback
                     traceback.print_exc()
