@@ -368,7 +368,11 @@ class Amr:
         if not self.spawned:
             moving = any(abs(v) > 1e-6 for v in (getattr(self.drive, "cmd", None) or ()))
             if lift_cmd is None and not moving:
-                self.write()                        # 시작점 자세 발행만
+                # 출발점 자세와 라이다 스캔은 계속 낸다: 스캔이 없으면 AMCL이 위치를 못 내고 mission이 주문 서버를 열지
+                # 않아 첫 명령이 영영 안 온다(2026-12-03 실측, guard()를 건너뛰어 /scan_*가 사라졌다)
+                if 0. < dt <= .1 and self.lidars is not None and self.safety.due(dt):
+                    self.dirty.update(self.scan_nodes)
+                self.write()
                 return
             self.spawn()
         if lift_cmd is not None:
