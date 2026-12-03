@@ -34,7 +34,8 @@ bash setup.sh judge      # 판별 venv(torch 수 GB, GPU 있는 PC)
 
 ```bash
 deactivate 2>/dev/null          # 켜 둔 venv가 있으면 끈다
-export CN7_ROS_DOMAIN=102       # 기본 102. 운영 노드(collector 등)와 같게 맞춘다
+export CN7_ROS_DOMAIN=103       # 기본 103. 운영 노드(collector 등)와 같게 맞춘다
+# 도메인 바꾸기: pm2 서비스는 services/set_domain.sh <번호>, Isaac은 CN7_ROS_DOMAIN=<번호> isaac/run.sh --build(그래프에 구워짐)
 
 # 통합 셀 한 번에: Isaac + Nav2 + mission + 시퀀서 + 주문 디스패처, 주문 1건 후 결과 출력
 services/amr/run_cycle.sh [--no-build] [--t-max 600] [--orders "CN7-001 CN7-002"]

@@ -4,7 +4,7 @@
 //   확인: systemctl is-enabled pm2-$USER   (enabled여야 재부팅 뒤에도 3개 노드가 올라온다)
 // 시작 순서: pm2에는 의존 선언이 없다. collector는 DB 연결이 끊기면 스스로 끝나고(collector.py) 아래 백오프로 다시 켜지므로
 //   DB(systemd postgresql)가 늦게 떠도 따로 기다릴 필요가 없다. cn7-vision·tire-judge는 DB를 쓰지 않는다.
-const ROS_DOMAIN = "103";              // 운영 셀(10.10.0.2) 도메인 — 셀이 바꾸면 여기 한 곳만 고치고 pm2 delete/start
+const ROS_DOMAIN = process.env.CN7_ROS_DOMAIN || "103";   // 운영 셀 도메인. 바꿀 때는 services/set_domain.sh <번호>
 const ROS_ENV = { ROS_DOMAIN_ID: ROS_DOMAIN };
 module.exports = {
   apps: [{

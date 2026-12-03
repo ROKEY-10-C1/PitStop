@@ -8,4 +8,4 @@ export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-103}" PYTHONUNBUFFERED=1
 # 공용 app venv(bash setup.sh app).
 PY="${CN7_COLLECTOR_PY:-$PWD/venvs/app/bin/python}"
 [ -x "$PY" ] || PY=/usr/bin/python3
-exec "$PY" -m collectors.collector "$@"
+exec "$PY" -m services.collectors.collector "$@"
