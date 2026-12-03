@@ -15,8 +15,28 @@ while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shi
 export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-103}"
 LOG="${CN7_AMR_LOG:-$HOME/cn7_amr_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
 pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+set -m   # 백그라운드 작업마다 별도 프로세스 그룹: Ctrl+C가 자식에게 직접 가지 않으니 cleanup이 그룹 단위로 정리한다
+CLEANED=
+cleanup() {  # 그룹 전체(ros2 launch·python 자식 포함)에 INT → 대기 → TERM → KILL 순으로 끝낸다. 한 번만 실행
+    [ -n "$CLEANED" ] && return; CLEANED=1; trap '' INT TERM
+    local p sig i alive
+    echo; echo "종료 정리 중..."
+    for sig in INT TERM KILL; do
+        for p in "${pids[@]}"; do kill -"$sig" -- "-$p" 2>/dev/null || true; done
+        for i in $(seq 1 10); do   # 최대 5 s 대기
+            alive=
+            for p in "${pids[@]}"; do kill -0 -- "-$p" 2>/dev/null && alive=1; done
+            [ -z "$alive" ] && break; sleep 0.5
+        done
+        [ -z "$alive" ] && break
+    done
+    pkill -f "services/amr/scan_merge.py" 2>/dev/null || true
+    wait 2>/dev/null || true
+    echo "종료 완료"
+}
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [ -n "$ISAAC" ]; then
     "$REPO/isaac/run.sh" $BUILD --t-max "$TMAX" > "$LOG/isaac.log" 2>&1 & pids+=($!)
