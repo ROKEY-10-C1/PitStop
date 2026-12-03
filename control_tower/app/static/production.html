@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 생산 실적</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .bars { display: flex; flex-direction: column; gap: 6px; }
+  .bar-row { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .bar-row .lb { flex: 0 0 48px; color: var(--sub); }
+  .bar-row .tr { flex: 1 1 auto; height: 16px; background: var(--well); border-radius: 4px; position: relative; }
+  .bar-row .tr i { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 3px; }
+  .bar-row .vl { flex: 0 0 120px; text-align: right; color: var(--sub); }
+  .hours { display: flex; align-items: flex-end; gap: 6px; height: 150px; }
+  .hours .h { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+  .hours .st { width: 100%; display: flex; flex-direction: column-reverse; border-radius: 3px; overflow: hidden; }
+  .hours .lb { font-size: 14px; color: var(--dim); }
+  .bottom { flex: 1 1 auto; min-height: 0; }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div style="display: flex; justify-content: space-between; align-items: center">
+    <div class="tabs" id="period">
+      <button data-p="today" class="on" type="button">오늘</button>
+      <button data-p="7d" type="button">최근 7일</button>
+      <button data-p="all" type="button">전체</button>
+    </div>
+    <span class="muted" id="src">중앙 DB · runs · step_results</span>
+  </div>
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">완료</span><span id="kDone" class="val">—</span><span class="sub">결과 성공인 실행</span></div>
+    <div class="kpi"><span class="lbl">중단</span><span id="kStop" class="val">—</span><span class="sub">중단·고장으로 끝난 실행</span></div>
+    <div class="kpi"><span class="lbl">성공률</span><span id="kRate" class="val">—</span><span class="sub">끝난 실행 기준</span></div>
+    <div class="kpi"><span class="lbl">평균 사이클</span><span id="kMean" class="val">—</span><span id="kMeanSub" class="sub">성공 실행 · sim s</span></div>
+    <div class="kpi"><span class="lbl">최근 사이클</span><span id="kLast" class="val">—</span><span class="sub">마지막 성공 실행</span></div>
+  </section>
+  <div class="row" style="flex: 0 0 auto">
+    <section class="card" style="flex: 2 1 0"><h2>최근 실행 사이클 시간 <span class="note">끝난 실행 20건 · 초록 성공 · 빨강 중단·고장</span></h2><div id="recent" class="bars"></div></section>
+    <section class="card" style="flex: 1 1 0"><h2>시간대별 실행 <span class="note">시작 시각 기준</span></h2><div id="hours"></div></section>
+  </div>
+  <section class="card bottom"><h2>실행 이력 <span class="note">최근 40건 · 중단 실행은 멈춘 곳(재시도 제외 마지막 실패, 없으면 마지막 기록 단계)</span></h2><div id="hist" class="scroll"></div></section>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, mmss, table, empty, pill } = CT;
+let period = "today";
+const sec = (v) => (v == null ? "—" : `${v.toFixed(1)} s`);
+const TONE = { ok: "ok", aborted: "fault", fault: "fault" };
+
+function render(d) {
+  if (d.error) {
+    for (const id of ["kDone", "kStop", "kRate", "kMean", "kLast"]) $(id).textContent = "—";
+    $("recent").innerHTML = $("hours").innerHTML = "";
+    $("hist").innerHTML = empty("DB를 읽지 못했습니다: " + d.error);
+    return;
+  }
+  const k = d.kpi;
+  $("kDone").textContent = `${k.done} 대`;
+  $("kStop").textContent = `${k.stopped} 회`;
+  $("kStop").className = "val" + (k.stopped ? " t-fault" : "");
+  $("kRate").textContent = k.rate == null ? "—" : `${k.rate} %`;
+  $("kMean").textContent = sec(k.mean_cycle_s);
+  $("kMeanSub").textContent = k.best_cycle_s == null ? "성공 실행 · sim s" : `가장 짧은 ${sec(k.best_cycle_s)}`;
+  $("kLast").textContent = sec(k.last_cycle_s);
+  const max = Math.max(1, ...d.recent.map((r) => r.total_s || 0));
+  $("recent").innerHTML = d.recent.length ? d.recent.slice(0, 8).map((r) => `<div class="bar-row"><span class="lb num">#${r.run_no}</span>
+    <span class="tr"><i style="width:${(100 * (r.total_s || 0)) / max}%;background:var(--${r.raw === "ok" ? "ok" : "fault"})"></i></span>
+    <span class="vl num">${sec(r.total_s)}</span></div>`).join("") : empty("이 기간에 끝난 실행이 없습니다");
+  const hmax = Math.max(1, ...d.hours.map((h) => h.ok + h.bad));
+  $("hours").innerHTML = d.hours.length ? `<div class="hours">${d.hours.map((h) => `<div class="h">
+      <div class="st" style="height:${(100 * (h.ok + h.bad)) / hmax}%"><i style="flex:${h.ok};background:var(--ok)"></i><i style="flex:${h.bad};background:var(--fault)"></i></div>
+      <span class="lb num">${String(h.h).padStart(2, "0")}시 · ${h.ok}/${h.ok + h.bad}</span></div>`).join("")}</div>` : empty("기록 없음");
+  $("hist").innerHTML = d.history.length ? table(["실행", "차량 · 주문", "시작", "사이클", "결과", "멈춘 곳"],
+    d.history.map((r) => [`#${r.run_no}`, `${r.vehicle == null ? "—" : esc(r.vehicle) + "번 차"} · ${esc(r.order_id ?? "—")}`,
+      r.started_at ? r.started_at.slice(5, 16).replace("T", " ") : "—", sec(r.total_s),
+      pill(r.result, TONE[r.raw] || "none"), esc(r.stopped ?? "")]), [3]) : empty("이 기간에 실행이 없습니다");
+}
+
+async function load() {
+  try { render(await CT.get(`/api/production?period=${period}`)); } catch (e) { render({ error: String(e) }); }
+}
+$("period").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  period = b.dataset.p;
+  for (const x of $("period").children) x.className = x === b ? "on" : "";
+  load();
+};
+CT.start();
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>

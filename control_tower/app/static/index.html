@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 종합 관제</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">전체 공정 상태</span><span id="kOverall" class="val">—</span><span id="kOverallSub" class="sub">—</span></div>
+    <div class="kpi"><span class="lbl">현재 주문</span><span id="kOrder" class="val">—</span><span id="kStage" class="sub">—</span></div>
+    <div class="kpi"><span class="lbl">완료 사이클</span><span id="kDone" class="val">0 대</span><span class="sub">이 화면을 켠 뒤 · 주문 기록 기준</span></div>
+    <div class="kpi"><span class="lbl">공정 성공률</span><span id="kRate" class="val">—</span><span class="sub">종료한 주문 기준</span></div>
+    <div class="kpi"><span class="lbl">활성 장애</span><span id="kAlerts" class="val">0 건</span><span id="kAlertsSub" class="sub">—</span></div>
+  </section>
+
+  <div class="mid">
+    <div class="col">
+      <section class="side" id="mount_left"></section>
+      <section class="side" id="fasten_left"></section>
+    </div>
+    <section class="map">
+      <div class="maphead"><span>셀 배치 · <span id="mapTitle">차량 없음</span></span><span class="muted small legend"><b title="장착 캐리지 전륜 장착 위치(베이스 x 2.39 m)">P+</b> 전륜 장착 · <b title="장착 캐리지 타이어 집기·후륜 장착 위치(x −0.33 m)">P0</b> 후륜 장착 · <b title="체결 캐리지 전륜 체결 위치(x 4.99 m)">F</b> 전륜 체결 · <b title="체결 캐리지 후륜 체결·너트 재장전 위치(x 2.27 m)">R</b> 후륜 체결·재장전 · 점선 = 목표</span></div>
+      <svg id="cell" viewBox="0 0 560 400" role="img" aria-label="셀 배치: 차량 세로, 전륜 위"></svg>
+      <div class="amrs" id="amrs"></div>
+    </section>
+    <div class="col">
+      <section class="side" id="mount_right"></section>
+      <section class="side" id="fasten_right"></section>
+    </div>
+  </div>
+
+  <section class="progress" id="chips"></section>
+
+  <footer class="foot">
+    <span id="fRos" class="dot none">ROS 2</span>
+    <span id="fHold" class="dot none">일시정지 상태</span>
+    <span id="fEvent" class="muted ev">최근 사건 없음</span>
+  </footer>
+</div>
+<script src="common.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

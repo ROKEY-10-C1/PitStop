@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CN7 중앙관제 · 품질 관리</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .wheels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .wh { background: var(--surf2); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; }
+  .wh .nm { font-size: 18px; font-weight: 700; display: flex; justify-content: space-between; }
+  .wh .ln { font-size: 14px; color: var(--sub); display: flex; justify-content: space-between; }
+  .stack { display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--well); }
+  .stack i { display: block; }
+  .legend { display: flex; gap: 14px; font-size: 14px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+</style>
+</head>
+<body>
+<div class="pg">
+  <header id="top"></header>
+  <div style="display: flex; justify-content: space-between; align-items: center">
+    <div class="tabs" id="period">
+      <button data-p="today" class="on" type="button">오늘</button>
+      <button data-p="7d" type="button">최근 7일</button>
+      <button data-p="all" type="button">전체</button>
+    </div>
+    <span class="muted">중앙 DB · wheel_results · tire_inspections · step_results</span>
+  </div>
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">바퀴 합격률</span><span id="kWheel" class="val">—</span><span id="kWheelSub" class="sub">장착·체결 둘 다 완료</span></div>
+    <div class="kpi"><span class="lbl">타이어 불량 배출률</span><span id="kTire" class="val">—</span><span id="kTireSub" class="sub">배출구 카메라 판정</span></div>
+    <div class="kpi"><span class="lbl">판별 시간 초과</span><span id="kTimeout" class="val">—</span><span class="sub">판정 없이 통과(timeout)</span></div>
+    <div class="kpi"><span class="lbl">작업 실패</span><span id="kFail" class="val">—</span><span class="sub">재시도 응답(not_at_pick 등) 제외</span></div>
+  </section>
+  <div class="row" style="flex: 0 0 auto">
+    <section class="card" style="flex: 1 1 0"><h2>바퀴 위치별 결과 <span class="note">장착 · 체결 · 평균 완료 시간</span></h2><div id="wheels" class="wheels"></div></section>
+    <section class="card" style="flex: 1 1 0"><h2>타이어 판별 <span class="note">위치별 정상 · 불량 · 시간 초과</span></h2>
+      <div class="legend"><span style="--c: var(--ok)">정상</span><span style="--c: var(--fault)">불량 배출</span><span style="--c: var(--stall)">시간 초과</span></div>
+      <div id="stations" style="display: flex; flex-direction: column; gap: 10px"></div></section>
+    <section class="card" style="flex: 1 1 0"><h2>실패 원인 <span class="note">많은 순</span></h2><div id="fails" class="scroll"></div></section>
+  </div>
+  <section class="card" style="flex: 1 1 auto; min-height: 0"><h2>최근 타이어 판별 <span class="note">최근 60건 · NG 프레임 = 불량으로 본 장 수 / 전체</span></h2><div id="tires" class="scroll"></div></section>
+</div>
+<script src="common.js"></script>
+<script>
+const { $, esc, table, empty, pill } = CT;
+let period = "today";
+const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(0)} %` : "—");
+const STEP_KO = { pick: "파지", tighten: "체결", judge: "장착 판정", insert: "삽입", align: "정렬", docked_to_fault: "도킹 후 고장" };
+const TONE = { pass: "ok", reject: "fault", timeout: "stall" };
+
+function render(d) {
+  if (d.error) {
+    for (const id of ["kWheel", "kTire", "kTimeout", "kFail"]) $(id).textContent = "—";
+    $("wheels").innerHTML = $("stations").innerHTML = $("fails").innerHTML = "";
+    $("tires").innerHTML = empty("DB를 읽지 못했습니다: " + d.error);
+    return;
+  }
+  const k = d.kpi;
+  $("kWheel").textContent = k.wheel_ok_rate == null ? "—" : `${k.wheel_ok_rate} %`;
+  $("kWheelSub").textContent = `바퀴 ${k.wheels}개 · 장착·체결 둘 다 완료`;
+  $("kTire").textContent = k.tire_reject_rate == null ? "—" : `${k.tire_reject_rate} %`;
+  $("kTireSub").textContent = `판별 ${k.tires}건 · 배출구 카메라`;
+  $("kTimeout").textContent = `${k.timeouts} 건`;
+  $("kTimeout").className = "val" + (k.timeouts ? " t-stall" : "");
+  $("kFail").textContent = `${k.hard_fails} 건`;
+  $("kFail").className = "val" + (k.hard_fails ? " t-fault" : "");
+  $("wheels").innerHTML = d.wheels.map((w) => {
+    const ok = Math.min(w.mounted, w.fastened), tone = !w.n ? "none" : ok === w.n ? "ok" : "stall";
+    return `<div class="wh"><div class="nm"><span>${w.wheel}</span><span class="num t-${tone}">${pct(ok, w.n)}</span></div>
+      <div class="ln"><span>장착</span><span class="num">${w.mounted}/${w.n}</span></div>
+      <div class="ln"><span>체결</span><span class="num">${w.fastened}/${w.n}</span></div>
+      <div class="ln"><span>평균 완료</span><span class="num">${w.mean_s == null ? "—" : w.mean_s.toFixed(0) + " s"}</span></div>
+      <div class="ln" title="타이어가 픽업점에 오기 전 장착 명령을 다시 보낸 횟수(not_at_pick)가 대부분"><span>재전송 평균</span><span class="num">${w.retries.toFixed(1)}</span></div></div>`;
+  }).join("");
+  $("stations").innerHTML = d.stations.map((s) => {
+    const n = s.pass + s.reject + s.timeout;
+    return `<div><div style="display:flex;justify-content:space-between;font-size:15px"><b>${s.station}</b>
+      <span class="num muted">${s.pass} · ${s.reject} · ${s.timeout}</span></div>
+      <div class="stack">${n ? `<i style="flex:${s.pass};background:var(--ok)"></i><i style="flex:${s.reject};background:var(--fault)"></i><i style="flex:${s.timeout};background:var(--stall)"></i>` : ""}</div></div>`;
+  }).join("");
+  const rows = d.fails.map((f) => [`${esc(f.device)} ${esc(f.wheel === "-" ? "" : f.wheel)}`, esc(STEP_KO[f.step] || f.step), `<span class="num">${esc(f.code)}</span>`, f.n]);
+  $("fails").innerHTML = (rows.length ? table(["장치", "단계", "코드", "건"], rows, [3]) : empty("작업 실패 없음"))
+    + (d.retries.length ? `<div class="muted" style="font-size:14px;margin-top:8px">재시도 응답(알람 아님): ${d.retries.map((r) => `${esc(r.device)} ${esc(r.code)} ${r.n}회`).join(" · ")}</div>` : "");
+  $("tires").innerHTML = d.tires.length ? table(["시각", "차량", "위치", "시도", "판정", "점수", "NG 프레임", "모델"],
+    d.tires.map((t) => [t.at ? t.at.slice(5, 19).replace("T", " ") : "—", t.vehicle == null ? "—" : `${t.vehicle}번 차`, t.station, t.attempt,
+      pill(t.decision, TONE[t.raw] || "none"), t.score == null ? "—" : t.score.toFixed(2), t.ng ?? "—", `<span class="muted">${esc(t.model)}</span>`]), [3, 5, 6])
+    : empty("이 기간에 판별 기록이 없습니다");
+}
+
+async function load() {
+  try { render(await CT.get(`/api/quality?period=${period}`)); } catch (e) { render({ error: String(e) }); }
+}
+$("period").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  period = b.dataset.p;
+  for (const x of $("period").children) x.className = x === b ? "on" : "";
+  load();
+};
+CT.start();
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>

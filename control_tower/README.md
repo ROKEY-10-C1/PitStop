@@ -2,6 +2,8 @@
 
 기존 `system_monitor/`는 그대로 두고 이 폴더에서 관제를 다시 설계한다. 기존 모니터의 위젯·파서(`rail_observer.py`, `db_view.py`, `actuator_web/`)는 지우지 않고 필요할 때 import하거나 옮겨 쓴다.
 
+용어(P+·P0·F·R, 가조립, 정체 등)는 [관제 용어집](GLOSSARY.md), 실시간 시험판은 [app/README.md](app/README.md).
+
 ## 샘플 데이터로 화면 보기
 
 [관제 UI 시안](prototype/index.html)을 브라우저에서 열면 된다. 저장소 루트에서 `python3 -m http.server 8765 --bind 127.0.0.1 --directory control_tower/prototype`를 실행한 뒤 `http://127.0.0.1:8765/`로 접속해도 된다.
