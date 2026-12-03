@@ -18,4 +18,4 @@
 - 관제·모니터링 재설계는 `services/control_tower/`에서 한다(2026-12-02). 왜 필요한지, 기존 화면 분석, 방향(화면은 새로, 데이터 엔진은 재사용)은 [관제 재설계](services/control_tower/README.md)에 있다. 기존 `system_monitor/`는 새 화면이 같은 기능을 갖출 때까지 수정하지 않는다.
 - [근거 자료 위치](docs/EVIDENCE_STATUS.md)는 체결 발표용 로그·지표·캡처를 조회하거나 새 근거를 확보하는 작업에서만 필요한 부분을 읽는다. 일반 작업 시작 시에는 읽지 않는다. 새 근거를 확보하면 경로와 실행 메타데이터를 갱신한다.
 - 실행과 실행 안내에는 로컬 Bash의 수업용 설정을 우선 활용한다. 시스템 ROS 2 Jazzy는 `ros_set`, 기본 Isaac Sim GUI는 `isaac`, Standalone Python은 `isaac_python`, 내장 Jazzy 라이브러리 경로 설정은 `isaac_ros`를 사용한다. 프로젝트 런처가 해당 환경을 준비하면 런처를 사용한다. 시스템 ROS와 Isaac Sim 내장 ROS는 별도 터미널에서 사용하고, ROS 통신에는 도메인·RMW·Fast DDS 설정은 기존 Bash 환경에서 상속한다.
-- AMR 주행 좌표(2026-12-03): 출발점~B 직전, B 출발~충전 칸은 마커·재위치·정밀 맞춤 없이 월드 좌표(AMCL)로만 간다(`plan.py`의 `world` 플래그). 마커 `fine_dock`은 B 정차에서만 쓴다.
+- AMR 주행 좌표(2026-12-03): 출발점~게이트 직전, B 출발~충전 칸은 마커·재위치·정밀 맞춤 없이 월드 좌표(AMCL)로만 간다(`plan.py`의 `world` 플래그). 게이트부터 B 정차까지는 월드 좌표를 쓰지 않고(마커·재위치), 마커 `fine_dock`은 B 정차에서만 쓴다.

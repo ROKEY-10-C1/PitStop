@@ -52,7 +52,7 @@ def make_plan(r):
         step("이송 높이", slot, "carry", field="near", lift_tol=lift_gap(r, "carry", "stand", .02)),
         step("입고 통로 복귀", aisle, "carry"),
         step("입고 통로 회전", aisle_fwd, "carry"),
-        step("게이트", gate, "work"),
+        step("게이트", gate, "work", world=False),
         *cell,
         step("전방 출차", (r["exit_x"], 0., 0.), "carry", field="cell"),
         step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),
