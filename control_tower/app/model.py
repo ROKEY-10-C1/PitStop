@@ -13,7 +13,7 @@ from cn7_common.contract import SIDE_WHEELS, robot_slots
 
 # 정체 기준(sim s): 명령을 보낸 뒤 이 시간 안에 응답이 없으면 정체. 값은 이 한 곳에서만 고친다.
 STALL_LIMIT_S = {
-    "prepare": 15, "wait_tire": 120, "pick": 30, "stage": 30, "transfer": 20, "align": 20, "insert": 20,
+    "prepare": 15, "wait_tire": 120, "pick": 30, "stage": 30, "transfer": 20, "align": 50, "insert": 20,
     "release": 15, "home": 15, "judge": 10, "tighten": 90, "reload": 60, "move": 45, "frail": 30,
 }
 STALL_DEFAULT_S = 60
