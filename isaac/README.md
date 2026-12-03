@@ -50,7 +50,7 @@ Tick(OnPhysicsStep) ─┬→ Clock
 - ScriptNode 하나는 실행 출력을 한 번에 1개만 켤 수 있다 → 발행 여부는 bool 출력 `tx_X` + `Branch`로 정한다.
 - **generic ROS2Publisher는 처음 두 번 실행될 때 발행하지 않는다**(Isaac 5.1, execOut 횟수로 확인). 그래서 Runtime이 시작 두 스텝에 모든 발행 노드를 빈 값으로 실행해 둔다. 이전에는 노드마다 첫 두 메시지(`picked`, 첫 로봇 응답 등)가 사라졌다.
 - Isaac 5.1 ScriptNode는 모든 스크립트를 **같은 전역 이름공간**에서 실행한다. 노드별 값(role 등)은 `compute()` 함수 기본값에 묶는다.
-- Isaac 파이썬은 소스가 바뀌어도 예전 `__pycache__`를 읽는다. `node.py`가 빌드 VERSION이 바뀌면 캐시를 지우고 다시 import한다. `control/fasten/fastening.py`를 고쳤으면 Isaac을 다시 띄운다(다시 읽지 않음).
+- Isaac 파이썬은 소스가 바뀌어도 예전 `__pycache__`를 읽는다. `node.py`가 빌드 VERSION이 바뀌면 캐시를 지우고 다시 import한다. `isaac/cell_runtime/fasten/fastening.py`를 고쳤으면 Isaac을 다시 띄운다(다시 읽지 않음).
 
 ## 실행
 

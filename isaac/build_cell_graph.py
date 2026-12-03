@@ -396,7 +396,7 @@ def author_flat_belt(stage):
     """레일 셀 공급 벨트: 롤러·V 정지판 대신 일체형 평벨트. 정지점은 P+ 장착 로봇 앞(cell_layout.RAIL_PICK_X).
     만드는 코드는 공용 cell_layout.author_flat_belt(단독 장착 벤치도 같은 평벨트를 쓴다, 2026-11-30)."""
     sys.path.insert(0, REPO)
-    from control.mount import cell_layout as L
+    from cell_runtime.mount import cell_layout as L
     L.author_flat_belt(stage, L.RAIL_PICK_X)
 
 
@@ -458,7 +458,7 @@ def author_fasten(stage):
         stage.DefinePrim(path).GetReferences().AddReference(rel, path)
         if not stage.GetPrimAtPath(path + ("/link_6" if "Robot" in path else "")):
             raise RuntimeError("체결 장면 참조 실패: " + path)
-    from control.fasten import author_phase_zero_home
+    from cell_runtime.fasten.fastening import author_phase_zero_home
     for side, label in ((1, "Left"), (-1, "Right")):
         author_phase_zero_home(stage, f"/World/{label}FastenRobot", side)
     # 손목 D455(통합 비전 체결, 2026-12-01): 단독 비전 체결과 같은 배치. 물리 전에 달아야 link_6 충돌체로 함께 읽힌다

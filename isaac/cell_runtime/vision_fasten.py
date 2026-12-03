@@ -1,4 +1,4 @@
-"""통합 셀 체결 로봇의 손목 D455 비전 체결 — 단독 시험(control/fasten/vision_session.py)과 같은 관측·합의.
+"""통합 셀 체결 로봇의 손목 D455 비전 체결 — 단독 시험(isaac/cell_runtime/fasten/vision_session.py)과 같은 관측·합의.
 
 체결 컨트롤러(FastenController)가 SETTLE에서 접근 경로를 만들기 직전에 이 칸이 넘겨받는다:
     OBSERVE_MOVE  공칭 허브(B 도킹, LAYOUT) 앞 관측 자세로 이동(손목 D455 광축 = 체결 축, 위상 0°)
@@ -35,8 +35,7 @@ def author_wrist_camera(stage, robot, side, scene_dir):
     (광축 = 체결 축, 렌즈가 관측 자세에서 스터드 중심 0.26 m 앞). D455 참조는 장면 폴더 기준 상대 경로로 쓴다."""
     from types import SimpleNamespace
     from pxr import Sdf
-    from control import fasten  # noqa: F401  ("fastening" 모듈 등록)
-    from control.fasten import vision_session
+    from cell_runtime.fasten import vision_session
 
     def prim(path):
         p = stage.GetPrimAtPath(path)
@@ -95,7 +94,7 @@ def observation_pose(task, camera):
     바깥, 위상 0°. 렌즈 위치는 맵에 달린 카메라에서 읽는다(단독 시험은 이 자리에 맞춰 카메라를 단다).
     실제 차·허브 자세는 쓰지 않는다."""
     from pxr import Gf, UsdGeom
-    from control.fasten.fastening import phase_zero_rotation
+    from cell_runtime.fasten.fastening import phase_zero_rotation
     from control.cell.fitment import WHEELBASE, half_track
     from control.cell.layout import LAYOUT
     from control.fasten.config import DEFAULT_OBSERVATION_DISTANCE, HUB_TO_STUD_CENTER
@@ -375,7 +374,7 @@ class VisionFasten:
 
     def _apply(self, pending):
         """비전 결과 → 프레임 기록·허브 중심·표본, 합의되면 (허브 Pose, 스터드 끝) 반환."""
-        from control.fasten.fastening import Pose
+        from cell_runtime.fasten.fastening import Pose
         out = pending.value()
         rec = out["record"]
         frame_record = {

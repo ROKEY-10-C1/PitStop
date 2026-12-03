@@ -185,8 +185,8 @@ station:
 
 다시 계산하려면:
 ```bash
-./scene_build/handover.sh                                  # 기본: 깊이 6, 0.3 mm / 시드 42 7 123 2024 / 10초
-./scene_build/handover.sh --depths-mm 6 --seeds 42 --seconds 20
+(삭제됨, 2026-12-03) handover.sh                                  # 기본: 깊이 6, 0.3 mm / 시드 42 7 123 2024 / 10초
+(삭제됨, 2026-12-03) handover.sh --depths-mm 6 --seeds 42 --seconds 20
 ```
 
 ---

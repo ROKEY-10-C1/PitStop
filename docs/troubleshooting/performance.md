@@ -78,4 +78,4 @@
   실시간으로 보는 것은 **녹화 후 재생**(물리 결과 그대로, 화면만 1배)으로 분리한다.
 - **현실 값과 시뮬 모델 값을 나눈다**: 위치·공차·힘·순서·그리퍼 구조·속도는 현실로 가져가는 값(시뮬 사정으로 바꾸지 않음),
   접촉 여유·충돌체 분할·절전·드라이브 감쇠·레이어 처리는 PhysX 전용 값. 시뮬에서만 생기는 현상은 모델 쪽에서 고친다
-  (`control/mount/params.py`의 값별 출처 표기 `catalogue/estimate/model/derived`를 기준으로 정리할 것).
+  (`isaac/cell_runtime/mount/params.py`의 값별 출처 표기 `catalogue/estimate/model/derived`를 기준으로 정리할 것).

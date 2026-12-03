@@ -33,7 +33,7 @@ PITCH = float(os.environ.get("MOUNT_PROFILE_PITCH_MM", ".05")) / 1000
 Z_SIGMA = float(os.environ.get("MOUNT_PROFILE_Z_SIGMA_MM", ".002")) / 1000
 PAD_FRONT_Z = .060                  # 휠 로컬: 결합면 패드 앞면(원점에서)
 BORE_R = .0671 / 2
-PILOT_END_R = .06694 / 2 - .001    # 도면: 허브 파일럿 끝면 반경(Ø66.94 − 끝 모따기 1 mm, control/mount/cell_mount._hub)
+PILOT_END_R = .06694 / 2 - .001    # 도면: 허브 파일럿 끝면 반경(Ø66.94 − 끝 모따기 1 mm, isaac/cell_runtime/mount/cell_mount._hub)
 
 
 def _pad_depth(hit, dist):

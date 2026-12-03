@@ -28,7 +28,7 @@ PCD = .1143
 FACE_DIAMETER = .0094  # checked against the tip-cap mesh on startup
 SEAT_MOUTH_DIAMETER = .0224
 HUB_TO_STUD_CENTER = (0., 0., .076)  # Hub Prim coordinates, not projection from the mating face
-# Vision evaluation limits mirror control.fasten.fastening.Settings for ALIGN/ENGAGE.
+# Vision evaluation limits mirror cell_runtime.fasten.fastening.Settings for ALIGN/ENGAGE.
 FASTEN_ENTRY_ERROR_M = .0007
 FASTEN_AXIS_ERROR_DEG = .5
 FASTEN_PATTERN_ERROR_DEG = .5
@@ -88,7 +88,7 @@ def image_qos():
 
 
 # ---- WHEEL_MODE (장착 로봇, 2026-11-30): 벨트 위에 바깥면을 위로 누운 타이어를 위 카메라로 본다 ----
-# 기하는 시뮬레이션 휠(control/mount/params.py, visual_pose_sim README의 조합 USD 확인값)과 같다.
+# 기하는 시뮬레이션 휠(isaac/cell_runtime/mount/params.py, visual_pose_sim README의 조합 USD 확인값)과 같다.
 LUG_HOLE_DIAMETER = .0134          # 체결 구멍(너트 시트 목 아래로 관통)
 CENTRE_BORE = .0671
 WHEEL_WEB_FRONT_Z = .060           # 휠 로컬: 웹 앞면(바깥, 위를 향함) / 너트 시트 목 / 후면 결합면

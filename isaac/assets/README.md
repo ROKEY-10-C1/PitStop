@@ -23,7 +23,7 @@
 | [`control/cell/fitment.py`](../control/cell/fitment.py) | 차체 치수(전장·전폭·축거·윤거), 휠·허브 맞춤 치수(PCD, 보어, 파일럿, 스터드, 오프셋) | 라이브 셀, 장면 생성 |
 | [`control/cell/process.py`](../control/cell/process.py) | 공정 위치(허브 높이, 도크 위치, 로봇 위치), 타이어 규격 `CN7_R16` | 라이브 셀, 장면, 장착 시뮬 |
 | [`control/cell/cell_config.py`](../control/cell/cell_config.py) · [`calibration.json`](../scene_build/calibration.json) | 실측 전 추정값(현가, 베어링, 타이어 강성, 센서 잡음)과 실측 방법 | 라이브 셀 |
-| [`control/mount/params.py`](../control/mount/params.py) · [`PARAMS_table.md`](../data/mount/PARAMS_table.md) | 장착 시뮬 값(값마다 근거 종류: 카탈로그·순정·문헌·계산·모델·추정) | 장착 단독 시뮬, 셀 통합 시 라이브 셀 값 일부를 덮어씀(`wheel_mount_sim/cell_mount.py`) |
+| [`isaac/cell_runtime/mount/params.py`](../isaac/cell_runtime/mount/params.py) · [`PARAMS_table.md`](../data/mount/PARAMS_table.md) | 장착 시뮬 값(값마다 근거 종류: 카탈로그·순정·문헌·계산·모델·추정) | 장착 단독 시뮬, 셀 통합 시 라이브 셀 값 일부를 덮어씀(`wheel_mount_sim/cell_mount.py`) |
 
 ## 1. AMR — KUKA KMP 1500 omniMove
 
@@ -79,7 +79,7 @@
 
 장착 시뮬을 셀에 통합하면(`CELL_MOUNT_SIM` 기본 켜짐) 오른쪽 열의 값으로 덮어씁니다. 끄려면 `CELL_MOUNT_SIM=0`.
 
-| 항목 | 셀 원래 값 (`corner.py`, `cell_config.py`) | 장착 시뮬 통합 후 (`control/mount/params.py`) | 근거 |
+| 항목 | 셀 원래 값 (`corner.py`, `cell_config.py`) | 장착 시뮬 통합 후 (`isaac/cell_runtime/mount/params.py`) | 근거 |
 |---|---|---|---|
 | 허브 질량 | 6.5 kg | 같음 | 추정 |
 | 너클 질량 | 11 kg | 같음 | 추정 |
@@ -104,7 +104,7 @@
 | 스터드·너트 | M12 × 1.5, 공칭 체결 토크 107–127 N·m | 순정 | [현대차 매뉴얼](https://ownersmanual.hyundai.com/full_webhelp/CN7/2025/en_GN/idf379ca53e75.html) |
 | 볼트 구멍 | Ø13.4 mm, 너트 시트 입구 Ø22.4 mm | 모델 (CN7 도면 없음) | `fitment.py` |
 | 장착면(웹) 두께 | 14 mm (보어 길이 최악 경우) | 모델 | `fitment.py` |
-| 허브 쪽 보어 모따기 | 1.5 mm × 45° | 추정 | `control/mount/params.py` |
+| 허브 쪽 보어 모따기 | 1.5 mm × 45° | 추정 | `isaac/cell_runtime/mount/params.py` |
 | 질량 | **17.1 kg** = 타이어 8.0 + 림 9.1 | 카탈로그 + 문헌 | 림 9.1 kg은 wheel-size.com 한 곳의 값(검증 안 됨, 하중 쪽으로 보수적) |
 
 ### 허브 맞춤 치수 (차량 쪽)
@@ -184,7 +184,7 @@ map/assets/
 │   └── CN7_Wheel_205-55R16.usd       # 타이어 + 휠(림) 한 벌
 ├── images/                           # 이 문서의 그림
 ├── build_assets.py / build_assets.sh # 장면에서 에셋을 다시 뽑아내는 스크립트
-└── check_assets.py / check_assets.sh # 물리 동작 시험
+└── check_assets.py # 물리 동작 시험
 ```
 
 이미 있던 것은 새로 만들지 않고 그대로 씁니다.
@@ -261,7 +261,6 @@ car.GetVariantSet("wheels").SetVariantSelection("mounted")
 ```bash
 ./scene_build/build.sh        # 장면을 먼저 최신으로 (형상·치수를 바꿨을 때만)
 ./map/assets/build_assets.sh     # 장면에서 에셋을 다시 뽑기
-./map/assets/check_assets.sh     # CPU PhysX 동작 시험
 ```
 
 `build_assets.py`는 장면 루트를 열어 주문 `CN7_001`(공정 시작 전 자세)과 공용 메시(`/AssetLibrary`)에서 형상을 복사하고, `physical_data.py`의 질량·관절·충돌을 붙입니다. 장면을 고친 뒤 다시 돌리면 에셋도 같이 바뀝니다. 파일을 손으로 고치면 다음 생성 때 덮어써지니, 바꿀 내용은 스크립트에 넣어 주세요.

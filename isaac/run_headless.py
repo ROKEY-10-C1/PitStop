@@ -80,7 +80,7 @@ stage = ctx.get_stage()
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 from pxr import Usd
-from control.fasten import PARK_ATTR, author_phase_zero_home
+from cell_runtime.fasten.fastening import PARK_ATTR, author_phase_zero_home
 
 with Usd.EditContext(stage, stage.GetSessionLayer()):
     for side, label in ((1, "Left"), (-1, "Right")):

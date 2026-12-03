@@ -1,11 +1,13 @@
-"""CN7 휠 조립 셀 공용 패키지 (2026-11-29).
+"""CN7 휠 조립 셀 공용 패키지.
 
-통합 공정(isaac/ 레일 셀)과 시험이 함께 쓰는 제어·설비 코드를 한 곳에 둔다.
+배치 규칙: Isaac 밖의 프로세스(amr, collectors, control_tower, vision_service, 판별)도
+import하는 코드만 `control/`에 둔다. Isaac 안에서만 쓰는 코드는 `isaac/cell_runtime/`에 있다.
 
-- `control.cell`   물리 셀 설비: 컨베이어 타이어 공급·픽업·허브·차체·AMR 
-- `control.mount`  장착 로봇 제어: MountSide, CellEnv
-- `control.fasten` 체결 로봇 제어: fastening(상태 머신·모션), config, vision 등 체결 코드 본체
+- `control.cell`   공정·배치·치수 순수 데이터(process, layout, fitment, physical_data, cell_config 등)
+- `control.mount`  손목 D405 비전(`vision/`)만 남음. 장착 제어는 `cell_runtime.mount`
+- `control.fasten` 체결 비전·설정(config, vision, pose_estimator, vision_geometry). 체결 제어는 `cell_runtime.fasten`
+- `control.contract`, `control.paths`, `control.vision_service`, `control.tire_judge`
 
-데이터(티칭·설정·URDF·보정값·에셋)는 isaac/scene_build/, isaac/data/mount/, isaac/data/fasten/에 둔다.
-Isaac Sim 모듈(pxr, omni)이 필요하므로 SimulationApp을 만든 뒤 import한다.
+Isaac 전용(pxr·omni 필요): `isaac/cell_runtime/{physics,mount,fasten}/`.
+데이터는 isaac/scene_build/, isaac/data/mount/, isaac/data/fasten/에 둔다.
 """

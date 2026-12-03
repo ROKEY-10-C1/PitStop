@@ -28,7 +28,7 @@ def fasten_need(wheel, step):
     return "R" if step == "reload" or wheel.startswith("R") else "F"
 
 
-MOUNTED = "mounted"                  # 장착 판정 결과 중 체결해도 되는 값(control/mount/side.py judge)
+MOUNTED = "mounted"                  # 장착 판정 결과 중 체결해도 되는 값(isaac/cell_runtime/mount/side.py judge)
 
 
 def mount_failed(result):

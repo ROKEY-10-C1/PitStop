@@ -18,7 +18,7 @@ HMGICS 셀 생산 방식을 참고한 Isaac Sim 5.1 물리 환경입니다. 환�
 |---|---|---|
 | 물리 셀 라이브러리 → **`control/cell/`로 옮김** | `physics`, `cell`, `carrier`, `conveyor`, `station`, `handling`, `gripper`, `corner`, `wheel`, `vehicle`, `layout`, `process`, `physical_data`, `fitment`, `robot`, `sim_util`, `live_params`, `live_robot`, `cell_config` | 레일 셀이 Play 뒤 장착 셀(타이어 공급·픽업·허브·차체·AMR 리프트)을 만들 때 쓴다. 이 폴더의 같은 이름 파일은 호환용 연결이라 `import process`도 그대로 된다. 데이터(`assets/`, `calibration.json`)는 이 폴더에 남는다 |
 | 장면(맵) 생성기 | `build`, `split_scene`, `visuals`, `wheel_geometry`, `cell_motion`, `kmp1500_urdf` | `scene/*.usdc`를 만든다. 실행 중에는 쓰지 않는다. 리플레이 키프레임도 레일 셀 기준이다(B 한 번 도킹, 로봇 루트를 캐리지 위치로 x 이동) |
-| 예전 단독 실행·도구 | `play`, `launch`, `run.sh`, `record`, `regress`, `check_physics`, `perf`, `calibrate`, `capture`, `handover` | 이 폴더 단독 시험(키프레임 리플레이, 라이브 셀, 회귀·물리 검사, 녹화). 레일 셀은 쓰지 않는다 |
+| 예전 단독 실행·도구(2026-12-03 삭제, `git show 7dea955^:...`로 확인) | `play`, `launch`, `run.sh`, `record`, `regress`, `check_physics`, `perf`, `handover`; `calibrate`, `capture` | 이 폴더 단독 시험(키프레임 리플레이, 라이브 셀, 회귀·물리 검사, 녹화). 레일 셀은 쓰지 않는다 |
 
 AMR은 B(`process.CELL_DOCK_X`)에 한 번 도킹하고 B 바닥 클램프(`DockClamp_*`)로 잠근다. 정차점은 B와 출차점 둘이다(`layout.stops`). 리플레이(2026-11-30)에서는 장착 캐리지가 P+에서 두 타이어를 집고 전륜을 단 뒤 후륜 타이어를 든 채 P0로 가서 달고, 체결 캐리지는 F에서 전륜 체결 → R로 이동·재장전 → 후륜 체결 → 다음 차 몫 재장전을 한다. 출차와 함께 두 캐리지가 P+·F로 돌아간다. 로봇마다 관절 계획은 캐리지 기준 하나이고(장착은 P+, 체결은 R에서 풂) 캐리지 x 이동만 다르다. 장착 픽업은 P0 시절과 같은 상대 위치(`process.CARRIAGE_PICK_X`, X 2.99)여서 라이브 평벨트 정지점(X 1.89)과 다르다.
 
@@ -45,7 +45,7 @@ cd "$HOME/project"
 | 컨베이어 | Interroll EC5000 35 W, 49:1 형식의 Ø50 mm, 튜브 두께 1.5 mm, 정격 2.42 N·m 및 최고 반송 속도 0.37 m/s를 적용했습니다. 롤러는 튜브 질량·관성을 가진 강체로 회전합니다. 속도 제어 이득과 롤러 외피 마찰은 추정값입니다. 가이드 라이너의 동마찰은 UHMW-PE 자료 범위 안에서 0.22를 적용했습니다. [Interroll 데이터시트](https://www.interroll.com/fileadmin/user_upload/Downloads__PDF_/Drives___Controls/DC_Platform/EC5000_Catalog_PDF/EN/EC5000_50mm_IP66_EN.pdf) · [TIVAR 1000 EC 데이터시트](https://www.mcam.com/mam/38052/Nylaplas-PE-TIVAR%C2%AE%201000%20EC%20UHMW-PE_en_US.pdf) |
 | 집는 구역 | V 스토퍼 판은 UHMW, 120°, 완충 스프링 40 N/mm(추정). 구역 롤러 0.32 m/s, S1 이후 0.08 m/s. 센터링 암은 공압 150 N(추정), 리프트 바 0.1 m/s. 상부 카메라는 D455(1.93 mm 렌즈) 기준입니다. |
 | AMR·승강 | KUKA KMP 1500 omniMove의 차대 711 kg, 리프트 144 kg, 정격 적재 1,500 kg, 직진 1 m/s, 횡주행 0.56 m/s, 승강 0.05 m/s를 기준으로 설정했습니다. 차체는 고무 지지 패드와 위치결정 블록 위에 놓여 하중을 전달합니다. 이동은 제한된 등가 추진력으로 계산합니다. 메카넘 롤러별 미끄러짐과 배터리·모터 전달계는 생략했습니다. [KUKA 사양서](https://www.kuka.com/-/media/kuka-downloads/files/87f2706ce77c4318877932fb36f6002d/kuka_kmp1500_en.pdf?hash=90820FB7DA3F2999B45EFC28EF98A626&rev=c434eb6522c4445e8b65c5e1fdde221c) |
-| 로봇·툴 | 장착·체결 모두 고정식 Kawasaki RS080N(좌우 각 1대, 가반하중 80 kg)입니다. URDF·링크 메시는 [`data/fasten/assets/`](../data/fasten/assets/)(Kawasaki `khi_robot` `678dd3f`, 링크 질량 합 약 555 kg)를 씁니다. 장착 공구는 SCHUNK PHL-W 63-080-S(18.7 kg, [`control/mount/params.py`](../control/mount/params.py)), 체결 공구는 초기 실험에서 설계한 컴팩트 5축 헤드(플랜지~소켓 끝 235 mm, `b5e5e373`의 `map_fasten/README.md`)이고, 설계 기준 사양은 QST50-150CT 5축([`HANDOVER.md`](HANDOVER.md))입니다. 라이브 물리의 로봇 모델은 아직 RS080N으로 옮기지 않았습니다. |
+| 로봇·툴 | 장착·체결 모두 고정식 Kawasaki RS080N(좌우 각 1대, 가반하중 80 kg)입니다. URDF·링크 메시는 [`data/fasten/assets/`](../data/fasten/assets/)(Kawasaki `khi_robot` `678dd3f`, 링크 질량 합 약 555 kg)를 씁니다. 장착 공구는 SCHUNK PHL-W 63-080-S(18.7 kg, [`isaac/cell_runtime/mount/params.py`](../isaac/cell_runtime/mount/params.py)), 체결 공구는 초기 실험에서 설계한 컴팩트 5축 헤드(플랜지~소켓 끝 235 mm, `b5e5e373`의 `map_fasten/README.md`)이고, 설계 기준 사양은 QST50-150CT 5축([`HANDOVER.md`](HANDOVER.md))입니다. 라이브 물리의 로봇 모델은 아직 RS080N으로 옮기지 않았습니다. |
 
 ### 차체 PhysX 설정 (라이브 셀)
 
@@ -69,20 +69,11 @@ cd "$HOME/project"
 
 ```bash
 ./scene_build/build.sh
-./scene_build/check_physics.sh --seed 42
-./scene_build/check_physics.sh --supply-probe left
-./scene_build/check_physics.sh --supply-probe right
-./scene_build/check_physics.sh --interference-probe
-./scene_build/check_physics.sh --insertion-probe nominal
-./scene_build/check_physics.sh --insertion-probe skew
-./scene_build/check_physics.sh --export-setup "$PWD/scene_build/output/wheel_cell_physics.usdc"
 ```
 
-부분 실행: `check_physics.sh --start gate`(게이트부터), `--buffer-probe 0|1|2`(버퍼에서 꺼내 통로로 나오기까지만), `--until 초`(그 시각까지만). 기본 검사는 기준 질량·관성, 중복 바디, AMR 도킹, USD와 PhysX 자세 일치, 네 타이어가 집는 위치(흐름 방향 ±3 mm, 폭 방향 ±2 mm)에 `pick_ready`로 섰는지, 로봇과 집는 구역 장비에 다른 물체가 닿지 않았는지 확인합니다. `--until 초`는 그 시각까지만 돌리고 고장 여부만 봅니다. `--supply-probe left|right`는 1F 공급점에서 투입한 휠 한 개를 B1의 해당 픽업 위치까지 물리 구동하고 `pick_ready`를 확인합니다. `--layout-probe`는 적재 외형의 통과 여유, 인덱싱 인터록, 세 정차점 및 전방 출차를 검증합니다. 자동 타이어 투입과 후륜 공급 전환은 운영 제어에서 연결해야 합니다.
 
 `--insertion-probe`는 차체를 고정한 시험대에서 FL 휠을 힘 제한(145 N) 슬라이드로 허브에 밀어 넣습니다. `nominal`은 장착면 안착을, `skew`는 4 mm 반경 어긋남에서 스터드가 삽입을 막는지를 확인합니다.
 
-회귀 시험: `python3 scene_build/regress.py` (전체), `--area cycle|seeds|insertion|supply|rails`, `--changed`(바뀐 파일 기준).
 
 다시 빌드할 때 `ISAAC_SIM_ROOT`와 `--asset-root`, `--tool-usd`로 로컬 설치 및 자산 경로를 지정할 수 있습니다. RS080N 링크 메시는 `data/fasten/assets/RS080N.usdc`에서 읽습니다. [Kawasaki 자산 라이선스](../data/fasten/assets/LICENSE-Kawasaki.txt)
 

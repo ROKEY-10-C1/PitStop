@@ -26,7 +26,7 @@ def observation_consensus(samples, settings, pose_type=None):
     """pose_type: 허브 자세를 담을 (xyz, rotation) 형. 없으면 fastening.Pose(pxr 필요). 비전 노드는 같은 모양의 형을 넘긴다."""
     Pose = pose_type
     if Pose is None:
-        from control.fasten.fastening import Pose
+        from cell_runtime.fasten.fastening import Pose
 
     limits = (settings.entry_error, settings.axis_error_deg, settings.pattern_error_deg)
     diagnostic = {
@@ -228,7 +228,7 @@ def capture_target(controller, camera_path, resolution, timestamp, publish_frame
 
 
 def start_fastening(controller, target):
-    from control.fasten.fastening import FastenController
+    from cell_runtime.fasten.fastening import FastenController
 
     controller.task.vision_target = target
     obs = controller.task.observe()

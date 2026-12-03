@@ -25,7 +25,7 @@ from control.contract import WHEELS as CORNERS
 from control.amr_topics import amr_name, amr_node, amr_prim
 AMR = amr_prim(1)                          # AMR 1의 prim(예전 상수). 클래스 안에서는 self.path
 LIFT_OFFSET = .16
-# 행거 핀(로케이터 블록) 안쪽 면과 차 하부 커버 사이 틈: 앞뒤·좌우 각 5 mm(control/cell/cell.py 로케이터 ±0.585 m,
+# 행거 핀(로케이터 블록) 안쪽 면과 차 하부 커버 사이 틈: 앞뒤·좌우 각 5 mm(isaac/cell_runtime/physics/cell.py 로케이터 ±0.585 m,
 # 커버 ±0.580 m, 끝 0.415/4.125 m vs 0.420/4.120 m, 2026-12-02 측정). 들어 올리면 핀 모따기가 차를 이 틈 안으로 밀어 넣는다
 PIN_GAP = .005
 SCAN_NODES = ("ScanFL", "ScanRR")         # 그래프 LaserScan 읽기 노드 (build_cell_graph.scan_graph), AMR k는 amr_node(이름, k)

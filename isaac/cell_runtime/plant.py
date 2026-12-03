@@ -1,6 +1,6 @@
 """레일 셀 물리 설비 — 장착 로봇 2대(MountSide)·타이어 공급·AMR 위 차체(physics.Cell)와 체결 로봇 2대(FastenController).
 
-장착 제어(control/mount)·체결 제어(control/fasten/fastening.py)를 OmniGraph 런타임에 붙인다.
+장착 제어(control/mount)·체결 제어(isaac/cell_runtime/fasten/fastening.py)를 OmniGraph 런타임에 붙인다.
 제어 로직은 여기 하나다(docs/RUNTIME_STRATEGY.md). 순서는 정하지 않는다: 외부 시퀀서가 로봇 칸 명령으로 정하고,
 여기서는 각 단계가 물리적으로 가능한지(정차 위치·완료·적재 유지)만 확인한다.
 
@@ -60,8 +60,8 @@ FABRIC = os.environ.get("CN7_FABRIC") == "1"
 
 def _imports():
     os.environ.setdefault("CELL_CONFIG", os.path.join(REPO, "isaac", "data", "mount", "config", "fixed.json"))
-    from control import fasten
-    from control.mount import mount_control
+    from cell_runtime.fasten import fastening as fasten
+    from cell_runtime.mount import mount_control
     return mount_control, fasten
 
 

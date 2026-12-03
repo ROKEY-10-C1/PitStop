@@ -50,10 +50,10 @@ class Runtime:
                 from .rail import RailSlot
                 robot = RailSlot(name, side)
             elif name.startswith("mount"):
-                from .mount import MountRobot
+                from .mount.slot import MountRobot
                 robot = MountRobot(name, side)
             else:
-                from .fasten import FastenRobot
+                from .fasten.slot import FastenRobot
                 robot = FastenRobot(name, side)
             self.real.append(robot)
             self.robots[spec["cmd_node"]] = (robot, spec["state_node"])
@@ -79,7 +79,7 @@ class Runtime:
 
     def clear_plant(self):
         """설비 live 레이어를 session에서 떼고, session에 남은 설비 쪽 변경을 지운다."""
-        from .fasten import SESSION_ROOTS
+        from .fasten.slot import SESSION_ROOTS
         layer = self.stage.GetSessionLayer()
         if self.plant is not None and self.plant.layer is not None:
             if self.plant.prev_edit_target is not None:

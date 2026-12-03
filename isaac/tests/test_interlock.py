@@ -101,7 +101,7 @@ def fasten_slot(monkeypatch):
     carb = types.ModuleType("carb")
     carb.log_warn = carb.log_error = lambda *_: None
     monkeypatch.setitem(sys.modules, "carb", carb)               # fasten.py는 Isaac의 carb를 import한다
-    module = importlib.import_module("cell_runtime.fasten")
+    module = importlib.import_module("cell_runtime.fasten.slot")
 
     def make(plant):
         slot = module.FastenRobot("fasten_left", "L")

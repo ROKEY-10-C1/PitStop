@@ -17,7 +17,7 @@ from control import paths  # noqa: E402
 def test_paths_exist():
     for path in (paths.REPO, paths.CELL_DATA, paths.CELL_ASSETS, paths.MOUNT_DATA, paths.FASTEN_DIR):
         assert path.is_dir(), path
-    assert (paths.REPO/"control"/"fasten"/"fastening.py").is_file()
+    assert (paths.REPO/"isaac"/"cell_runtime"/"fasten"/"fastening.py").is_file()
 
 
 def test_mount_step_order():

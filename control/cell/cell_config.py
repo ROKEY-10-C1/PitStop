@@ -1,7 +1,7 @@
 """Model parameters for the live cell, in one place.
 
 Values come from DEFAULTS, overridden by the JSON file named in the CELL_CONFIG environment
-variable (run.sh / check_physics.sh accept --config FILE and set it), e.g.
+variable (isaac/run.sh accepts --config FILE and set it), e.g.
 
     {"physics": {"hz": 480}}
 

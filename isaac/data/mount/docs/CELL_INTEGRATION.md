@@ -22,7 +22,7 @@
 | 휠 장착면 | 셀 CAD 삼각형, Steel 0.27 | **같은 삼각형** + 허브 쪽 보어 모따기 1.5 mm, 알루미늄 마찰, 오프셋 0.045 mm |
 | 링 타이어 | 반경 210 / 횡 140 N/mm, 비틀림 55 N·m/° (추정) | 반경 180 / 횡 65 N/mm, 비틀림 139 N·m/° (실측 평균 문헌값과 계산) |
 
-근거는 [`control/mount/params.py`](../../../control/mount/params.py)·[`PARAMS_table.md`](../PARAMS_table.md), 이 값으로 바꾼 이유는
+근거는 [`isaac/cell_runtime/mount/params.py`](../../../isaac/cell_runtime/mount/params.py)·[`PARAMS_table.md`](../PARAMS_table.md), 이 값으로 바꾼 이유는
 [`troubleshooting/`](troubleshooting/장착로봇팔_트러블슈팅.md) TS-12~15.
 
 ## 끄고 켜기

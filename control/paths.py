@@ -9,4 +9,4 @@ ISAAC = REPO/"isaac"
 CELL_DATA = ISAAC/"scene_build"             # calibration.json, assets/(URDF), 셀 장면 생성 데이터
 CELL_ASSETS = CELL_DATA/"assets"
 MOUNT_DATA = ISAAC/"data"/"mount"        # teach/, config/, 출력
-FASTEN_DIR = ISAAC/"data"/"fasten"       # 체결 USD·자산 (코드는 control/fasten/)
+FASTEN_DIR = ISAAC/"data"/"fasten"       # 체결 USD·자산 (코드는 isaac/cell_runtime/fasten/)

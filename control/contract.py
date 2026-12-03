@@ -16,7 +16,7 @@ REAR = ("RL", "RR")
 SIDE_NAMES = ("left", "right")                # 토픽·칸 이름의 쪽 (left = 차 왼쪽 FL·RL)
 SIDE_WHEELS = {"left": ("FL", "RL"), "right": ("FR", "RR")}
 
-# 장착 로봇 단계 (control.mount.mount_control.MountSide 메서드 순서)
+# 장착 로봇 단계 (cell_runtime.mount.mount_control.MountSide 메서드 순서)
 MOUNT_STEPS = ("prepare", "wait_tire", "pick", "stage", "transfer", "align", "insert", "release", "home", "judge")
 # stage: 집은 타이어를 세워 허브 축 450 mm 바깥에서 기다린다(차가 들어오는 중에도 됨, 차 통과 외형 밖). 캐리지는 그 바퀴 위치.
 MOUNT_AT_HUB = ("transfer", "align", "insert", "release")   # 그 바퀴 작업 위치에서만 받는 단계

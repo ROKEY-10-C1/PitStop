@@ -852,7 +852,7 @@ def arc_block(stage, path, r0, r1, a0, a1, z0, z1, to_flange, rgb, n=12):
 
 def mount_gripper(stage, path):
     """Parked visual of the PHL-W 63-080-S, with the two shoes at the tread diameter.
-    The shoes follow the physics gripper (control/mount/scene.py): wide shoe."""
+    The shoes follow the physics gripper (isaac/cell_runtime/mount/scene.py): wide shoe."""
     repo = str(Path(__file__).resolve().parents[1])
     if repo not in sys.path:
         sys.path.insert(0, repo)
@@ -861,7 +861,7 @@ def mount_gripper(stage, path):
         # build.sh의 독립 USD 라이브러리엔 PhysxSchema가 없다. scene은 모듈 상수(슈 치수)만 읽으므로 빈 모듈로 대신한다
         import types
         pxr.PhysxSchema = sys.modules["pxr.PhysxSchema"] = types.ModuleType("pxr.PhysxSchema")
-    from control.mount import scene as S
+    from cell_runtime.mount import scene as S
     box(stage, path+"/Adapter", (0,0,.010), (.22,.16,.020), ALLOY)
     box(stage, path+"/Housing", (0,0,.08435), (.541,.164,.1287), BLUE)
     shoe = S.SHOE

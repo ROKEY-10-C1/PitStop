@@ -16,11 +16,11 @@
 
 ## 3. 단독 GUI에서 그리퍼 손가락이 두 개로 보임
 - **원인**: 단독 실행기의 보이기용 복사본 목록에 세 번째 손가락 `JawB`가 빠져 있었다(물리는 세 개, `bottom_mm` 기록됨).
-- **조치**: `control/mount/env.py` `_make_proxies`에 `JawB` 추가(보이기만).
+- **조치**: `isaac/cell_runtime/mount/env.py` `_make_proxies`에 `JawB` 추가(보이기만).
 
 ## 4. 집을 때 그리퍼가 스토퍼·뒤 타이어에 걸림
 - **원인**: 단독 장면은 옛 롤러 + V 정지판이라 롤러가 뒤 타이어를 앞 타이어에 붙여 줄 세웠다. 레일 셀은 평벨트라 간격이 유지된다.
-- **조치**: 레일 셀 평벨트 생성(`author_flat_belt`)을 `control/mount/cell_layout.py`로 옮기고 정지점을 인자로(레일 셀은 같은
+- **조치**: 레일 셀 평벨트 생성(`author_flat_belt`)을 `isaac/cell_runtime/mount/cell_layout.py`로 옮기고 정지점을 인자로(레일 셀은 같은
   값 1.89). 단독 벤치는 `MOUNT_FLAT_BELT=1`로 고정 로봇 앞에 같은 평벨트. 결과 롤러 39/40 → 평벨트 40/40, 미끄러짐 p95 1.13 → 0.78 mm.
 
 ## 5. 비전 모델 복사본이 Isaac에서 import 실패
