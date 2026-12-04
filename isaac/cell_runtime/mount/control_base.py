@@ -97,6 +97,11 @@ SEARCH_STEP = .005                                                      # 레이
 SEARCH_MIN_GAP = .010                                                   # 설계 틈 이보다 가까이는 안 간다(허브가 24 mm 멀어도 찾음)
 LASER_STABLE_MM = .02      # 이 이하로 변하면 휠이 멈춘 것으로 봄
 RETRY_BACK = .016                      # m of flange travel backed off on a jam (no vision: fixed amount)
+# 스터드가 볼트 구멍에 들어간 채 휠을 돌리지 않는다(2026-12-04 통합 셀 FL: 걸림 재시도가 16.5 mm에서 스터드 위상을 다시 찾으며
+# −28..+28° 돌려 스터드가 휠을 뚫었다, 실제 위상 −0.7 → +17.5°). 스터드 돌출 30 mm(stud_phase.py) + 여유 2 mm
+STUD_ROTATE_MIN_GAP = .032   # 레이저로 잰 휠 결합면–허브 면 틈이 이보다 작으면 위상 회전을 거절(StopSide 'stud')
+# 걸림 재시도: 첫 재시도는 스터드 위상을 다시 찾지 않는다(걸리기 전에 맞췄다). 두 번째 재시도만 APPROACH_GAP까지 물러나 다시 찾는다
+RESTUD_BACK_MAX = .060       # m: 그때 플랜지를 이만큼까지 뺀다(휠은 슈 안 타이어가 늘어나 일부만 따라온다)
 K_DIR = Path.home()/"isaacsim/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n"
 
 

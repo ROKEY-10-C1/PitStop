@@ -163,7 +163,17 @@ class AlignSteps:
             self.env.laser[self.label].follow(*self.grip_frame(), beam_on=False)
         self.RG_t, self.oG_t = RG_t, oG_t
 
-    def relative_align(self, RG_t, o, axis, passes=8, done_mm=.010, done_mrad=.3):
+    def laser_hub_gap(self):
+        """지금 자리에서 실제 레이저로 잰 휠 결합면–허브 면 틈(m). 허브를 못 보면 None."""
+        real = self.env.laser[self.label]
+        RG, oG = self.grip_frame()
+        real.follow(RG, oG, beam_on=True)
+        e, diag = real.measure_relative(RG, oG)
+        if e is None or not diag.get("hub_gap_mm"):
+            return None
+        return float(np.median(diag["hub_gap_mm"]))/1000
+
+    def relative_align(self, RG_t, o, axis, passes=8, done_mm=.010, done_mrad=.3, stud=True):
         """허브 앞(스터드 직전)에서 실제 레이저로 허브를 잰다(정답·설계값에 기대지 않음, 2026-12-01). 빔이 보어를 지나 허브 파일럿
         끝면을 본다:
           옆 어긋남  보어 현 중점(휠)과 파일럿 끝면 현 중점(허브)의 차이 → 그만큼 옆으로
@@ -175,7 +185,8 @@ class AlignSteps:
         w_G = getattr(self, "wheel_RG", np.eye(3))[:, 2]
         p_G = getattr(self, "wheel_pG", np.zeros(3))
         axis_m, gap_m = np.asarray(axis, float), None
-        stud_done = not (STUD_VISION and getattr(self.env, "wrist", {}).get(self.label) is not None)
+        # stud=False: 스터드 위상은 보지 않는다(걸림 첫 재시도: 걸리기 전에 맞췄고, 스터드가 구멍 안이라 돌리면 휠을 뚫는다)
+        stud_done = not (stud and STUD_VISION and getattr(self.env, "wrist", {}).get(self.label) is not None)
         for it in range(passes+3):
             RG, oG = self.grip_frame()
             wrist = getattr(self.env, "wrist", {}).get(self.label)
@@ -307,6 +318,15 @@ class AlignSteps:
 
         def rotate(deg, axis_w):
             nonlocal R_t, o, p_G
+            gap = self.laser_hub_gap()
+            if gap is None or gap < STUD_ROTATE_MIN_GAP:
+                # 안전장치: 스터드 끝이 볼트 구멍 안이면(또는 틈을 못 재면) 돌리지 않고 멈춘다
+                self.stud_status.update(active=False, t=self.env.t, text="Stud phase (D405): studs in bolt holes\n"
+                                        "rotation refused, stopped")
+                self.event("stud_rotate_refused", rotate_deg=round(float(deg), 3),
+                           hub_gap_mm=None if gap is None else round(gap*1000, 2), min_gap_mm=STUD_ROTATE_MIN_GAP*1000)
+                raise StopSide("stud phase rotation refused: hub gap %s mm < %.0f mm (studs in bolt holes)"
+                               % ("?" if gap is None else "%.1f" % (gap*1000), STUD_ROTATE_MIN_GAP*1000), "stud")
             R_new = S.rot(axis_w, deg)@R_t
             o_new = o+R_t@p_G-R_new@p_G                       # 휠 중심 그대로
             yield from self.move_joints(self.solve(R_new, o_new, self.q[:6]), scale=STUD_ROT_SPEED)

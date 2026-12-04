@@ -245,6 +245,27 @@ class InsertSteps:
                    true_gap_after_mm=round(float(rel[2])*1000, 2))
         return True
 
+    def back_to_stud_gap(self, RG_t, o, axis):
+        """걸림 두 번째 재시도(2026-12-04): 스터드 위상을 다시 찾기 전에 레이저로 잰 틈이 APPROACH_GAP이 될 때까지 축 방향으로
+        뺀다(휠은 슈 안 타이어가 늘어나 플랜지보다 덜 따라오니 재고 다시 뺀다). 플랜지는 RESTUD_BACK_MAX까지만.
+        스터드 끝 앞(STUD_ROTATE_MIN_GAP)까지 못 빼면 돌리지 않고 멈춘다. 반환: 물러난 그리퍼 원점."""
+        o = np.asarray(o, float)
+        backed = 0.
+        gap = self.laser_hub_gap()
+        while (gap is None or gap < APPROACH_GAP-.0005) and backed < RESTUD_BACK_MAX-1e-9:
+            step = .004 if gap is None else float(np.clip(APPROACH_GAP-gap+.0005, .001, .006))
+            step = min(step, RESTUD_BACK_MAX-backed)
+            yield from self.move_line(RG_t, o, o+axis*step, .010)
+            o, backed = o+axis*step, backed+step
+            yield from self.wait(.1)
+            gap = self.laser_hub_gap()
+        self.event("jam_restud_back", backed_mm=round(backed*1000, 1),
+                   hub_gap_mm=None if gap is None else round(gap*1000, 2))
+        if gap is None or gap < STUD_ROTATE_MIN_GAP:
+            raise StopSide("jam retry: could not back off to the stud phase gap (%s mm)"
+                           % ("?" if gap is None else "%.1f" % (gap*1000)), "jam")
+        return o
+
     def insert(self):
         """허브 앞 압입 전체: 120 mm → 설계 틈 58 mm까지 직선 접근(힘 감시) → laser_search(5 mm씩, 잰 틈 34 mm에 섬) →
         relative_align(휠–허브 상대 옆·기울기 보정, 그 안에서 stud_align 스터드 위상) → force_insert(순응 압입·안착 판정).
@@ -352,9 +373,14 @@ class InsertSteps:
                 o_back = o_seat+axis*float((o_now-o_seat)@axis+RETRY_BACK)
                 yield from self.move_line(RG_t, o_now, o_back, .010)
                 yield from self.wait(.1)
+                # 스터드 위상: 첫 재시도는 다시 찾지 않는다(걸리기 전에 맞췄고, 16 mm 물러난 자리는 스터드가 구멍 안이다,
+                # 2026-12-04 FL). 두 번째 재시도만 스터드 끝 앞(APPROACH_GAP)까지 물러나 다시 찾는다
+                restud = attempt >= 2 and STUD_VISION and getattr(self.env, "wrist", {}).get(self.label) is not None
+                if restud and getattr(self.env, "laser", None):
+                    o_back = yield from self.back_to_stud_gap(RG_t, o_back, axis)
                 if getattr(self.env, "laser", None):
                     # 실제 레이저(2026-12-01): 물러난 자리에서 허브를 다시 잰다(옆·기울기·거리). 설계값으로 다시 맞추면 안 된다
-                    yield from self.relative_align(RG_t, o_back, axis)
+                    yield from self.relative_align(RG_t, o_back, axis, stud=restud)
                     o_back, RG_t = np.asarray(self.rel_o), self.RG_t
                     if self.hub_gap_meas is not None:
                         axis = self.axis_meas
@@ -368,7 +394,8 @@ class InsertSteps:
                     o_back, o_seat = np.asarray(self.oG_t), self.oG_t-axis*gap_b
                 RG_t = self.RG_t
                 exp = float((o_back-o_seat)@axis)
-                self.event("jam_backed", backed_mm=round(RETRY_BACK*1000, 1), expect_mm=round(exp*1000, 2))
+                self.event("jam_backed", backed_mm=round(RETRY_BACK*1000, 1), expect_mm=round(exp*1000, 2),
+                           restud=bool(restud))
                 yield from self.force_insert(RG_t, o_back, axis, v=.010, expect=exp)
                 continue
             # back off until the bore is off the pilot (tip at 12 mm): backing the flange 5 mm left the wheel at
