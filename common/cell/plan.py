@@ -52,7 +52,8 @@ def make_plan(r):
         step("이송 높이", slot, "carry", field="near", lift_tol=lift_gap(r, "carry", "stand", .02)),
         step("입고 통로 복귀", aisle, "carry"),
         step("입고 통로 회전", aisle_fwd, "carry"),
-        step("게이트", gate, "work", world=False),
+        # 차를 실은 뒤라 위치와 무관: 올리면서 B 접근을 시작(남은 리프트는 이동 중에, 2026-12-04)
+        step("게이트", gate, "work", world=False, lift_tol=lift_gap(r, "carry", "work", 0.)),
         *cell,
         step("전방 출차", (r["exit_x"], 0., 0.), "carry", field="cell"),
         step("동쪽 복귀 통로", (r["return_x"], 0., 0.), "carry"),

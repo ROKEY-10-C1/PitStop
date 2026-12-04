@@ -39,6 +39,7 @@ def subscribed_topics(model):
     """(topic, latched) 목록: 계약 모듈에서 만든 이름만 쓴다."""
     out = [(t, False) for t in model.topic_slot]
     out += [(t, False) for t in amr_topics("feedback")]
+    out += [(t, True) for t in amr_topics("status")]      # mission.py의 실제 구간(leg)·단계(phase), 래치
     out += [(t, True) for t in amr_topics("safety")]
     out += [("/cell/order_state", True), ("/cell/hold_state", True)]
     out += [(VISION_RESULT, False), (TIRE_VERDICT, False), (TIRE_EVENT, False)]

@@ -97,6 +97,9 @@ class Feedback:
         elif name.startswith("mount"):
             d["last"] = plant.mount_last.get(side)
             d["rail_x"] = round(float(plant.rail.get(side, {}).get("x", 0.)), 5)
+            q = plant.event_out.get(side)
+            if q:                                            # 핵심 이벤트(걸림·스터드 위상·실패): 한 번 실어 보내고 비운다
+                d["events"] = [q.popleft() for _ in range(len(q))]
         else:
             f = plant.fasten.get(side)
             if f is not None:

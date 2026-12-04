@@ -20,6 +20,7 @@ AMR 교대: B 도킹 때 activate()로 보이는 AMR·차를 숨기고 물리 �
 """
 import json
 import os
+from collections import deque
 
 import carb
 import numpy as np
@@ -149,6 +150,7 @@ class CellPlant:
         self.action_seen = None           # amr_task 시작 감지기(_ActionWatch), 첫 차 배출을 기다리는 동안만 있다
         self.fasten_log = os.environ.get("CN7_FASTEN_LOG")
         self.fasten_log_state = {}
+        self.event_out = {"L": deque(), "R": deque()}   # 장착 핵심 이벤트: feedback JSON의 events로 나간다(feedback.py가 비운다)
 
     # ---- 만들기 (물리 스텝 밖) ----
     def schedule_build(self):
@@ -188,6 +190,7 @@ class CellPlant:
             self.env = MC.CellEnv(None, seed, stage=self.stage, car_dynamic=True,
                                   out=out, mount_dx=float(self.rail_cfg["positions"][home]))
             self._mount_on_carriages()
+            self.env.listeners.append(self._on_mount_event)
             # physics.Cell(start="gate")가 입고 칸 1의 차를 끈다 — 그 차는 보이는 AMR이 실어 온다
             waiting = self.stage.GetPrimAtPath(self.config["buffer_car"])
             if waiting:
@@ -630,6 +633,10 @@ class CellPlant:
         모두 통과(불량은 교체 통과)해야 집는다."""
         if self.inspection is not None and not self.inspection.cleared(side):
             return False
+        if self.inspection is None and self.action_seen is not None:
+            # 첫 차 배출을 기다리는 동안(amr_task 시작 전)은 B1 타이어가 숨겨져 있다: 집으면 빈 벨트를 찍어
+            # '구멍 후보 0'으로 실패한다(2026-12-04 Isaac PC 실행, sim 6 s에 좌우 모두)
+            return False
         return self.rail_pos(side) == self.rail_cfg.get("pick", "P0")
 
     def hub_ready(self, kind, wheel, step):
@@ -994,6 +1001,26 @@ class CellPlant:
                 axial_feed_error_mm=(feed_error * 1000).tolist(),
             )
         return record
+
+    # 장착 로봇 이벤트 중 ROS(장착 feedback의 events)로 내보낼 핵심만(걸림·스터드 위상·실패·삽입 완료). laser_rel_* 같은
+    # 측정 흔적은 초당 여러 개라 뺀다. 값: 같이 보낼 필드(2026-12-04).
+    EVENT_FIELDS = {"pick_ready": (), "vision_failed": ("reason",), "stud_search": ("found", "searched_deg", "shots"),
+                    "stud_phase": ("found", "shots", "first_deg", "final_deg"), "stud_unconfirmed": ("undo_deg", "after_deg"),
+                    "jam_retry": ("attempt",), "jam_backed": ("backed_mm", "gap_back_mm"), "inserted": (),
+                    "failed": ("reason", "message", "step")}
+
+    def _on_mount_event(self, e):
+        keys = self.EVENT_FIELDS.get(e.get("event"))
+        if keys is None:
+            return
+        out = {"code": e["event"], "t": e.get("t"), "wheel": e.get("wheel")}
+        out.update({k: e[k] for k in keys if k in e})
+        # 새 그래프 노드(/wheel_cell/events)를 만들면 Replicator Orchestrator가 깨져 손목 카메라 촬영이 위험했다(2026-12-04
+        # A/B: 노드 추가 시 OgnReadFabricTime 오류 4,800건, 뺀 실행은 0건) → 기존 feedback 토픽에 싣는다
+        q = self.event_out["L" if e.get("side") == "Left" else "R"]
+        q.append(out)
+        while len(q) > 50:
+            q.popleft()
 
     def record_fasten(self, event, **fields):
         """Write optional evidence outside the control path's decisions."""

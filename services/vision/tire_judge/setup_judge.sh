@@ -11,7 +11,7 @@ REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}
 MODEL=${CN7_JUDGE_MODEL:-$REPO/services/vision/tire_judge/models/patchcore/model.pt}
 
-python3 -m venv --system-site-packages "$VENV"
+"${CN7_PYTHON:-python3}" -m venv --system-site-packages "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip
 "$VENV/bin/pip" install -q -r "$REPO/venvs/requirements-judge.txt"
 "$VENV/bin/python" -c "import torch, anomalib; print('OK torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'anomalib', anomalib.__version__)"

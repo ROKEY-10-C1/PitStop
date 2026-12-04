@@ -77,6 +77,12 @@ def fasten_frame(a, meta):
     return out
 
 
+def _num(res, name, default):
+    """res.<name>이 없거나 None(검출 실패)이면 default. 속성이 None이면 getattr 기본값이 안 쓰여 float(None)으로 죽었다."""
+    value = getattr(res, name, None) if res is not None else None
+    return default if value is None else float(value)
+
+
 def mount_wheel(a, meta):
     """arrays: rgb, depth, k, R_cam, p_cam (Isaac 쪽 gripper_camera가 보내는 순서)"""
     _paths()
@@ -86,12 +92,8 @@ def mount_wheel(a, meta):
             "spin_deg": None if spin is None else float(spin),
             "failure_reason": getattr(res, "failure_reason", "no frame") if origin is None else "",
             "detected_feature_count": int(getattr(res, "detected_feature_count", 0) or 0),
-            "pattern_rmse": _num(getattr(res, "pattern_rmse", None), -1.),   # 추정 실패면 None → -1
-            "processing_time": _num(getattr(res, "processing_time", None), 0.)}
-
-
-def _num(value, default):
-    return default if value is None else float(value)
+            "pattern_rmse": _num(res, "pattern_rmse", -1.),
+            "processing_time": _num(res, "processing_time", 0.)}
 
 
 def mount_stud(a, meta):

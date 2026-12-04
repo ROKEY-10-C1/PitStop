@@ -278,8 +278,20 @@ class InspectionMonitor:
         if text != self._last_text or now - self._last_draw > 0.5:
             self._last_text, self._last_draw = text, now
             self._draw(rows)
+            self._push_photo()
         if RECORDING:
             REC["panel"] = bool(self.window.visible)
+
+    def _push_photo(self):
+        """마지막 불량 사진을 이미지 제공자에 다시 넣는다. 위젯이 처음 그려지기 전에 한 번만 넣은 데이터는 비어 보였다
+        (2026-12-04: 입력 영상은 정상인데 패널 사진 칸만 빔, 글자 패널은 0.5 s마다 다시 넣어 정상)."""
+        data = getattr(self, "_photo", None)
+        if data is None:
+            return
+        try:
+            self.provider.set_data_array(data, [data.shape[1], data.shape[0]])
+        except AttributeError:
+            self.provider.set_bytes_data(data.flatten().tolist(), [data.shape[1], data.shape[0]])
 
     def _show(self, rgb, box=None):
         from PIL import Image, ImageDraw
@@ -293,6 +305,7 @@ class InspectionMonitor:
         if RECORDING and not self.replay:
             REC["photo"] = _jpeg(np.asarray(img))
         data = _rgba(np.asarray(img))
+        self._photo = data                  # update()가 글자 패널처럼 주기적으로 다시 넣는다(한 번만 넣으면 안 뜸)
         print(f"[tire_inspection] 불량 사진 표시: 입력 {rgb.shape} {rgb.dtype} 평균 {float(np.mean(rgb[..., :3])):.1f}, "
               f"박스 {box}")      # 진단용: 사진이 비는 원인 확인(빈 영상인지 표시 문제인지)
         try:

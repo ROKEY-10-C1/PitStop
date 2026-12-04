@@ -135,3 +135,26 @@ def test_alarm_lifecycle_raise_ack_clear():
     tick(m, t, 5)
     v = m.alarm_view()
     assert v["kpi"]["active"] == 0 and v["history"][0]["state"] == "해제"
+
+
+def test_amr_step_uses_mission_status_not_isaac_plan0():
+    """ROS 구동에서는 Isaac feedback의 step이 plan[0] '입고 칸 진입'에 멈춘다 → mission status의 구간을 쓴다(2026-12-04)."""
+    m, t = make()
+    m.ingest("/amr_1/feedback", json.dumps({"amrs": [{"amr": "amr_1", "step": "입고 칸 진입", "x": 1.0}]}))
+    assert m.snapshot()["amrs"][0]["step"] == "입고 칸 진입"       # status가 오기 전에는 예전 값
+    m.ingest("/amr_1/status", json.dumps({"stage": "running", "leg": "출고 칸 진입", "leg_index": 9, "leg_count": 13}))
+    assert m.snapshot()["amrs"][0]["step"] == "[10/13] 출고 칸 진입"
+    m.ingest("/amr_1/status", json.dumps({"stage": "idle", "leg": "", "leg_index": 0, "leg_count": 0}))
+    assert m.snapshot()["amrs"][0]["step"] == "대기"
+
+
+def test_cell_restart_clears_previous_run_alarms():
+    """셀이 다시 시작해 sim 시각이 되돌아가면 이전 실행의 실패·대기 상태를 비운다(가짜 '작업 중단' 방지)."""
+    m, t = make()
+    tick(m, t, 100)
+    m.ingest("/fasten_robot/left/cmd", "FL:tighten")
+    m.ingest("/fasten_robot/left/state", "FL:tighten:fail:not_mounted")
+    m.ingest("/fasten_robot/right/cmd", "RR:tighten")
+    assert any(a["severity"] == "작업 중단" for a in m.alerts())
+    tick(m, t, 5)                                                    # 새 실행: 시각이 되돌아감
+    assert m.alerts() == []

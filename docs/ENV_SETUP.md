@@ -18,6 +18,7 @@ git clone https://github.com/ROKEY-10-C1/cn7-map && cd cn7-map
 # 시스템 패키지 (한 번, sudo). ROS 2 Jazzy 자체는 docs.ros.org 절차로 먼저 설치
 sudo apt install -y python3-venv python3-colcon-common-extensions libxcb-cursor0 \
   ros-jazzy-navigation2 ros-jazzy-nav2-bringup
+# 위 apt 설치는 `bash setup.sh apt`로 빠진 것만 설치해도 된다
 
 bash setup.sh check      # 무엇이 빠졌는지 점검(아무것도 설치하지 않음)
 bash setup.sh app        # 가벼운 app venv
@@ -28,6 +29,7 @@ bash setup.sh judge      # 판별 venv(torch 수 GB, GPU 있는 PC)
 - Isaac PC는 `bash setup.sh`(인자 없음)로 app과 judge를 한 번에 만든다.
 - 이미 환경이 있으면 다시 실행해도 안전하다(venv를 덮어쓰지 않고 패키지만 맞춘다).
 - 판별 모델(`model.pt`)은 git에 없다. 받은 파일을 `CN7_JUDGE_MODEL_SRC=<경로> bash setup.sh judge`로 복사한다.
+- 시스템 Python이 `/usr/bin/python3`가 아니면 `CN7_PYTHON=<경로> bash setup.sh`로 지정한다(두 venv에 같이 쓴다). 드라이버 CUDA가 12.8 미만이거나 pypi에 닿지 않으면 setup.sh가 경고한다.
 - collector를 쓰는 PC는 저장소 루트에 `.env`(`CELL_DB_URL=...` 한 줄)가 있어야 한다.
 
 ## 2. Isaac PC 실행

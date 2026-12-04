@@ -15,53 +15,44 @@
   - **검증 모드**: Isaac 안의 자동 순서(`AUTO`)가 진행하고 ROS2로는 발행만 한다. 명령 도착 타이밍이 물리 결과를 바꾸지 않으므로 같은 시드면 같은 결과다. 정밀도 회귀, 성공률 반복 측정.
 - **제어 로직은 하나만 둔다.** 기준은 `isaac/cell_runtime/`(`plan.py`, `robots.py`, `amr.py`, 로봇 칸 `RobotSlot`)이다. `wheel_cell`의 standalone 루프에 따로 구현하지 않고, 필요한 로직은 이쪽으로 옮긴다.
 
-## 1.1 시스템 아키텍처
+## 1.1 시스템 아키텍처 (2026-12-04 개정)
 
-```
-┌─ PC1: Isaac PC (여러 대 가능) ──────────────────────────────────────────┐
-│  isaac/scene/cell_scene.usda + OmniGraph                                      │
-│  ① 설비(Plant): PhysX 240 Hz, 차체·휠·너트·컨베이어·도크 클램프          │
-│  ② 장치 제어기: RobotSlot ×4 (mount_left/right, fasten_left/right),      │
-│     AMR 제어(레인 추종 / cmd_vel 추종 + 정밀 도킹), 공급 라인            │
-│     - 안전 인터록은 여기서도 확인 (외부 허가가 와도 조건이 안 되면 대기) │
-│  ③ ROS2 브리지 (C++ OmniGraph 노드)                                     │
-│     발행: /clock /tf /odom /scan /camera/*  상태·결과 토픽               │
-│     수신: 로봇 cmd, /cmd_vel, /wheel_cell/amr_release                    │
-│  ④ 기록 writer (백그라운드 스레드: 로컬 SQLite 임시 저장 → 중앙 DB 전송)  │
-└──────────────────────────────┬──────────────────────────────────────────┘
-                     ROS2 (DOMAIN 103, use_sim_time)
-          ┌────────────────────┼─────────────────────┐
-┌─ PC2: 공정 제어 ─────┐ ┌─ PC3: 인식 ─────────┐ ┌─ PC4: 데이터·관제 ─────────┐
-│ ⑤ 셀 시퀀서          │ │ ⑦ 비전 노드         │ │ ⑨ 중앙 PostgreSQL          │
-│   (공정 순서·허가)   │ │   카메라 → 검출     │ │ ⑧ 대시보드·분석 (DB 읽기)  │
-│ ⑥ Nav2 (자유 주행 시)│ │   → 픽업 좌표·정렬  │ │   rosbag2, collector(선택) │
-└──────────────────────┘ └─────────────────────┘ └────────────────────────────┘
-```
+- **주문은 없다.** 외부에서 들어오는 주문·`CellOrder` 액션은 두지 않는다. 사이클은 `services/amr/run_cycle.sh`가 `amr_task.py auto`로 AMR 작업을 시작하고, 셀 시퀀서가 공정 순서와 AMR 출발 허가를 맡는다.
+- **웹 브라우저는 표시만 한다.** 관제 서버(`services/control_tower/app/server.py`)는 수신 전용 ROS 노드이고, 브라우저는 서버의 `/api/*`를 읽어 그리기만 한다. 셀 명령·주문·설정 변경 경로가 없다. 유일한 POST는 알람 "확인함"(서버 메모리)이다.
+- 노드는 세 묶음이다. 모두 도메인 103·`use_sim_time`이다.
 
-④ → ⑨는 ROS2가 아니라 DB 연결(TCP 5432)이다. PC는 역할 기준이다. PC가 부족하면 ⑤~⑨를 한두 대에 몰아도 구조는 같다. GPU를 쓰는 ①과 ⑦은 가능하면 나눈다.
+| 묶음 | 노드 | 역할 |
+|---|---|---|
+| Isaac PC (10.10.0.2) | Isaac Sim OmniGraph 런타임(설비·장치 제어기·C++ ROS 2 브리지), `tire_outlet_station` | 물리·로봇 단계 수행·센서 발행, 배출구 이미지 발행과 판정 수신 |
+| Isaac PC, 시스템 ROS 2 | `cell_sequencer`, `mission.py`(AMR마다)+Nav2 AMCL, `amr_task.py auto` | 공정 순서·허가, AMR 주행·도킹, 사이클 시작 |
+| 관제·인식 PC (10.10.0.4) | `tire_judge`, `vision_service`, collector(`derive`·`recorder`·`inspection`), PostgreSQL, MinIO, 관제 서버 | 판별·손목 비전, 기록, 저장, 화면용 API |
+| 웹 브라우저 | 관제 화면 | 표시 전용 |
+
+collector→DB·MinIO와 관제 서버←DB(읽기 전용, TCP 5432)는 ROS2가 아니다. PC는 역할 기준이라 PC가 부족하면 관제·인식 묶음을 한 대에 합쳐도 구조는 같다. 이전 구조도(주문 주도, 모니터 PC 분리)는 Git 이력의 이 절에서 확인한다.
 
 ### 층별 책임
 
 | 층 | 담당 | 하지 않는 것 |
 |---|---|---|
-| ① 설비 | 물리, 접촉, 센서 원값 | 판단 |
-| ② 장치 제어기 | 단계 하나(`FL:pick`, `FL:tighten`)를 끝까지 수행하고 done/fail 보고. 장치 단위 안전 인터록 | 다음에 무엇을 할지 정하기 |
-| ③ 브리지 | 토픽 ↔ 그래프 값 변환 | 로직 |
-| ⑤ 시퀀서 | 공정 순서([공정 시나리오](PROCESS_SCENARIO.md)), 출발 허가, 실패 시 재시도·중단 결정 | 물리·IK 계산 |
-| ⑥ Nav2 | 정차점 근처까지 경로·회피 | mm 단위 도킹 (②의 도킹 제어기가 함) |
-| ⑦ 비전 | 검출 결과(타이어 위치·각도, 허브 위상)를 토픽으로 | 로봇 직접 구동 |
-| ④ 기록 writer | 단계 결과·이벤트·바퀴 결과·실패 스냅샷을 로컬에 먼저 쓰고 중앙 DB로 전송 | 물리 루프를 기다리게 하기 |
-| ⑨ 중앙 DB | 모든 Isaac PC의 기록을 한곳에 보관, 대시보드·분석의 원본 | 제어에 끼어들기 |
+| 설비 (Isaac 런타임) | 물리, 접촉, 센서 원값 | 판단 |
+| 장치 제어기 (Isaac 런타임) | 단계 하나(`FL:pick`, `FL:tighten`)를 끝까지 수행하고 done/fail 보고. 장치 단위 안전 인터록 | 다음에 무엇을 할지 정하기 |
+| ROS 2 브리지 (C++ 노드) | 토픽 ↔ 그래프 값 변환 | 로직 |
+| `cell_sequencer` | 공정 순서([공정 시나리오](PROCESS_SCENARIO.md)), AMR 출발 허가, 실패 시 재시도·중단 결정 | 물리·IK 계산 |
+| `amr_task.py` | AMR 작업 시작(액션 목표 전달, 주문 없음) | 공정 순서 정하기 |
+| `mission.py` + Nav2 | 정차점까지 경로·회피, 마커 정밀 도킹 | 공정 허가 |
+| `tire_judge`·`vision_service` | 검출 결과(타이어 판정, 스터드·휠 위상)를 토픽으로 | 로봇 직접 구동 |
+| collector | 토픽을 구독해 단계·바퀴·판정 결과를 DB와 MinIO에 기록 | 제어에 끼어들기, 물리 루프를 기다리게 하기 |
+| 관제 서버 + 브라우저 | 토픽·DB를 읽어 상태·경보·분석을 표시 | 명령·주문 발행 |
 
 ### 인터페이스 규칙
 - 토픽 이름과 메시지 형식은 한 곳에서 정의한다. `common/contract.py`(셀 전체 계약)를 Isaac 쪽과 ROS2 노드가 같이 읽는다(장착 단독 `ros2_config.py`는 2026-12-02에 지웠다).
 - 로봇 단계 명령은 지금 형식(`<wheel>:<step>` → `<wheel>:<step>:done|fail:<r>|busy`)을 유지한다. 형식이 굳으면 ROS2 action(목표·피드백·취소)으로 옮기는 것을 검토한다.
-- 단계가 끝날 때 ②가 `/cell/step_result`(JSON: `run_id`, `seed`, `sim_time`, actor, wheel, step, attempt, result, fail_code, metrics)를 1번 발행한다. 상태 토픽(done/fail)은 제어용, step_result는 기록용으로 나눈다.
+- 단계가 끝날 때 장치 제어기가 `/cell/step_result`(JSON: `run_id`, `seed`, `sim_time`, actor, wheel, step, attempt, result, fail_code, metrics)를 1번 발행한다. 상태 토픽(done/fail)은 제어용, step_result는 기록용으로 나눈다.
 - 시간은 모두 `/clock` 기준 sim time. DB의 `started_at`만 벽시계 시간이다.
 - 다중 PC: 같은 `ROS_DOMAIN_ID`(103, 운영 collector와 같게). 멀티캐스트가 막힌 망이면 DDS 피어를 유니캐스트로 지정한다.
 
 ### 장애 대응
-- 시퀀서나 Nav2가 죽어도 ②는 진행 중 단계를 안전하게 끝내거나 멈춘다. `cmd_vel`은 0.5 s 타임아웃 뒤 정지한다.
+- 시퀀서나 Nav2가 죽어도 장치 제어기는 진행 중 단계를 안전하게 끝내거나 멈춘다. `cmd_vel`은 0.5 s 타임아웃 뒤 정지한다.
 - 기록은 Isaac 안의 writer가 하므로 외부 노드가 죽어도 결과는 남는다. 중앙 DB가 끊겨도 로컬 임시 저장소에 쌓였다가 다시 연결되면 올라간다. 종료할 때 writer 큐를 다 비우고 닫는다.
 
 ## 2. 평가 항목과 담당 방식
@@ -73,7 +64,7 @@
 | 성공률·소요 시간 정량 측정, 실패 원인·한계 분석 | 35에 포함 | 헤드리스 검증 모드 반복 실행 + 기록 writer |
 | `git clone`과 README만으로 재현, 절대 경로 없음 | 20 | 헤드리스 런처 한 줄 실행, 상대 경로 |
 | 챌린지 (데이터 분석, ML, 성능 개선 리포트) | 5 | 반복 실행 + DB 분석 |
-| AI 비전 (감지 결과가 동작에 반영) | 10 | ⑦ 비전 노드(2026-12-02): 인식 PC(10.10.0.4)에서 타이어 판별(`services/vision/tire_judge/run_judge.sh`)과 손목 카메라 비전(`services/vision/vision_service/run_vision.sh`, 체결 D455 스터드·장착 D405 휠/스터드 위상)을 띄운다. Isaac은 찍을 때만 RGB-D를 보내고 결과로 로봇을 움직인다. 검증 모드는 `CN7_VISION_REMOTE=0`(같은 계산을 Isaac 안에서) |
+| AI 비전 (감지 결과가 동작에 반영) | 10 | 비전 노드(2026-12-02): 인식 PC(10.10.0.4)에서 타이어 판별(`services/vision/tire_judge/run_judge.sh`)과 손목 카메라 비전(`services/vision/vision_service/run_vision.sh`, 체결 D455 스터드·장착 D405 휠/스터드 위상)을 띄운다. Isaac은 찍을 때만 RGB-D를 보내고 결과로 로봇을 움직인다. 검증 모드는 `CN7_VISION_REMOTE=0`(같은 계산을 Isaac 안에서) |
 | 최종 영상 | 발표 | Standalone `--record` (`isaac/scene_build/launch.py`) |
 
 정량 기준은 [장착 목표](../data/mount/docs/GOALS.md)의 지표(바퀴 1개 ≤ 25 s, 첫 시도 성공률 등)를 그대로 쓴다.
@@ -106,7 +97,7 @@
 
 ### 데이터 수집 (DB) — 중앙 PostgreSQL
 - **2026-11-30 바뀜:** 수집은 관제 PC(10.10.0.4)의 collector 노드가 맡는다. 운영 셀 PC(10.10.0.2)가 도메인 177로 내는 레일 셀 토픽(로봇 cmd·state, AMR 상태, `/clock`)에서 실행·단계·바퀴 결과를 만든다. Isaac 안 저장 스레드는 만들지 않았다. 설계 [2026-11-30-cell-data-collector-design](superpowers/specs/2026-11-30-cell-data-collector-design.md), 코드 [collectors](../services/collectors/README.md). 아래 내용 중 표 열·저장 경로는 그 설계가 우선한다.
-- DB는 **관제 PC(⑨)의 PostgreSQL 하나**로 중앙 관리한다. 모든 Isaac PC가 같은 DB에 쓴다.
+- DB는 **관제 PC의 PostgreSQL 하나**로 중앙 관리한다. 모든 Isaac PC가 같은 DB에 쓴다.
 - **물리 루프에서 DB에 직접 쓰지 않는다.** 물리 루프는 큐에 넣기만 하고, Isaac 안의 백그라운드 writer 스레드가 쓴다. 별도 collector 프로세스는 두지 않는다.
 - collector 노드(토픽을 구독해 저장하는 별도 프로세스)는 Isaac 밖 노드(비전, 시퀀서 판단)의 데이터도 같은 DB에 모아야 할 때 추가한다. 이때도 같은 중앙 DB에 쓴다.
 - 토픽 종류:

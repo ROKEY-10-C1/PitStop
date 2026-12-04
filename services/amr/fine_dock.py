@@ -26,7 +26,7 @@ KP_YAW, KI_YAW = 1.0, 0.5
 INNER_TOL = 0.0008       # m, 이 안에 HOLD 초 머물면 정지 (확인 기준보다 안쪽). tol이 작으면 tol의 40 %
 INNER_YAW = math.radians(0.04)
 HOLD = 0.3
-SETTLE, AVERAGE = 0.5, 0.5
+SETTLE, AVERAGE = 0.2, 0.5   # SETTLE: 정지 뒤 흔들림 대기. 정지 기준 안에 HOLD 0.3 s 이미 서 있었고, 2 cm/s 감속은 0.1 s 안이라 0.5 → 0.2 s(2026-12-04)
 TIMEOUT = 30.0           # s, 정밀 단계 한 번
 
 

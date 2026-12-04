@@ -57,7 +57,9 @@ function map(s) {
     // 같은 레일의 두 캐리지가 가까우면 라벨을 위(장착)·아래(체결)로 나눠 겹치지 않게 한다
     const mate = car[k === "rail_left" ? "frail_left" : k === "frail_left" ? "rail_left" : k === "rail_right" ? "frail_right" : "rail_right"];
     const near = mate && mate.x != null && Math.abs(yOf(mate.x) - y) < 36;
-    const ly = near ? (label === "장착" ? y - 4 : y + 16) : y + 5;
+    // 화면에서 위에 있는 캐리지가 위 글자(y-4), 아래 캐리지가 아래 글자(y+16): 장착이 체결보다 아래에 있어도 겹치지 않는다
+    const above = near && (yOf(mate.x) > y || (yOf(mate.x) === y && label === "장착"));
+    const ly = near ? (above ? y - 4 : y + 16) : y + 5;
     const stalled = alertDev.has(devName[k]);
     const col = stalled ? css("--stall") : c.moving ? css("--wait") : grey;
     const tgt = c.moving ? (c.target || (c.pos === "F" ? "R" : c.pos === "R" ? "F" : null)) : null;

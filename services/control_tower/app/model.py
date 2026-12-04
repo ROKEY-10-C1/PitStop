@@ -63,6 +63,7 @@ class CellModel:
         self.wheels = {w: "none" for w in ("FL", "FR", "RL", "RR")}
         self.milestones = set()
         self.amrs = {}
+        self.amr_status = {}         # amr_k -> mission.py status JSON
         self.order = None
         self.order_id = None
         self.hold = "run"
@@ -90,8 +91,13 @@ class CellModel:
                 if s["since"] is not None:
                     s["since"] = float(sec)
         elif sec + 1.0 < self.sim_t:  # 셀(또는 가짜 발행기)이 다시 시작: sim 시각이 되돌아감
-            for s in self.slots.values():
-                s["since"] = float(sec) if s["since"] is not None else None
+            # 이전 실행의 장치 상태(실패·진행 중)를 두면 새 실행에서 시각만 새로 시작해 가짜 '작업 중단'·'응답 지연'으로 보인다
+            # (2026-12-04: 새 작업인데 이전 실행 마지막의 FL 체결 not_mounted와 RR 체결 대기가 그대로 떴다).
+            # 주문·AMR·안전은 AMR 쪽 노드가 계속 돌고 있어 그대로 둔다.
+            self.slots = {name: self._blank() for name in self.slots}
+            self.carriage, self.wheels = {}, {w: "none" for w in self.wheels}
+            self.milestones, self.fasten = set(), {}
+            self._event("정보", None, "셀 다시 시작 감지: 장치 상태 초기화")
         self.sim_t = float(sec)
 
     def ingest(self, topic, text):
@@ -110,6 +116,8 @@ class CellModel:
             k = parts[0]
             if parts[1] == "feedback":
                 return self._on_amr(text)
+            if parts[1] == "status":
+                return self._on_amr_status(k, text)
             if parts[1] == "safety":             # {"amr", "state": clear|slow|stop, "field", "hold", ...}
                 self.safety[k] = _json(text, {}).get("state") or text.strip()
         return None
@@ -186,19 +194,41 @@ class CellModel:
         for row in d.get("amrs", []):
             self.amrs[row.get("amr")] = dict(row, t=self.wall())
 
+    def _on_amr_status(self, k, text):
+        """mission.py가 내는 실제 진행(stage·leg·leg_index·leg_count·phase). Isaac feedback의 step은 ROS 구동 때 plan[0]
+        '입고 칸 진입'에서 움직이지 않아(2026-12-04) 화면 단계는 이 값을 쓴다."""
+        try:
+            d = json.loads(text)
+        except ValueError:
+            return
+        if isinstance(d, dict):
+            self.amr_status[k] = d
+
+    def _amr_step(self, row):
+        st = self.amr_status.get(row.get("amr"))
+        if not st:
+            return row.get("step")
+        if st.get("stage") == "running" and st.get("leg"):
+            return "[%d/%d] %s" % (int(st.get("leg_index") or 0) + 1, int(st.get("leg_count") or 0), st["leg"])
+        return {"idle": "대기", "done": "완료", "fault": "멈춤"}.get(st.get("stage"), st.get("stage") or row.get("step"))
+
     def _on_order(self, text):
         try:
             d = json.loads(text)
         except ValueError:
             return
+        if not isinstance(d, dict):       # 리스트 등 예상 밖 형식이 오면 수신 콜백이 죽어 프로세스가 재시작된다
+            return
         self.order = d
-        active = (d.get("active") or {}).get("order_id")
+        active = d.get("active")
+        active = active.get("order_id") if isinstance(active, dict) else None
         if active and active != self.order_id:
             self.order_id = active
             self.wheels = {w: "none" for w in self.wheels}
             self.milestones = set()
             self._event("정보", None, "주문 %s 시작" % active)
-        hist = d.get("history") or []
+        hist = d.get("history")
+        hist = [h for h in hist if isinstance(h, dict)] if isinstance(hist, list) else []
         self.done_cycles = [(h.get("order_id"), h.get("code")) for h in hist]
 
     def _milestone(self, name, what, step):
@@ -417,7 +447,8 @@ class CellModel:
             "working": {k: s["wheel"] for k, s in self.slots.items()
                         if s["status"] == "running" and k.split("_")[0] in ("mount", "fasten") and s["step"] not in ("wait_tire", "prepare", "home", "reload", "judge")},
             "wheels": self.wheels, "chips": self.chips(alerts),
-            "amrs": [{k: r.get(k) for k in ("amr", "order", "step", "x", "y", "in_cell", "carrying", "safety")}
+            "amrs": [dict({k: r.get(k) for k in ("amr", "order", "step", "x", "y", "in_cell", "carrying", "safety")},
+                          step=self._amr_step(r))
                      for r in sorted(self.amrs.values(), key=lambda r: r.get("amr") or "")],
             "active_amr": a.get("amr") if a else None, "hold": self.hold, "geometry": GEOMETRY,
         }

@@ -395,8 +395,7 @@ class Mission(Node):
             raise Abort('estop', '비상정지 (/cell/estop)')
         if self.gh and self.gh.is_cancel_requested:
             raise Abort('canceled', '취소 요청')
-        if self.deadline and self.now() > self.deadline:
-            raise Abort('timeout', f'시간 제한 초과 ({self.step_info[0]})')
+        # 시간 제한 없음(2026-12-04, 요청): deadline은 기록만 하고 넘어도 중단하지 않는다
 
     def now(self):
         """초. use_sim_time이면 /clock(Isaac 물리 시간): 물리가 실시간보다 느려도 시간 제한·대기가 맞음."""
@@ -416,8 +415,10 @@ class Mission(Node):
         self.deadline = self.now() + self.timeout_factor * seconds + 10.0
 
     # ---------- 동작 ----------
-    def move_lift(self, target):
-        """Isaac AMR에 리프트 목표를 주고(lift_cmd), 보고된 높이(lift)가 1 mm 안에 들 때까지 기다린다."""
+    def move_lift(self, target, tol=None):
+        """Isaac AMR에 리프트 목표를 주고(lift_cmd), 보고된 높이(lift)가 tol 안에 들 때까지 기다린다(기본 1 mm).
+        tol이 크면 남은 높이는 다음 단계 이동 중에 마저 올린다(Isaac은 마지막 lift_cmd를 목표로 유지)."""
+        tol = max(1e-3, float(tol or 0.))
         self.info(f'리프트 {self.lift:.3f} → {target:.3f} m (lift_joint)')
         self.feedback('lift')
         # 시작 전 대기 한도는 release_timeout: B에서는 Isaac이 설비 인터록(체결 완료·팔 비킴)이 될 때까지 리프트를
@@ -425,7 +426,7 @@ class Mission(Node):
         self.deadline = self.now() + self.release_timeout
         was_carrying, sent, start = self.carrying, -1e9, self.lift
         moving = False
-        while not (self.lift_seen and abs(target - self.lift) <= 1e-3):
+        while not (self.lift_seen and abs(target - self.lift) <= tol):
             if self.now() - sent > 1.0:            # 늦게 붙은 구독자도 받게 1 s마다 다시
                 self.lift_cmd_pub.publish(Float64(data=float(target)))
                 sent = self.now()
@@ -556,10 +557,10 @@ class Mission(Node):
         msg = f'   차 밑 정밀 정차: {1000 * math.hypot(ex, ey):.2f} mm, {math.degrees(eyaw):+.3f}°'
         (self.info if ok else self.warn)(msg)
 
-    def do(self, action):
+    def do(self, action, lift_tol=None):
         kind, arg = action.split(':')
         if kind == 'lift':
-            self.move_lift(self.lifts[arg])
+            self.move_lift(self.lifts[arg], lift_tol)
         elif kind == 'report':
             self.report(arg)
         elif kind == 'station':
@@ -736,7 +737,7 @@ class Mission(Node):
                         self.fine_stop(target)         # 차 밑 정차: 마커로 mm 맞춤(차가 AMR 위에서 어긋나지 않게)
                 self.deadline = None
                 for a in s['post']:
-                    self.do(a)
+                    self.do(a, s.get('lift_tol'))
                 self.deadline = None
                 st['next'] = i + 1
                 self.save_state()

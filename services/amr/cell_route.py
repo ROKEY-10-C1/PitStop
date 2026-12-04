@@ -51,7 +51,8 @@ def mission_steps(route, task):
                 pre.insert(0, pre.pop())
         out.append({"name": s["name"], "target": target, "kind": kind, "slow": s.get("field") == "near",
                     "field": s.get("field", "full"), "lift": lift, "pre": pre, "post": post,
-                    "fine": bool(s.get("fine")), "world": bool(s.get("world"))})
+                    "fine": bool(s.get("fine")), "world": bool(s.get("world")),
+                    "lift_tol": s.get("lift_tol")})
         prev_target, prev_lift = tuple(target), lift
     split = next(i for i, x in enumerate(out) if x["kind"] == "release")
     if task == "bring":
