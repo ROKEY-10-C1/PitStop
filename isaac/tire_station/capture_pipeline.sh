@@ -9,7 +9,7 @@
 # 촬영은 CAP 폴더를 지우고 다시 찍는다. 이전 촬영 CN7_CAP_PREV(기본 map_cap_v2)는 학습·시험, CN7_CAP_OLD(map_cap)는 시험에만 쓴다.
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-PY=${CN7_TRAIN_PY:-$HOME/anomaly_venv/bin/python}
+PY=${CN7_TRAIN_PY:-$REPO/venvs/judge/bin/python}   # 판별 venv(torch·ultralytics, bash setup.sh judge)
 RUNS=${CN7_YOLO_RUNS:-$HOME/yolo_runs}
 SDG=${CN7_SDG_DATA:-$HOME/tire_sdg_run/output/run_v2}       # 없으면 SDG 없이 맵 촬영 데이터로만 추가 학습
 BASE=${CN7_BASE_MODEL:-$REPO/services/vision/tire_judge/models/yolo11s_mapcap3/weights/best.pt}
@@ -70,7 +70,7 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   rc=$?; say "빌드 끝 rc=$rc"; [ $rc -eq 0 ] || exit $rc
 fi
 rm -rf "$CAP"
-ISAAC=${ISAAC_SIM_ROOT:-$HOME/isaacsim}
+ISAAC=${ISAAC_SIM:-${ISAAC_SIM_ROOT:-$HOME/isaacsim}}
 for set in "train 400 21 p9" "test 80 77 p8"; do
   read -r name n seed tag <<< "$set"
   for try in 1 2 3; do          # 렌더러가 죽으면 찍은 데서부터 이어 찍는다(타이어마다 시드 고정)

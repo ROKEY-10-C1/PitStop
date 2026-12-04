@@ -1,6 +1,6 @@
 """정상 타이어로만 학습하는 이상 탐지 모델들을 같은 데이터로 비교한다(Anomalib 2.x).
 
-    ~/anomaly_venv/bin/python services/vision/tire_judge/anomaly/benchmark.py --data <prepare.py 결과> \
+    venvs/judge/bin/python services/vision/tire_judge/anomaly/benchmark.py --data <prepare.py 결과> \
         --out <결과 폴더> --models patchcore,padim,efficient_ad,fastflow --size 512
 
 모델마다 학습 -> 시험 -> 예측을 돌려 다음을 남긴다.

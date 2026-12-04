@@ -44,7 +44,7 @@ def ensure_bridge(distro="jazzy", rmw="rmw_fastrtps_cpp"):
     if manager.is_extension_enabled(BRIDGE) and bridge_ok():
         return "already"
     found = [e.get("path") for e in manager.get_extensions() if e.get("name") == BRIDGE and e.get("path")]
-    root = found[0] if found else os.path.expanduser("~/isaacsim/exts/" + BRIDGE)
+    root = found[0] if found else os.path.join(os.environ.get("ISAAC_SIM") or os.environ.get("ISAAC_SIM_ROOT") or os.path.expanduser("~/isaacsim"), "exts", BRIDGE)
     lib_dir = os.path.join(root, distro, "lib")
     os.environ.setdefault("ROS_DISTRO", distro)
     os.environ.setdefault("RMW_IMPLEMENTATION", rmw)

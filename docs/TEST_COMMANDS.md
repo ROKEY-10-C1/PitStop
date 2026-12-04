@@ -5,7 +5,7 @@ ROS 도메인은 103이다(바꾸려면 `services/set_domain.sh <번호>`).
 
 ## 1. Isaac PC (10.10.0.2) — Isaac 띄우기
 ```bash
-cd ~/cn7_build_claude2
+cd ~/cobot3_ws/map            # 저장소 폴더(다른 PC는 받은 폴더, 처음 한 번 bash setup.sh)
 git pull --rebase --autostash origin main
 isaac/run.sh --build --gui --play
 ```

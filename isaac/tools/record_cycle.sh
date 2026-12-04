@@ -3,12 +3,12 @@
 # 저장되면 AMR 노드는 정리하고 Isaac 창은 남겨 녹화를 실제 시간으로 반복 재생한다(창을 닫으면 끝).
 #
 #   isaac/tools/record_cycle.sh                 # 이 저장소 그대로(지금 main: 셀 입구 출발, amr_task.py auto)
-#   isaac/tools/record_cycle.sh --rev f9a264a   # 그 커밋을 ~/cn7_record/<커밋>에 worktree로 꺼내 녹화(main은 그대로)
+#   isaac/tools/record_cycle.sh --rev f9a264a   # 그 커밋을 isaac/output/record/<커밋>에 worktree로 꺼내 녹화(main은 그대로)
 #   isaac/tools/record_cycle.sh --isaac-only     # Isaac 녹화만(AMR 노드·시퀀서·작업은 다른 PC에서 띄움)
 #   옵션: --max-s 1500 (녹화 상한, 시뮬 s)  --order CN7-001 (주문 방식 버전)  --in-slot 1 (auto 방식 버전)
 #
 # 버전에 services/amr/cell_order.py가 있으면 주문 방식(/cell/order, 충전 칸 출발), 없으면 amr_task.py auto로 보낸다.
-# 녹화 파일은 이 저장소의 docs/replay/<날짜-시각>.npz, 로그는 ~/cn7_record/logs/<시각>/.
+# 녹화 파일은 이 저장소의 docs/replay/<날짜-시각>.npz, 로그는 isaac/output/record/logs/<시각>/ (git 제외).
 # 도메인은 CN7_ROS_DOMAIN(기본 103). 장착 비전·판별 노드(pm2)가 같은 도메인에 떠 있어야 한다.
 set -eo pipefail
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -22,9 +22,9 @@ DOMAIN="${CN7_ROS_DOMAIN:-103}"
 # ---- 실행할 코드 폴더 ----
 if [ -n "$REV" ]; then
     SHORT=$(git -C "$SRC" rev-parse --short "$REV")
-    DIR="$HOME/cn7_record/$SHORT"
+    DIR="$SRC/isaac/output/record/$SHORT"
     if [ ! -d "$DIR" ]; then
-        mkdir -p "$HOME/cn7_record"
+        mkdir -p "$SRC/isaac/output/record"
         git -C "$SRC" worktree add --detach "$DIR" "$SHORT"
     fi
 else
@@ -34,7 +34,7 @@ fi
 sed -i 's/from cell_runtime\.sensors import arrange_windows/from cell_runtime.mount.sensors import arrange_windows/' \
     "$DIR/isaac/capture_view.py"
 
-LOG="$HOME/cn7_record/logs/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$LOG"
+LOG="$SRC/isaac/output/record/logs/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$LOG"
 echo "코드: $DIR ($(git -C "$DIR" log --oneline -1 | cut -c1-80))"
 echo "도메인: $DOMAIN   로그: $LOG"
 

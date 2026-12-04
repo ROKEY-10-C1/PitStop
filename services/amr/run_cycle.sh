@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 통합 셀 사이클 (Isaac PC): Isaac + Nav2 AMCL + mission.py + 셀 시퀀서 → amr_task.py auto (bring → discharge).
 # 한 사이클 = 차 한 대(2026-12-03: 주문 디스패처를 없애고 이전 구조로 되돌림).
-# 로그는 $CN7_AMR_LOG(기본 ~/cn7_amr_logs/cycle_<시각>/).
+# 로그는 $CN7_AMR_LOG(기본 <저장소>/isaac/output/cycle_logs/cycle_<시각>/, git 제외).
 #   services/amr/run_cycle.sh [--no-build] [--t-max 600]
 #   services/amr/run_cycle.sh --wait         # 노드만 띄우고 action은 직접 보냄(다른 터미널에서 amr_task.py auto --in-slot 1, Ctrl+C로 끝)
 #   services/amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서만 띄워 한 사이클
@@ -12,7 +12,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD=--build; TMAX=600; ISAAC=1; WAIT=
 while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; --wait) WAIT=1;; esac; shift; done
 export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-103}"
-LOG="${CN7_AMR_LOG:-$HOME/cn7_amr_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
+LOG="${CN7_AMR_LOG:-$REPO/isaac/output/cycle_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
 pids=()
 set -m   # 백그라운드 작업마다 별도 프로세스 그룹: Ctrl+C가 자식에게 직접 가지 않으니 cleanup이 그룹 단위로 정리한다
 CLEANED=

@@ -30,7 +30,7 @@ Isaac                              ── odom, tf(odom→base_link), scan_front
 
 ## 실행 (Isaac PC 10.10.0.2)
 
-한 번에: `services/amr/run_cycle.sh` (로그 `~/cn7_amr_logs/cycle_*`, 도메인 기본 103).
+한 번에: `services/amr/run_cycle.sh` (로그 `isaac/output/cycle_logs/cycle_*`, 도메인 기본 103).
 Isaac 앱(`./cell/run.sh --isaac`)으로 셀을 이미 열어 Play했으면 지도 쪽 노드만: `services/amr/run_cycle.sh --nodes-only`
 (위치 추정·mission·셀 시퀀서를 띄우고 bring → discharge 한 사이클). 따로 띄우면:
 

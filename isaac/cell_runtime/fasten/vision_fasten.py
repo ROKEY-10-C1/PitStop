@@ -18,11 +18,13 @@ from datetime import datetime
 import carb
 import numpy as np
 
+from common.paths import OUTPUT   # 실행 출력 폴더(isaac/output)
+
 SETTLE_S = .3            # 컨트롤러 SETTLE 대기(.35 s에 접근 경로를 만든다)보다 먼저 넘겨받는다
 ARRIVE_WAIT_S = .5       # 관측 자세 도착 뒤 렌더가 따라오는 시간
 READ_PERIOD_S = .1       # 프레임 읽기 간격
 FRAME_WAIT_S = 5.        # 유효 RGB-D 프레임을 기다리는 최대 시간
-FAIL_DIR = os.path.expanduser("~/cn7_vision_fail")   # 최종 합의 실패 때 시도별 RGB-D 프레임·진단을 남기는 곳
+FAIL_DIR = str(OUTPUT/"vision_fail")   # 최종 합의 실패 때 시도별 RGB-D 프레임·진단을 남기는 곳(저장소 isaac/output, git 제외)
 WORLD_UP = np.array([0., 0., 1.])
 _CAMERA = {"owner": None}   # 촬영은 한 로봇씩: 두 렌더 제품이 겹친 채 한쪽을 지우면 다른 쪽 프레임이 끊겼다
                              # (2026-12-01 FR 합의 직후 FL 'no RGB-D frame')

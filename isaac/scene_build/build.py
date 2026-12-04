@@ -13,10 +13,10 @@ def _ensure_usd():
         return
     except ImportError:
         pass
-    sim = Path(os.environ.get("ISAAC_SIM_ROOT", Path.home()/"isaacsim"))
+    sim = Path(os.environ.get("ISAAC_SIM") or os.environ.get("ISAAC_SIM_ROOT") or Path.home()/"isaacsim")
     libs = sorted(sim.glob("extscache/omni.usd.libs-*/pxr"))
     if not libs or os.environ.get("_CELL_USD_BOOTSTRAPPED"):
-        sys.exit("Cannot import pxr: set ISAAC_SIM_ROOT to the Isaac Sim installation.")
+        sys.exit("Cannot import pxr: set ISAAC_SIM to the Isaac Sim installation.")
     usd = libs[0].parent
     env = dict(os.environ, _CELL_USD_BOOTSTRAPPED="1")
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(usd), env.get("PYTHONPATH")]))

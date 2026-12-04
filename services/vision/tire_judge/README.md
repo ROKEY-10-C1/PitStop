@@ -93,9 +93,9 @@ python3 -m pytest services/vision/tire_judge/tests isaac/tire_station/tests -q
 ### 실행 (Isaac PC)
 
 ```bash
-~/anomaly_venv/bin/python -B services/vision/tire_judge/anomaly/prepare.py --train-src <정상 SDG> --test-src <시험 SDG> \
+venvs/judge/bin/python -B services/vision/tire_judge/anomaly/prepare.py --train-src <정상 SDG> --test-src <시험 SDG> \
   --out ~/anomaly_data/folder512 --size 512
-~/anomaly_venv/bin/python -B services/vision/tire_judge/anomaly/benchmark.py --data ~/anomaly_data/folder512 \
+venvs/judge/bin/python -B services/vision/tire_judge/anomaly/benchmark.py --data ~/anomaly_data/folder512 \
   --out ~/anomaly_data/bench512 --models patchcore,padim,efficient_ad,fastflow
 ```
 

@@ -5,7 +5,8 @@
 #   ./isaac/run.sh --isaac      # Isaac Sim 앱(GUI)을 같은 환경으로 띄움 → cell_scene.usda 열고 Play
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ISAAC="${ISAAC_SIM:-$HOME/isaacsim}"
+ISAAC="${ISAAC_SIM:-${ISAAC_SIM_ROOT:-$HOME/isaacsim}}"
+export ISAAC_SIM="$ISAAC"   # Isaac 안 코드(common/paths.py)도 같은 위치를 쓴다
 LIB="$ISAAC/exts/isaacsim.ros2.bridge/jazzy/lib"
 [ -d "$LIB" ] || { echo "ROS2 브리지 lib 없음: $LIB (ISAAC_SIM 확인)" >&2; exit 1; }
 # 시스템 ROS를 source한 셸이어도 Isaac 안에서는 내장 Jazzy만 쓴다

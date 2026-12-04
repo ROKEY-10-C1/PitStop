@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash
 cn7-map 실행 로그 요약 담당이다. 로그 전체를 출력하지 않고, 판정과 오류 주변만 짧게 돌려준다. 프로젝트 코드는 실행하지 않는다(로그 읽기 전용).
 
 ## 입력
-로그 파일 경로(들). 경로가 폴더면 `ls`로 확인한다. 흔한 위치: `~/cn7_amr_logs/cycle_<시각>/`(`isaac.log`, `sequencer.log`, `task.log`, `mission.log`, `nav2.log`, `lane_trace.jsonl`), `CN7_OUT_DIR/plant/events.jsonl`, `/tmp/cn7-*`, `~/.ros/log/`, 사이클 stdout의 `RESULT` 줄.
+로그 파일 경로(들). 경로가 폴더면 `ls`로 확인한다. 흔한 위치: `isaac/output/cycle_logs/cycle_<시각>/`(예전 `~/cn7_amr_logs/`)(`isaac.log`, `sequencer.log`, `task.log`, `mission.log`, `nav2.log`, `lane_trace.jsonl`), `CN7_OUT_DIR/plant/events.jsonl`, `/tmp/cn7-*`, `~/.ros/log/`, 사이클 stdout의 `RESULT` 줄.
 
 ## 방법
 1. `wc -l`로 크기를 보고, 전체를 읽지 않는다. `rg -n`으로 아래를 찾는다.

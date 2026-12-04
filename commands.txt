@@ -1,7 +1,7 @@
 # 도메인은 전부 103
 
 # 1. Isaac PC (10.10.0.2)
-cd ~/cn7_build_claude2
+cd ~/cobot3_ws/map            # 저장소 폴더(다른 PC는 받은 폴더)
 CN7_ROS_DOMAIN=103 isaac/run.sh --build --gui --play
 
 # 2. 이 PC: AMR 노드 (action이 끝나면 자동 종료, 중간에 끊을 땐 Ctrl+C)

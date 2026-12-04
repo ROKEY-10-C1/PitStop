@@ -18,7 +18,7 @@ from . import params as P
 from .geom import (annulus_sector, bind, box, circle, cylinder, drive, extrude, joint, limit, lock, look, material,
                   per_deg, prism, rigid, xform)
 
-from common.paths import ISAAC, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (common/paths.py)
+from common.paths import ISAAC, RS080N_CONFIG, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (common/paths.py)
 ROBOT_USD = HERE/"assets/rs080n/rs080n_onrobot_rg2.usd"
 WHEEL_USD = ISAAC/"assets/vehicle/CN7_Wheel_205-55R16.usd"    # shared repo asset (read only)
 
@@ -353,8 +353,7 @@ def wheel(stage, M, V, rng):
 LINK6_HOME = (np.array([.15, 0., 2.795]), rot((0, 0, 1), -90))   # link6 at all-zero joints (USD probe)
 
 
-URDF = (Path.home()/"isaacsim/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n"
-        /"rs080n_onrobot_rg2.urdf")
+URDF = RS080N_CONFIG/"rs080n_onrobot_rg2.urdf"   # Isaac Sim 설치 안 (common/paths.py)
 
 
 def _rpy(r, p, y):

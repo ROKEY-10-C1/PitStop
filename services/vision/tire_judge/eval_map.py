@@ -1,6 +1,6 @@
 """맵 카메라 사진(512 모델 입력)으로 검출 모델을 타이어 단위로 평가한다. SDG로 학습하고 맵으로 시험한다.
 
-    ~/anomaly_venv/bin/python -B services/vision/tire_judge/eval_map.py --images ~/map512_test \
+    venvs/judge/bin/python -B services/vision/tire_judge/eval_map.py --images ~/map512_test \
         --model ~/yolo_runs/yolo11n/weights/best.pt --model ~/yolo_runs/rtdetr_l/weights/best.pt
 
 - images 아래 defect/, good/ (anomaly_data/map512/test와 같음). 이름 car1_FR_0_3_p4.png = 타이어 car1_FR_0의 3번 장

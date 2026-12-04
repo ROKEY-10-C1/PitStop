@@ -1,5 +1,7 @@
 # 체결 발표 근거 자료
 
+> 2026-12-04: Isaac PC(IsaacSim04)의 git 밖 옛 폴더(`wheel_mount_sim/`, `wheel_fasten_sim/`, `wheel_cell/` 등)는 `~/cn7_archive/map_old_20261204/` 아래로 옮겼다. 아래 옛 경로는 그 폴더 기준으로 찾는다.
+
 ## 나중에 다시 찾는 경로
 
 - 이 PC의 전체 원본 경로는 `/home/rokey/cobot3_ws/map/wheel_fasten_sim/benchmark_results/presentation_evidence/raw/`다. 표의 경로는 `raw/` 기준이다.
@@ -21,8 +23,8 @@
 
 ### 수집 전 원본과 이후 실행 로그
 
-- 체결 반복 시험의 신규 결과는 `wheel_fasten_sim/bench/results/`에 남긴다. 이전 체결 시험 저장소와 결과는 `/home/rokey/cn7_fasten_archive/cn7_fasten_bench/`에 보관했다(마지막 커밋 `e191370`, 로컬 미추적 결과 포함). RGB-D `/home/rokey/cn7-vision-recordings/`, 비전 실패 `/home/rokey/cn7_vision_fail/`, 고정 캐리지 `/home/rokey/cn7_opt/wheel_fasten_sim/optimization/results/`.
-- AMR 및 통합 로그 `/home/rokey/cn7_amr_logs/`. 새 사이클은 `amr_nav/run_cycle.sh`가 `CN7_AMR_LOG` 또는 기본 `~/cn7_amr_logs/cycle_<시각>/`에 남긴다. OmniGraph 설비 이벤트는 `CN7_OUT_DIR/plant/events.jsonl`을 우선 확인한다. 임시 진단은 `/tmp/cn7-*`, ROS2 노드 로그는 `/home/rokey/.ros/log/`에 남을 수 있다.
+- 체결 반복 시험의 신규 결과는 `wheel_fasten_sim/bench/results/`에 남긴다. 이전 체결 시험 저장소와 결과는 `/home/rokey/cn7_fasten_archive/cn7_fasten_bench/`에 보관했다(마지막 커밋 `e191370`, 로컬 미추적 결과 포함). RGB-D `/home/rokey/cn7-vision-recordings/`, 비전 실패 `isaac/output/vision_fail/`(예전 `~/cn7_vision_fail/`), 고정 캐리지 `/home/rokey/cn7_opt/wheel_fasten_sim/optimization/results/`.
+- AMR 및 통합 로그 `isaac/output/cycle_logs/`(12/04에 `~/cn7_amr_logs/`에서 옮김). 새 사이클은 `services/amr/run_cycle.sh`가 `CN7_AMR_LOG` 또는 기본 `isaac/output/cycle_logs/cycle_<시각>/`에 남긴다. OmniGraph 설비 이벤트는 `CN7_OUT_DIR/plant/events.jsonl`을 우선 확인한다. 임시 진단은 `/tmp/cn7-*`, ROS2 노드 로그는 `/home/rokey/.ros/log/`에 남을 수 있다.
 - 과거 묶음 `/home/rokey/cn7_logs.tar.gz`, `/home/rokey/cn7_amr_logs_1202.tar.gz`, `/home/rokey/rail_runs.tgz`. 각 묶음은 `raw/05_integrated/archives/`에도 있다.
 - 중앙 수집기 기록은 [실행·수집 문서](RUNTIME_STRATEGY.md)의 PostgreSQL `runs`, `step_results`, `wheel_results`, `events`를 확인한다. 원본 MCAP 위치는 `recordings.bucket`과 `recordings.object_key`로 찾는다. 중앙 저장소의 실제 보유 파일은 이번 로컬 회수에서 확인하지 않았다.
 

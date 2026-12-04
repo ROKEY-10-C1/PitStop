@@ -1,7 +1,7 @@
 # CN7 맵 Codex 작업 규칙
 
-- 작업 전 브랜치·변경 상태와 관련 구현을 확인한다. 체결 모델링·제어 코드는 `main`의 `isaac/cell_runtime/fasten/`(제어 코드)·`isaac/data/fasten/`(자산)에 있고 검증은 통합 셀에서 한다. 이전 `map_fasten/` 단독 실험과 `visual_pose_sim/` 관측 시험은 Git 커밋 `b5e5e373`에서 재현한다. 현재 실행과 장면 생성은 `isaac/cell_runtime/fasten/`의 체결 코드와 `isaac/data/fasten/`의 자산을 사용하며, 공용 변경의 영향 범위를 확인한다.
-- 장착·체결·AMR은 통합 셀(`isaac/run.sh` + `services/amr/run_cycle.sh`) 하나로만 실행한다(2026-12-02, 단독 실행기·벤치·최적화 시험·비전 데모는 지웠다). 좌우 체결 로봇은 손목 D455를 장착한 144 mm 5축 헤드로 비전 체결하며, 공통 수평·0° HOME과 기존 PARK를 적용한다. 공정 값은 코드에 고정하고 환경변수로 바꾸지 않는다(실행 환경·진단·기록용 변수만 남김).
+- 작업 전 브랜치·변경 상태와 관련 구현을 확인한다. 체결 모델링·제어 코드는 `main`의 `isaac/cell_runtime/fasten/`(제어 코드)·`isaac/data/fasten/`(자산)에 있고 검증은 통합 셀에서 한다. 공용 변경의 영향 범위를 확인한다. 옛 단독 실험(`map_fasten/`, `visual_pose_sim/`)은 커밋 `b5e5e373`에 있다.
+- 장착·체결·AMR은 통합 셀(`isaac/run.sh` + `services/amr/run_cycle.sh`) 하나로만 실행한다. 좌우 체결 로봇은 손목 D455를 장착한 144 mm 5축 헤드로 비전 체결하며, 공통 수평·0° HOME과 기존 PARK를 적용한다. 공정 값은 코드에 고정하고 환경변수로 바꾸지 않는다(실행 환경·진단·기록용 변수만 남김).
 - `rg -n`으로 필요한 파일과 줄부터 읽는다. 파일 전체 출력(`cat`, 전체 `git diff`)은 하지 말고 `sed -n 'A,Bp'`·파일 한정 `rg`·`| head -50`으로 줄 범위를 지정한다. 전체 빌드·Isaac Sim 로그는 임시 파일에 남기고 판정과 오류 주변만 읽는다. 긴 CLI 세션은 필요할 때 `/compact`로 요약하고, 작업이 바뀌면 `/clear`로 분리해 이전 대화 대신 요약만 남긴다(캐시 재전송이 토큰 사용량을 지배한다).
 - 기존 정상 기능을 보존하고 생성 코드와 런타임 제어를 구분한다. 위치·허용 오차는 코드의 한 곳(상수)에서 관리하고, 관련 검증 결과와 미검증 항목을 보고한다.
 - 커밋은 `feat:`, `docs:`, `fix:` 뒤에 변경 내용을 설명하는 한국어 문장을 쓴다. [프로젝트 README](README.md#커밋-메시지)
@@ -11,11 +11,12 @@
 - 리플레이는 입고 차량 3대와 빈 출고 칸으로 시작한다. 각 차량이 1 → 2 → 3번 순으로 입고 칸을 비우고 휠·너트를 단 채 같은 번호의 출고 받침대에 남는다.
 - 이동 전에 완료·안전·적재 유지 조건을 확인한다. 캐리지는 그 쪽 두 로봇이 쉬고 팔이 차 옆을 벗어나 있을 때만 움직인다. 가조립 휠과 체결 너트는 차량과 함께 이동한다. 통합 공정은 공통 PhysX 스텝을 쓰고, 실제 물리와 키프레임·Joint 모사를 구분한다.
 - 통합 셀 허브의 초기 위상은 설비 생성마다 0~72°에서 샘플링한다. 장착·체결 중에는 허브 축 회전을 너클 기준으로 잠가 그 위상을 유지한다.
-- 공통 시나리오가 바뀌면 이 파일의 요약과 [공정 시나리오](docs/PROCESS_SCENARIO.md)를 함께 갱신한다. 상태·인터록은 공정 문서, 통합 체결 STEP·실행법은 [통합 체결 README](isaac/data/fasten/README.md)에 두고, 초기 시험 실행법은 `git show b5e5e373:map_fasten/README.md`로 확인한다. 과거 시험 결과는 [진행 기록](docs/PROGRESS.md)을 참고한다.
+- 공통 시나리오가 바뀌면 이 파일의 요약과 [공정 시나리오](docs/PROCESS_SCENARIO.md)를 함께 갱신한다. 상태·인터록은 공정 문서, 통합 체결 STEP·실행법은 [통합 체결 README](isaac/data/fasten/README.md)에 둔다. 과거 시험 결과는 [진행 기록](docs/PROGRESS.md)을 참고한다.
 - 코드 배치 규칙(2026-12-03): Isaac 밖에서 도는 프로세스(`services/{amr,collectors,control_tower,vision}`, 판별)도 import하는 코드만 `common/`에 둔다(`cell` 공정·배치·치수 데이터와 AMR 경로 `cell/plan.py`, `mount/vision` 순수 계산(촬영 `gripper_camera`·`laser_profiler`는 `isaac/cell_runtime/mount/`), `fasten` 순수 계산·설정(체결 시작은 `isaac/cell_runtime/fasten/vision_capture.py`), `contract`, `paths`; 판별 `tire_judge`는 `services/vision/`에 둔다). Isaac 안에서만 쓰는 코드(pxr·omni 필요)는 `isaac/cell_runtime/{physics,mount,fasten}/`에 둔다. 데이터(티칭·설정·자산)는 `isaac/scene_build/`·`isaac/data/mount/`·`isaac/data/fasten/`에 둔다.
-- Python 환경은 저장소 루트의 `venvs/app`(모니터·collector·시험·맵 도구)와 `venvs/judge`(판별) 둘만 쓴다. 둘 다 git 제외이고 PC마다 만든다(2026-12-03). 새 PC 설정·점검·실행 명령은 [환경 설정과 명령 모음](docs/ENV_SETUP.md), `bash setup.sh [check]`.
+- Python 환경은 저장소 루트의 `venvs/app`(모니터·collector·시험·맵 도구)와 `venvs/judge`(판별) 둘만 쓴다. 둘 다 git 제외이고 PC마다 만든다(2026-12-03). 새 PC 설정·점검·실행 명령은 [환경 설정과 명령 모음](docs/ENV_SETUP.md), `bash setup.sh [check|assets|ros]`. git에 없는 장착 로봇 USD는 `setup.sh assets`로 받고(NVIDIA 자산, 공개 저장소에 넣지 않음), Isaac 위치는 `ISAAC_SIM` 하나로 읽는다(`common/paths.py`).
 - 시스템 아키텍처(ROS2 분산 구조, 제어 로직 단일화), 실행 모드, 데이터 수집은 [시스템 아키텍처와 실행 방식](docs/RUNTIME_STRATEGY.md)를 따른다.
-- 관제·모니터링 재설계는 `services/control_tower/`에서 한다(2026-12-02). 왜 필요한지, 기존 화면 분석, 방향(화면은 새로, 데이터 엔진은 재사용)은 [관제 재설계](services/control_tower/README.md)에 있다. 기존 `system_monitor/`는 새 관제로 대체해 삭제했다(2026-12-03, 이전 코드는 Git 커밋 `c5752b6`).
+- 관제·모니터링 재설계는 `services/control_tower/`에서 한다(2026-12-02). 왜 필요한지, 기존 화면 분석, 방향(화면은 새로, 데이터 엔진은 재사용)은 [관제 재설계](services/control_tower/README.md)에 있다.
+- 발표 자료(pptx·docx·odt 등)와 영상(mp4)은 git에 올리지 않는다(2026-12-04). 커밋은 코드·설정·문서(md)만 고른다(녹화 npz는 .gitignore대로 필요한 것만 `git add -f`).
 - [근거 자료 위치](docs/EVIDENCE_STATUS.md)는 체결 발표용 로그·지표·캡처를 조회하거나 새 근거를 확보하는 작업에서만 필요한 부분을 읽는다. 일반 작업 시작 시에는 읽지 않는다. 새 근거를 확보하면 경로와 실행 메타데이터를 갱신한다.
 - 실행과 실행 안내에는 로컬 Bash의 수업용 설정을 우선 활용한다. 시스템 ROS 2 Jazzy는 `ros_set`, 기본 Isaac Sim GUI는 `isaac`, Standalone Python은 `isaac_python`, 내장 Jazzy 라이브러리 경로 설정은 `isaac_ros`를 사용한다. 프로젝트 런처가 해당 환경을 준비하면 런처를 사용한다. 시스템 ROS와 Isaac Sim 내장 ROS는 별도 터미널에서 사용하고, ROS 통신에는 도메인·RMW·Fast DDS 설정은 기존 Bash 환경에서 상속한다.
 - AMR 주행 좌표(2026-12-03): 출발점~게이트 직전, B 출발~충전 칸은 마커·재위치·정밀 맞춤 없이 월드 좌표(AMCL)로만 간다(`plan.py`의 `world` 플래그). 게이트부터 B 정차까지는 월드 좌표를 쓰지 않고(마커·재위치), 마커 `fine_dock`은 B 정차에서만 쓴다.

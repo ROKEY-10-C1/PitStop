@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run a script with Isaac Sim's USD libraries but without starting Kit (fast, for authoring/inspection).
 set -euo pipefail
-sim_dir="${ISAAC_SIM_ROOT:-$HOME/isaacsim}"
+sim_dir="${ISAAC_SIM:-${ISAAC_SIM_ROOT:-$HOME/isaacsim}}"
 shopt -s nullglob
 usd=( "$sim_dir"/extscache/omni.usd.libs-*/pxr )
 usd_dir="$(dirname "${usd[0]}")"

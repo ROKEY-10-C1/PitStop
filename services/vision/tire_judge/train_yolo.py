@@ -3,8 +3,8 @@
 이상 탐지(PatchCore)는 "정상과 다르다"만 알려 주므로, 불량 종류(scratch/hole/wrong_material/deformation)와
 위치는 이 YOLO가 맡는다.
 
-    ~/anomaly_venv/bin/pip install ultralytics
-    ~/anomaly_venv/bin/python -B services/vision/tire_judge/train_yolo.py --data ~/tire_sdg_run/output/run_v2 \
+    # ultralytics는 판별 venv(venvs/judge, bash setup.sh judge)에 들어 있다
+    venvs/judge/bin/python -B services/vision/tire_judge/train_yolo.py --data ~/tire_sdg_run/output/run_v2 \
         --out ~/yolo_runs --epochs 60 --imgsz 1280
 
 - 학습/검증은 프레임 번호로 9:1로 나눈다(같은 seed 데이터라 섞여도 되지만 고정해 재현한다). 이미지는 복사하지 않고

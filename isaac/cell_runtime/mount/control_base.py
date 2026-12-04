@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from common.paths import FASTEN_DIR, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (common/paths.py)
+from common.paths import FASTEN_DIR, RS080N_CONFIG, MOUNT_DATA as HERE   # 데이터(티칭·설정·자산·출력)는 원래 폴더 (common/paths.py)
 
 VMAX = np.array([3.1416, 3.1416, 2.7925, 3.2289, 2.8798, 4.8869])   # URDF joint speed limits (rad/s)
 LO = np.array([-3.14, -1.83, -2.70, -6.28, -2.53, -6.28])
@@ -104,7 +104,7 @@ STUD_ROTATE_MIN_GAP = .032   # 레이저로 잰 휠 결합면–허브 면 틈�
 # 그래도 안 되면 마지막 한 번만 APPROACH_GAP까지 물러나 스터드 위상을 다시 찾는다(시간이 더 든다)
 JAM_PRESS_RETRIES = 2
 RESTUD_BACK_MAX = .060       # m: 그때 플랜지를 이만큼까지 뺀다(휠은 슈 안 타이어가 늘어나 일부만 따라온다)
-K_DIR = Path.home()/"isaacsim/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n"
+K_DIR = RS080N_CONFIG   # Isaac Sim 설치 안 URDF·Lula 설정 (common/paths.py)
 
 
 class Profile:
