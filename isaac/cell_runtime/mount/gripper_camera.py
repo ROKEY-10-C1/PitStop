@@ -19,14 +19,15 @@ for _p in (REPO, os.path.join(REPO, "common", "mount", "vision")):   # wrist_est
         sys.path.insert(0, _p)
 
 # D405 최대 깊이 해상도. 848×480에서 올림(2026-11-30: 체결 쪽 비전에서 영상 1.5배로 오차가 절반이 됐다)
-WIDTH, HEIGHT = (int(v) for v in os.environ.get("MOUNT_CAM_RES", "1280,720").split(","))
+WIDTH, HEIGHT = 1280, 720
 HFOV_DEG = 87.
+STUD_LIGHT = 1e5                     # 스터드 비추는 점광원 세기(화면에 안 찍힘)
 FOCAL_MM = 1.88                      # 렌즈 초점거리(값 자체는 화각만 맞으면 무관)
 # 그리퍼 프레임 G(원점 = 잡은 휠 중심, z_G = 휠 축 바깥) 기준 카메라 위치(m). 그리퍼 몸체 아래면 높이(BODY_FRONT ≈ 0.153)에서
 # 몸체 옆으로 비켜 단다(손가락 3개를 피해). 실제 브래킷 치수가 나오면 바꾼다.
 # 그리퍼 몸체(541×164×129 mm, 아래면 z_G 0.153, y_G −0.137~0.027) 옆면(+y) 바깥. 예전 (0.09, −0.05, 0.155)는 몸체 안에
 # 묻혀 안 보였다(2026-11-30)
-MOUNT_OFFSET = np.array([float(v) for v in os.environ.get("MOUNT_CAM_OFFSET", "0.09,0.050,0.150").split(",")])
+MOUNT_OFFSET = np.array([.09, .050, .150])
 
 
 def intrinsics():
@@ -135,7 +136,7 @@ class GripperCamera:
                 return
             L = UsdLux.SphereLight.Define(self.stage, self.path + "/StudLight")
             L.CreateRadiusAttr(.01)
-            L.CreateIntensityAttr(float(os.environ.get("MOUNT_STUD_LIGHT", "1e5")))
+            L.CreateIntensityAttr(STUD_LIGHT)
             L.CreateColorAttr(Gf.Vec3f(1., 1., 1.))
             sh = UsdLux.ShapingAPI.Apply(L.GetPrim())
             sh.CreateShapingConeAngleAttr(35.)

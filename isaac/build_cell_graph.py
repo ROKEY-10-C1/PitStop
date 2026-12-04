@@ -35,14 +35,7 @@ import omni.kit.app
 import omni.usd
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
-try:
-    HERE = os.path.dirname(os.path.abspath(__file__))
-except NameError:
-    HERE = None
-# isaac_run.py로 코드만 보내면 __file__이 Isaac 확장 파일을 가리킨다.
-# 실제 빌더 위치(isaac/cell_runtime이 있는 곳)를 확인해 저장소 경로를 고른다.
-if not HERE or not os.path.isdir(os.path.join(HERE, "cell_runtime")):
-    HERE = os.environ.get("CN7_OMNIGRAPH_DIR") or "/tmp/cn7_build/omnigraph"
+HERE = os.path.dirname(os.path.abspath(__file__))   # isaac/ (cell_runtime·scripts가 있는 곳)
 
 REPO = os.path.dirname(HERE)
 if REPO not in sys.path:

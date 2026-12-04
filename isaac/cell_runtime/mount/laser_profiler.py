@@ -12,7 +12,6 @@
 센서 값(가정, 실제 기종이 정해지면 바꾼다): 선 길이 160 mm, 점 간격 PITCH, 높이 잡음 Z_SIGMA(산업용 2D 프로파일러 수준).
 """
 import math
-import os
 
 import numpy as np
 
@@ -29,8 +28,8 @@ SHIFT = .025
 PAD_T = .014                        # 결합면 패드 두께
 PILOT_LEN = .012                    # 허브 파일럿 길이(허브 면에서)
 HALF_LEN = .080                     # 선 반길이
-PITCH = float(os.environ.get("MOUNT_PROFILE_PITCH_MM", ".05")) / 1000
-Z_SIGMA = float(os.environ.get("MOUNT_PROFILE_Z_SIGMA_MM", ".002")) / 1000
+PITCH = .05 / 1000                  # 선 위 측정점 간격
+Z_SIGMA = .002 / 1000               # 높이 측정 잡음(1σ)
 PAD_FRONT_Z = .060                  # 휠 로컬: 결합면 패드 앞면(원점에서)
 BORE_R = .0671 / 2
 PILOT_END_R = .06694 / 2 - .001    # 도면: 허브 파일럿 끝면 반경(Ø66.94 − 끝 모따기 1 mm, isaac/cell_runtime/mount/cell_mount._hub)

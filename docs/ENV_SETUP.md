@@ -85,7 +85,7 @@ for d in common/tests services/amr/tests services/collectors/tests services/cont
 done
 ```
 
-2026-12-04 새로 받은 저장소에서 모두 통과했다. 단 `isaac/tire_station/tests/test_live.py`의 2개는 배출구 코드(12/03) 변경 뒤 시험이 갱신되지 않아 실패한다(환경 문제 아님). collector 시험 6개는 DB가 없으면 건너뛴다.
+2026-12-04 새로 받은 저장소에서 모두 통과했다(`isaac/tire_station/tests/test_live.py`는 같은 날 배출구 경로 길이·물리 유지 동작에 맞게 고침). collector 시험 6개는 DB가 없으면 건너뛴다.
 
 ## 2. Isaac PC 실행
 

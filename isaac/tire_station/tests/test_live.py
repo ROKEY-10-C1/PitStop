@@ -41,6 +41,14 @@ def make():
     return stage, stations, fake, LiveOutletInspection(stage, stations, car=1, start=0.0, station=fake)
 
 
+def run(live, t0, t1, dt=0.1):
+    """t0~t1을 dt 간격으로 진행한다. 프록시는 경로 끝에서 실제 타이어 자세까지 몇 스텝에 걸쳐 따라가 겹친 뒤 넘긴다(2026-12-03)."""
+    t = t0
+    while t <= t1 + 1e-9:
+        live.step(t)
+        t += dt
+
+
 def visible(stage, path):
     return UsdGeom.Imageable(stage.GetPrimAtPath(path)).ComputeVisibility() != UsdGeom.Tokens.invisible
 
@@ -50,7 +58,7 @@ def test_launch_slots_and_gate():
     assert [p["launch"] for p in live.proxies.values()] == [0.0, 4.2, 8.4, 12.600000000000001]
     assert not live.cleared("L")
     fake.script = [[("pass", "car1/FL#0"), ("pass", "car1/RL#0")]]
-    live.step(20.0)
+    run(live, 0.0, 60.0)               # 배출구 → B1 경로 약 11.9 m, 0.3 m/s
     assert live.cleared("L") and not live.cleared("R")
 
 
@@ -60,12 +68,12 @@ def test_reject_hides_real_tire_until_replacement_passes():
     live.step(6.0)
     tire = stations["FR"].tire
     assert not visible(stage, tire)
-    assert UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(tire)).GetRigidBodyEnabledAttr().Get() is False
+    # 숨기기만 하고 물리는 그대로 둔다: Play 중 RigidBodyEnabled를 껐다 켜면 PhysX가 멈췄다(2026-12-01, live._set_real)
+    assert UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(tire)).GetRigidBodyEnabledAttr().Get() is not False
     assert "car1/FR#1" in live.proxies and live.proxies["car1/FR#1"]["launch"] >= 6.0
     assert live.state["FR"] == "reject"
-    live.step(30.0)
+    run(live, 6.1, 60.0)
     assert visible(stage, tire) and live.state["FR"] == "pass"
-    assert UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(tire)).GetRigidBodyEnabledAttr().Get() is True
 
 
 def test_proxies_move_down_the_outlet():
