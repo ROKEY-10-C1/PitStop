@@ -100,7 +100,9 @@ RETRY_BACK = .016                      # m of flange travel backed off on a jam 
 # 스터드가 볼트 구멍에 들어간 채 휠을 돌리지 않는다(2026-12-04 통합 셀 FL: 걸림 재시도가 16.5 mm에서 스터드 위상을 다시 찾으며
 # −28..+28° 돌려 스터드가 휠을 뚫었다, 실제 위상 −0.7 → +17.5°). 스터드 돌출 30 mm(stud_phase.py) + 여유 2 mm
 STUD_ROTATE_MIN_GAP = .032   # 레이저로 잰 휠 결합면–허브 면 틈이 이보다 작으면 위상 회전을 거절(StopSide 'stud')
-# 걸림 재시도: 첫 재시도는 스터드 위상을 다시 찾지 않는다(걸리기 전에 맞췄다). 두 번째 재시도만 APPROACH_GAP까지 물러나 다시 찾는다
+# 걸림 재시도: 먼저 JAM_PRESS_RETRIES번은 스터드 위상을 다시 찾지 않고 다시 누른다(걸리기 전에 맞췄다, 공정 시간이 짧다).
+# 그래도 안 되면 마지막 한 번만 APPROACH_GAP까지 물러나 스터드 위상을 다시 찾는다(시간이 더 든다)
+JAM_PRESS_RETRIES = 2
 RESTUD_BACK_MAX = .060       # m: 그때 플랜지를 이만큼까지 뺀다(휠은 슈 안 타이어가 늘어나 일부만 따라온다)
 K_DIR = Path.home()/"isaacsim/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n"
 

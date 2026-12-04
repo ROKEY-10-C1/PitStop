@@ -246,7 +246,7 @@ class InsertSteps:
         return True
 
     def back_to_stud_gap(self, RG_t, o, axis):
-        """걸림 두 번째 재시도(2026-12-04): 스터드 위상을 다시 찾기 전에 레이저로 잰 틈이 APPROACH_GAP이 될 때까지 축 방향으로
+        """걸림 마지막 재시도(2026-12-04, 다시 누르기 JAM_PRESS_RETRIES번 뒤): 스터드 위상을 다시 찾기 전에 레이저로 잰 틈이 APPROACH_GAP이 될 때까지 축 방향으로
         뺀다(휠은 슈 안 타이어가 늘어나 플랜지보다 덜 따라오니 재고 다시 뺀다). 플랜지는 RESTUD_BACK_MAX까지만.
         스터드 끝 앞(STUD_ROTATE_MIN_GAP)까지 못 빼면 돌리지 않고 멈춘다. 반환: 물러난 그리퍼 원점."""
         o = np.asarray(o, float)
@@ -347,7 +347,7 @@ class InsertSteps:
         expect = float((np.asarray(self.stopped_at)-(oG_t-axis*gap_pre))@axis)      # travel left to the seat
         yield from self.force_insert(RG_t, np.asarray(self.stopped_at), axis, v=.020 if FAST else .010, expect=expect)
         # jam recovery: back off out of the pilot (still on the studs), measure again and press again
-        for attempt in range(1, 3):
+        for attempt in range(1, JAM_PRESS_RETRIES+2):     # 다시 누르기 JAM_PRESS_RETRIES번 + 34 mm 재탐색 1번
             if self.seated:
                 break
             self.event("jam_retry", attempt=attempt)
@@ -373,9 +373,9 @@ class InsertSteps:
                 o_back = o_seat+axis*float((o_now-o_seat)@axis+RETRY_BACK)
                 yield from self.move_line(RG_t, o_now, o_back, .010)
                 yield from self.wait(.1)
-                # 스터드 위상: 첫 재시도는 다시 찾지 않는다(걸리기 전에 맞췄고, 16 mm 물러난 자리는 스터드가 구멍 안이다,
-                # 2026-12-04 FL). 두 번째 재시도만 스터드 끝 앞(APPROACH_GAP)까지 물러나 다시 찾는다
-                restud = attempt >= 2 and STUD_VISION and getattr(self.env, "wrist", {}).get(self.label) is not None
+                # 스터드 위상: 다시 누르기(JAM_PRESS_RETRIES번)는 다시 찾지 않는다(걸리기 전에 맞췄고, 16 mm 물러난 자리는 스터드가
+                # 구멍 안이다, 2026-12-04 FL). 마지막 재시도만 스터드 끝 앞(APPROACH_GAP)까지 물러나 다시 찾는다
+                restud = attempt > JAM_PRESS_RETRIES and STUD_VISION and getattr(self.env, "wrist", {}).get(self.label) is not None
                 if restud and getattr(self.env, "laser", None):
                     o_back = yield from self.back_to_stud_gap(RG_t, o_back, axis)
                 if getattr(self.env, "laser", None):
