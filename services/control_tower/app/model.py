@@ -38,6 +38,9 @@ FAIL_TEXT = {
     "order": ("작업 중단", "장착 단계 순서 위반", "시퀀서 명령 순서 확인"),
     "fault": ("작업 중단", "장치 내부 고장", "해당 장치 로그 확인"),
 }
+EVENT_WARN = ("jam_retry", "jam_backed", "stud_unconfirmed", "vision_failed", "failed")
+AMR_FAULT_KO = {"dock_failed": "도킹 실패", "timeout": "시간 초과", "estop": "비상정지", "canceled": "취소",
+                "interrupted": "ROS 종료"}
 SEVERITY_RANK = {"안전 정지": 3, "작업 중단": 2, "경고": 1}
 
 CARRIAGE_X = {**P.MOUNT_CARRIAGE_X, **P.FASTEN_CARRIAGE_X}
@@ -165,6 +168,10 @@ class CellModel:
         if job and job != "%s:%s" % (s["wheel"], s["step"]) and not name.startswith("rail"):
             w, st = job.split(":", 1)
             s.update(wheel=w, step=st, status="running", since=self.now(), reason=None, cmd=job, retry=None)
+        for e in d.get("events") or []:        # 장착 핵심 이벤트(걸림·스터드 위상·실패): 한 번씩만 온다
+            text = self._arm_event_text(e)
+            if text:
+                self._event("경고" if e.get("code") in EVENT_WARN else "정보", name, text)
         rail = d.get("rail")
         if name.startswith("rail") and rail:
             self.carriage[name] = dict(rail, t=self.wall())
@@ -193,6 +200,19 @@ class CellModel:
             return
         for row in d.get("amrs", []):
             self.amrs[row.get("amr")] = dict(row, t=self.wall())
+
+    @staticmethod
+    def _arm_event_text(e):
+        w, c = e.get("wheel") or "", e.get("code")
+        found = "찾음" if e.get("found") else "못 찾음"
+        return {"jam_retry": "%s 삽입 걸림, 재시도 %s회" % (w, e.get("attempt")),
+                "jam_backed": "%s 걸림 후 %s mm 물러남" % (w, e.get("backed_mm")),
+                "stud_search": "%s 스터드 탐색 %s (%s장)" % (w, found, e.get("shots")),
+                "stud_phase": "%s 스터드 위상 %s (%s장)" % (w, found, e.get("shots")),
+                "stud_unconfirmed": "%s 스터드 위상 확인 안 됨, 되돌려 재탐색" % w,
+                "vision_failed": "%s 손목 카메라 인식 실패: %s" % (w, e.get("reason") or "-"),
+                "failed": "%s 장착 중단: %s" % (w, e.get("message") or e.get("reason") or "-"),
+                "inserted": "%s 삽입 완료" % w}.get(c)
 
     def _on_amr_status(self, k, text):
         """mission.py가 내는 실제 진행(stage·leg·leg_index·leg_count·phase). Isaac feedback의 step은 ROS 구동 때 plan[0]
@@ -263,6 +283,16 @@ class CellModel:
                 if now - s["since"] > limit:
                     out.append(self._alert("경고", name, s, "%s 응답이 기준 %d s를 넘음" % (STEP_KO.get(s["step"], s["step"]) if s["step"] != "frail" else "캐리지 이동", limit),
                                            "해당 장치 상태와 기다리는 조건 확인", now, stall=True))
+        for k, st in self.amr_status.items():
+            f = st.get("fault") if isinstance(st, dict) else None
+            if st.get("estop"):
+                out.append({"severity": "안전 정지", "device": k.upper().replace("_", " "), "task": "주행",
+                            "cause": "비상정지(/cell/estop)", "todo": "현장 확인 후 해제", "elapsed": None, "stall": False})
+            elif f:
+                code = f.get("code") if isinstance(f, dict) else str(f)
+                out.append({"severity": "작업 중단", "device": k.upper().replace("_", " "),
+                            "task": st.get("leg") or "주행", "cause": "AMR 멈춤: %s" % AMR_FAULT_KO.get(code, code),
+                            "todo": "AMR 터미널 로그 확인 후 같은 명령으로 이어서 실행", "elapsed": None, "stall": False})
         for k, v in self.safety.items():
             if v == "stop":
                 out.append({"severity": "안전 정지", "device": k.upper().replace("_", " "), "task": "주행",

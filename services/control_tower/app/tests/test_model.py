@@ -158,3 +158,16 @@ def test_cell_restart_clears_previous_run_alarms():
     assert any(a["severity"] == "작업 중단" for a in m.alerts())
     tick(m, t, 5)                                                    # 새 실행: 시각이 되돌아감
     assert m.alerts() == []
+
+
+def test_mount_events_and_amr_fault_reach_screen():
+    m, t = make()
+    m.ingest("/mount_robot/left/feedback", json.dumps({"job": "FL:insert", "events": [
+        {"code": "jam_retry", "wheel": "FL", "attempt": 1}, {"code": "stud_phase", "wheel": "FL", "found": False, "shots": 5}]}))
+    texts = [e["text"] for e in m.snapshot()["events"]]
+    assert any("걸림, 재시도 1회" in x for x in texts) and any("스터드 위상 못 찾음 (5장)" in x for x in texts)
+    m.ingest("/amr_1/status", json.dumps({"stage": "fault", "leg": "전방 출차", "fault": {"code": "dock_failed"}}))
+    a = [x for x in m.alerts() if x["device"] == "AMR 1"]
+    assert a and a[0]["severity"] == "작업 중단" and "도킹 실패" in a[0]["cause"]
+    m.ingest("/amr_1/status", json.dumps({"stage": "running", "leg": "x", "fault": None, "estop": True}))
+    assert any(x["severity"] == "안전 정지" for x in m.alerts())
