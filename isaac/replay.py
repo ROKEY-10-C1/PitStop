@@ -256,6 +256,14 @@ class Player:
             t = self.t0
         while self.index + 1 < len(self.frames) and self.frames[self.index + 1][0] <= t:
             self.index += 1
+        self._apply()
+
+    def show(self, index):
+        """고정 프레임 재생(영상 만들기, isaac/movie.py): 실제 시간과 상관없이 그 프레임을 보인다."""
+        self.index = min(max(int(index), 0), len(self.frames) - 1)
+        self._apply()
+
+    def _apply(self):
         _, world, vis = self.frames[self.index]
         with Sdf.ChangeBlock():
             for path in self.paths:

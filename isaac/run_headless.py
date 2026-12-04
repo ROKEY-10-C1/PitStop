@@ -50,6 +50,7 @@ os.environ["CN7_CAPTURE_VIEW"] = "1" if capture_view else "0"
 if capture_view:
     _extra += ["--/app/viewport/forceHideFps=true", "--/app/viewport/grid/enabled=false",
                "--/app/viewport/Viewport/Viewport0/hud/metrics/assembler/visible=false"]
+MOVIE_DIR = os.environ.get("CN7_MOVIE_DIR") if args.replay_file else None   # 영상 만들기(isaac/tools/replay_movie.sh)
 app = SimulationApp({"headless": not args.gui, "multi_gpu": False,
                      "width": 1600, "height": 900, "extra_args": _extra})
 
@@ -246,7 +247,7 @@ reason = "closed"
 try:
     frames, f_wall, f_sim = 0, time.perf_counter(), 0.
     prof = PhysxProfile() if os.environ.get("CN7_PHYSX_PROFILE") == "1" else None
-    rec = player = None
+    rec = player = movie = None
     replay_frames = None
     if args.gui and (os.environ.get("CN7_RECORD") == "1" or args.replay_file):
         sys.path.insert(0, HERE)
@@ -272,6 +273,15 @@ try:
                                 replay_meta.get("_ui"), replay_meta.get("_ui_meta"), replay_meta.get("_ui_images", ()),
                                 replay_meta.get("outlet_proxies"))
                 replay_frames = None
+                if MOVIE_DIR:
+                    from movie import Movie
+                    movie = Movie(omni.usd.get_context().get_stage(), MOVIE_DIR,
+                                  int(os.environ.get("CN7_MOVIE_STRIDE", "1")))
+            continue
+        if movie is not None:                          # 영상 만들기: 프레임 번호로 한 장씩, 화면 저장
+            if movie.step(player):
+                reason = "movie_done"
+                break
             continue
         if player is not None:                         # 재생 중: 물리는 멈춤, 기록을 실제 시간으로
             if timeline.is_playing() or timeline.is_stopped():
