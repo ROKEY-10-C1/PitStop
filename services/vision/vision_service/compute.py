@@ -86,8 +86,12 @@ def mount_wheel(a, meta):
             "spin_deg": None if spin is None else float(spin),
             "failure_reason": getattr(res, "failure_reason", "no frame") if origin is None else "",
             "detected_feature_count": int(getattr(res, "detected_feature_count", 0) or 0),
-            "pattern_rmse": float(getattr(res, "pattern_rmse", -1.) if res is not None else -1.),
-            "processing_time": float(getattr(res, "processing_time", 0.) if res is not None else 0.)}
+            "pattern_rmse": _num(getattr(res, "pattern_rmse", None), -1.),   # 추정 실패면 None → -1
+            "processing_time": _num(getattr(res, "processing_time", None), 0.)}
+
+
+def _num(value, default):
+    return default if value is None else float(value)
 
 
 def mount_stud(a, meta):
