@@ -7,7 +7,8 @@
     venvs/judge/bin/python -B services/vision/tire_judge/train_yolo.py --data ~/tire_sdg_run/output/run_v2 \
         --out ~/yolo_runs --epochs 60 --imgsz 1280
 
-- 학습/검증은 프레임 번호로 9:1로 나눈다(같은 seed 데이터라 섞여도 되지만 고정해 재현한다). 이미지는 복사하지 않고
+- 학습/검증은 타이어 단위로 9:1로 나눈다(2026-12-04). 한 타이어의 여러 장(capNNNN_<장>_<태그>)과, 같은 시드로 다시 찍은
+  묶음(v2·v3)의 같은 번호 타이어는 한쪽에만 들어간다. 사진 단위로 나누면 같은 타이어가 양쪽에 들어가 검증이 부풀고 best.pt가 틀어진다. 이미지는 복사하지 않고
   목록 파일(train.txt, val.txt)만 만든다.
 - 기본(--view model)은 맵 판별과 같은 화면으로 바꿔 학습한다: 1920x1080의 가운데 정사각형을 512 px로 줄인
   영상(inspection/view.model_input과 같음)과 그에 맞춘 라벨. 맵의 Isaac이 판별 노드에 보내는 영상이 이것이라
@@ -19,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 
 CLASSES = ("scratch", "hole", "wrong_material", "deformation", "wheel_scratch", "wheel_hole")   # 뒤에만 더한다(SDG 라벨 번호 유지)
@@ -67,6 +69,13 @@ def model_view_dataset(data: Path, out: Path, size: int = 512):
     return out
 
 
+def tire_key(path: Path) -> str:
+    """사진이 속한 타이어. capture_map.py 이름 cap0012_3_p9.png → cap0012(묶음·폴더와 무관하게 같은 번호는 한 타이어로 본다).
+    이 형식이 아니면(SDG 프레임 등) 파일 이름 그대로 한 장이 한 단위다."""
+    m = re.match(r"(.+?)_\d+_p\d+$", path.stem)
+    return m.group(1) if m else path.stem
+
+
 def write_split(data: Path | None, out: Path, val_every: int = 10, image_dir: Path | None = None, background=(),
                 images=None):
     """images를 주면 그것을(라벨 있는 추가 데이터만으로 학습), 아니면 SDG 폴더를 9:1로 나눈다."""
@@ -74,8 +83,10 @@ def write_split(data: Path | None, out: Path, val_every: int = 10, image_dir: Pa
         images = sorted((image_dir or data / "images" / "train").glob("*.png"))
     if not images:
         raise FileNotFoundError(f"{data}/images/train 에 PNG가 없다")
-    val = [p for i, p in enumerate(images) if i % val_every == 0]
-    train = [p for i, p in enumerate(images) if i % val_every != 0] + list(background)
+    groups = sorted({tire_key(p) for p in images})
+    val_keys = {k for i, k in enumerate(groups) if i % val_every == 0}
+    val = [p for p in images if tire_key(p) in val_keys]
+    train = [p for p in images if tire_key(p) not in val_keys] + list(background)
     out.mkdir(parents=True, exist_ok=True)
     (out / "train.txt").write_text("\n".join(str(p) for p in train) + "\n")
     (out / "val.txt").write_text("\n".join(str(p) for p in val) + "\n")
