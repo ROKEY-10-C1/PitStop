@@ -16,6 +16,20 @@ from .sim_util import body, convex_prism, hull, mass_properties, material, refer
 from common.cell.live_params import ROOT, TERMINAL_PHASES
 
 
+def _rotate(q, v):
+    """단위 쿼터니언 q=(x,y,z,w)로 v를 돌린다. 매 스텝 4개 스테이션이 부르므로 Gf 객체 대신 순수 float로 계산한다(2026-12-04 성능, 결과는 Gf.Rotation과 같다)."""
+    x,y,z,w=q
+    n=(x*x+y*y+z*z+w*w)**-.5
+    x*=n; y*=n; z*=n; w*=n
+    tx=2*(y*v[2]-z*v[1]); ty=2*(z*v[0]-x*v[2]); tz=2*(x*v[1]-y*v[0])
+    return (v[0]+w*tx+y*tz-z*ty, v[1]+w*ty+z*tx-x*tz, v[2]+w*tz+x*ty-y*tx)
+
+
+def _rotate_inv(q, v):
+    """_rotate의 역회전(켤레 쿼터니언)."""
+    return _rotate((-q[0],-q[1],-q[2],q[3]),v)
+
+
 @dataclass
 class Station:
     """One wheel corner, method 1: the tire arrives flat on the station conveyor, the pick
@@ -63,10 +77,11 @@ class Station:
         self.conveyed_distance=max(self.conveyed_distance,self.hub[0]+START_AHEAD-p[0])
         if self.phase=="arriving":
             self.max_lateral_travel=max(self.max_lateral_travel,abs(p[1]-self.side*LINE_Y))
-        hub_inv=Gf.Rotation(quaternion(hub)).GetInverse()
-        in_hub=hub_inv.TransformDir(Gf.Rotation(quaternion(window)).TransformDir(Gf.Vec3d(1,0,0)))
+        hq=hub["rotation"]
+        in_hub=_rotate_inv(hq,_rotate(window["rotation"],(1.,0.,0.)))
         self.error_true=(degrees(atan2(in_hub[1],in_hub[0]))+36.)%72.-36.
-        rel=hub_inv.TransformDir(Gf.Vec3d(*p)-Gf.Vec3d(*hub["position"]))
+        hp=hub["position"]
+        rel=_rotate_inv(hq,(p[0]-hp[0],p[1]-hp[1],p[2]-hp[2]))
         self.gap=rel[2]
         self.center_error=(rel[0]**2+rel[1]**2)**.5
         self.sensor.update(self.now,self.error_true)

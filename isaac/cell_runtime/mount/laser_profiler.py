@@ -15,6 +15,15 @@ import math
 
 import numpy as np
 
+
+POSE_SKIP_TOL = 2e-5   # 표시용 센서 자세: 마지막으로 쓴 값과 이 안이면(20 µm, 회전행렬 성분 0.001° 정도) USD에 다시 쓰지 않는다
+
+
+def same_pose(last, RG, oG, tol=POSE_SKIP_TOL):
+    """마지막으로 USD에 쓴 (RG, oG)와 tol 이내면 True. 쉬는 로봇의 PhysX 관절도 매 스텝 1e-9쯤 떨리므로 정확히 같을 때만
+    건너뛰면 한 번도 안 맞는다(2026-12-04 프로파일). 쓴 값과 비교하므로 오차가 쌓이지 않는다. 표시용에만 쓴다(촬영·측정 자세는 따로 갱신)."""
+    return (last is not None and float(np.abs(last[0] - RG).max()) < tol and float(np.abs(last[1] - oG).max()) < tol)
+
 # 센서는 그리퍼 몸체 아래면(z_G 0.153)에 붙여 패드 앞면까지 92 mm. 측정 범위 ±35 mm(57–127 mm): 패드(92)와 허브 앞 32 mm에서
 # 보어 너머 파일럿 끝(92 + 14 + 20 = 126)이 한 스캔에 들어온다(상대 측정, 2026-11-30). 실제 기종은 이 범위로 고른다
 # 2026-11-30 실제 제품형 외형(높이 35 mm 하우징)이 그리퍼 몸체 아래로 나오게 창을 35 mm 내림: 패드까지 57 mm, 범위 22–92 mm
@@ -113,25 +122,34 @@ class LaserProfiler:
             c = off + v * .0375
             box(f"{root}_Bracket/Spacer{k}", (float(c[0]), float(c[1]), .15825), (.030, .030, .0065), alu)
         self.beam_on = False
+        self._last = None                  # 마지막으로 쓴 그리퍼 자세(같으면 USD에 다시 쓰지 않는다)
+        self._vis = None                   # 마지막으로 쓴 가시성(beam_on). None이면 아직 안 씀 → 처음 한 번은 쓴다
 
     def follow(self, RG, oG, beam_on=None):
         """보이기: 프로파일러를 그리퍼에 두고, beam_on이면(측정 중) 부채꼴 빔을 켠다. None이면 이전 상태 유지."""
         from pxr import Gf
         if beam_on is not None:
             self.beam_on = beam_on
+        if self._vis != self.beam_on:                        # 가시성은 바뀔 때만 쓴다(매 스텝 쓰면 USD 변경 알림이 쌓인다)
+            self._vis = self.beam_on
+            for _, shapes, _, _ in self.roots:
+                for prim in shapes:
+                    prim.GetVisibilityAttr().Set("inherited" if self.beam_on else "invisible")
+        RG, oG = np.asarray(RG, float), np.asarray(oG, float)
+        if same_pose(self._last, RG, oG):
+            return                                           # 자세가 같으면 USD 쓰기를 건너뛴다(2026-12-04 성능)
+        self._last = (RG.copy(), oG.copy())
         mb = Gf.Matrix4d(1.)
-        mb.SetRotateOnly(Gf.Matrix3d(*np.asarray(RG).T.ravel()))
-        mb.SetTranslateOnly(Gf.Vec3d(*np.asarray(oG, float)))
+        mb.SetRotateOnly(Gf.Matrix3d(*RG.T.ravel()))
+        mb.SetTranslateOnly(Gf.Vec3d(*oG))
         self.bracket_op.Set(mb)
         for k, (op, shapes, u, off) in enumerate(self.roots):
             v = np.cross([0., 0., 1.], u)                    # 선 A 하우징은 +y, 선 B는 −x 쪽으로 뻗는다(겹치지 않게)
             R = RG @ np.column_stack((u, v, [0., 0., 1.]))
             m = Gf.Matrix4d(1.)
             m.SetRotateOnly(Gf.Matrix3d(*R.T.ravel()))
-            m.SetTranslateOnly(Gf.Vec3d(*(np.asarray(oG) + RG @ (off + np.array([0., 0., self.z0])))))
+            m.SetTranslateOnly(Gf.Vec3d(*(oG + RG @ (off + np.array([0., 0., self.z0])))))
             op.Set(m)
-            for prim in shapes:
-                prim.GetVisibilityAttr().Set("inherited" if self.beam_on else "invisible")
 
     def scan(self, RG, oG):
         """두 선의 레이캐스트. 반환 [(s, 맞음 여부, G 좌표 점)]."""

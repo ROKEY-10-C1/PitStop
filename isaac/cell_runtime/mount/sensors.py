@@ -16,6 +16,14 @@ import sys
 import carb
 import numpy as np
 
+
+POSE_SKIP_TOL = 2e-5   # laser_profiler.POSE_SKIP_TOL과 같은 값(이 모듈은 laser_profiler를 늦게 import하므로 따로 둔다)
+
+
+def same_pose(last, RG, oG, tol=POSE_SKIP_TOL):
+    """마지막으로 USD에 쓴 (RG, oG)와 tol 이내면 True(표시용 센서 전용, 자세 설명은 laser_profiler.same_pose)."""
+    return (last is not None and float(np.abs(last[0] - RG).max()) < tol and float(np.abs(last[1] - oG).max()) < tol)
+
 _VISION = os.path.dirname(os.path.abspath(__file__))
 CAMERA_PHASES = ("approach", "descend")
 APPROACH_MM = 34.0   # 스터드 위상 확인 거리(control_base.APPROACH_GAP과 같은 값)
@@ -25,6 +33,9 @@ LASER_PHASES = ("align",)                   # 빨간 빔(측정)은 정렬 동�
 LASER_WINDOW_PHASES = ("align", "insert")   # 확대 창은 끼워 넣기 끝(장착 완료)까지(2026-12-01 사용자 요청)
 EVERY = 4                                   # 창 글자·보이기는 4스텝마다. 외형·카메라는 매 스텝 따라간다(2026-12-01:
                                             # 4스텝마다 옮기니 화면은 매 스텝 그려져 확대 창이 덜덜 떨려 보였다)
+FOLLOW_EVERY_HEADLESS = 8                   # 헤드리스는 레이저·카메라 외형 자세를 8스텝(30 Hz)마다 따라간다(2026-12-04 성능: 매 스텝 USD 쓰기가
+                                            # 설비 파이썬 시간의 절반이었다). GUI는 화면이 매 스텝 그려져 떨려 보이므로 매 스텝(위 EVERY 주석).
+                                            # 촬영은 capture_frames가 follow를 직접 다시 부르고 레이저 측정은 자세를 인자로 받아 영향 없다.
 TITLE = {"Left": "Wrist RGB L", "Right": "Wrist RGB R"}   # Isaac UI 글꼴에 한글이 없다(?? 로 보임)
 LASER_TITLE = {"Left": "Laser L", "Right": "Laser R"}
 PILOT_CLEAR_MM = .08                        # 파일럿–보어 반경 여유(params: Ø66.94 / Ø67.1)
@@ -63,6 +74,8 @@ class MountSensors:
         self.stage = stage
         self.gui, self.windows, self.n, self.cam_until = gui, {}, 0, {}
         self.laser_until, self.laser_last = {}, {}
+        self.cam_last = {}                       # 센서 스텝이 손목 카메라에 마지막으로 쓴 자세
+        self.zoom_last = {}                      # 줌 카메라에 마지막으로 쓴 자세(같으면 건너뜀)
         # Replay pauses as soon as the plant binds, before the first sensor step.
         self.zoom_ops = {side: self._zoom_camera(unit.label) for side, unit in units.items()}
         carb.log_warn("[CellGraph] 장착 센서 %s: 실제 측정 %s (카메라 켜질 때만 RGB 창)" % (sorted(self.rigs), self.measuring))
@@ -70,16 +83,26 @@ class MountSensors:
     def step(self):
         self.n += 1
         ui_now = self.n % EVERY == 0
+        follow_now = self.gui or self.n % FOLLOW_EVERY_HEADLESS == 0
         for side, u in self.units.items():
+            if not (follow_now or ui_now):
+                continue                             # 이 스텝은 자세 계산(grip_frame)도 필요 없다
             cam, laser = self.rigs[side]
             try:
                 RG, oG = u.grip_frame()
             except Exception:
                 continue
-            cam.follow(RG, oG)
-            beam = u.phase in LASER_PHASES
-            laser.follow(RG, oG, beam_on=beam)
-            self._follow_zoom(side, RG, oG)
+            beam = u.phase in LASER_PHASES            # 아래 ui_now 구간에서도 쓴다(follow_now가 아닌 스텝 포함)
+            if follow_now:
+                # 촬영 코드(capture_frames)도 cam.follow를 직접 부르며 쓰기 레이어가 다를 수 있으므로 캐시는 gripper_camera가 아니라
+                # 이 센서 스텝에 둔다(같은 자세면 건너뜀). 촬영 경로는 항상 follow를 그대로 실행한다
+                last = self.cam_last.get(side)
+                if not same_pose(last, np.asarray(RG, float), np.asarray(oG, float)):
+                    self.cam_last[side] = (np.array(RG, float), np.array(oG, float))
+                    cam.follow(RG, oG)
+                laser.follow(RG, oG, beam_on=beam)
+                if self.gui:                           # 줌 카메라는 GUI 레이저 창에만 쓴다(헤드리스는 건너뜀, 2026-12-04 성능)
+                    self._follow_zoom(side, RG, oG)
             if not ui_now:
                 continue
             t = u.env.t
@@ -171,6 +194,10 @@ class MountSensors:
         from pxr import Gf
 
         RG, oG = np.asarray(RG, float), np.asarray(oG, float)
+        last = self.zoom_last.get(side)
+        if same_pose(last, RG, oG):
+            return
+        self.zoom_last[side] = (RG.copy(), oG.copy())
         eye, tgt = oG + RG @ np.array(self.ZOOM_G[:3]), oG + RG @ np.array(self.ZOOM_G[3:])
         fwd = (tgt - eye) / np.linalg.norm(tgt - eye)
         x = np.cross(fwd, [0., 0., 1.])
