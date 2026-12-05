@@ -141,11 +141,22 @@ def main():
     ap.add_argument('--out-slot', type=int, default=0)
     ap.add_argument('--order', default='')
     ap.add_argument('--ns', default='/amr_1')
+    ap.add_argument('--teleport', action='store_true',
+                    help='bring 전에 AGV를 출발점(입고 통로 끝)으로 옮기고 AMCL을 다시 잡는다(충전 칸에서 시작, 2026-12-05)')
     a = ap.parse_args()
     os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # Ctrl+C를 직접 받아 goal 취소를 보냄
     c = Client(a.ns)
     try:
+        if a.teleport and a.task in ('bring', 'auto'):
+            from cell_route import load_route
+            from teleport import send_teleport
+            k = int(a.ns.rstrip('/').rsplit('_', 1)[1])
+            start = load_route(os.path.join(REPO, 'isaac', 'scene', 'cell_runtime.json'))['start']
+            if not send_teleport(c, k, start):
+                c.get_logger().error(f'AGV {k} 순간이동 실패: AMCL이 출발점 {start}을 못 잡음')
+                return 1
+            c.get_logger().info(f'AGV {k} 출발점으로 순간이동')
         if a.task == 'auto':
             return 0 if c.transfer(a.in_slot, a.out_slot, a.order) else 1
         else:

@@ -112,3 +112,18 @@ def can_leave(fault, docked, busy, results, fasten, arm_ys):
     if any(y() < CAR_CLEAR_Y for y in arm_ys):
         return False, "arm_not_clear"
     return True, ""
+
+
+TELEPORT_LIFT_TOL = .01   # m: 리프트가 entry보다 이만큼 넘게 올라가 있으면 순간이동 거절(차 밑에 들어가 있을 수 있음)
+
+
+def can_teleport(physical, carried, lift, lift_entry):
+    """AGV 순간이동(주문 시작 때 충전 칸 → 출발점, 2026-12-05) 거절 사유, 허용이면 None.
+    빈 AGV가 운동학 상태로 서 있을 때만 옮긴다: 차를 실었거나 B 물리 설비와 교대 중이거나 리프트가 올라가 있으면 거절."""
+    if physical:
+        return "B 물리 설비와 교대 중"
+    if carried is not None:
+        return "차를 싣고 있음"
+    if lift - lift_entry > TELEPORT_LIFT_TOL:
+        return "리프트가 올라가 있음 (%.3f m)" % lift
+    return None

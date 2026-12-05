@@ -212,6 +212,12 @@ class Runtime:
                 states[k].append(value)
             elif base == "SafetyField" and k in self.amrs:
                 self.safety_field[k] = value or None
+            elif base == "Teleport" and k in self.amrs:
+                try:
+                    pose = json.loads(value)
+                    self.amrs[k].teleport(pose["x"], pose["y"], pose["yaw"])
+                except (ValueError, KeyError, TypeError) as error:
+                    carb.log_warn("[CellGraph] AGV %d 순간이동 메시지 오류: %r (%s)" % (k, value, error))
             elif name == "Hold":
                 self.set_hold(bool(value))
             elif name in self.robots:

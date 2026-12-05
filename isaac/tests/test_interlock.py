@@ -218,3 +218,11 @@ def test_leave_blocked(kw, why):
 
 def test_leave_does_not_read_fasten_before_mount_done():
     assert leave(results=lambda: [None] * 4, fasten=never, arm_ys=[never]) == (False, "mount")
+
+
+def test_teleport_refused_when_loaded_or_physical():
+    assert I.can_teleport(physical=False, carried=None, lift=0., lift_entry=0.) is None
+    assert I.can_teleport(physical=False, carried=("/World/car", 0., 0., 0.), lift=0., lift_entry=0.)
+    assert I.can_teleport(physical=True, carried=None, lift=0., lift_entry=0.)
+    assert I.can_teleport(physical=False, carried=None, lift=.02, lift_entry=0.)
+    assert I.can_teleport(physical=False, carried=None, lift=.009, lift_entry=0.) is None

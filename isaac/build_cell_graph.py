@@ -501,6 +501,8 @@ def graph():
                    # mission.py가 내는 AMR 상태(docked·undocked → 물리 설비 교대)와 안전 구역 세트
                    *[(amr_node("AmrState", k), amr_t(k, "state"), "String") for k in SCENE_AMRS],
                    *[(amr_node("SafetyField", k), amr_t(k, "safety_field"), "String") for k in SCENE_AMRS],
+                   # 주문 시작 순간이동(JSON {"x","y","yaw"}, services/amr/teleport.py, 2026-12-05)
+                   *[(amr_node("Teleport", k), amr_t(k, "teleport"), "String") for k in SCENE_AMRS],
                    *[("Cmd_" + name, cmd, "String") for name, (cmd, _) in ROBOTS.items()]]
     cmd_vels = [amr_node("CmdVel", k) for k in SCENE_AMRS]
     subscribers = [*cmd_vels, *[name for name, _, _ in string_subs]]

@@ -234,6 +234,20 @@ class Amr:
         self.publish_safety(field)
         return scale
 
+    def teleport(self, x, y, yaw):
+        """주문 시작: 빈 AGV를 출발점으로 옮긴다(충전 칸 → 입고 통로 끝, 2026-12-05). 운동학 상태일 때만(interlock.can_teleport)."""
+        from ..interlock import can_teleport
+        why = can_teleport(self.physical, self.carried, self.lift, self.route["lift"]["entry"])
+        if why:
+            carb.log_warn("[CellGraph] AGV %d 순간이동 거절: %s" % (self.k, why))
+            return False
+        self.drive.command(0., 0., 0.)
+        self.vel = (0., 0., 0.)
+        self.pose = [float(x), float(y), float(yaw)]
+        self.write()
+        carb.log_warn("[CellGraph] AGV %d 순간이동: (%.3f, %.3f, %.1f°)" % (self.k, x, y, math.degrees(yaw)))
+        return True
+
     def write(self):
         x, y, yaw = self.pose
         self.xf.set(self.path, "xformOp:translate", (x, y, 0.))
