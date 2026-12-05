@@ -60,7 +60,7 @@ output/run1/
 
 라벨은 정규화된 `cls cx cy w h` 형식이다. 이미지와 txt의 프레임 번호가 같다.
 
-`--masks`를 주면 Replicator `semantic_segmentation`으로 결함 픽셀 마스크(`masks/<split>/NNNNNN.png`, 결함 255)도 저장한다. 아래 [이상 탐지 모델 비교](#이상-탐지-모델-비교)의 정답으로 쓴다.
+`--masks`를 주면 Replicator `semantic_segmentation`으로 결함 픽셀 마스크(`masks/<split>/NNNNNN.png`, 결함 255)도 저장한다.
 
 ## 검증
 
@@ -68,48 +68,6 @@ Isaac 없이 USD 구조·카메라 포즈·visibility·bbox 파싱을 검사한�
 
 ```bash
 python3 -m pytest services/vision/tire_judge/tests isaac/tire_station/tests -q
-```
-
-## 이상 탐지 모델 비교
-
-검은 고무 위의 검은 결함은 색만으로 구분하기 어렵다. 그래서 **정상 타이어로만 학습**해, 정상과 다른 부분을 히트맵으로 찾는 이상 탐지 모델을 [Anomalib](https://github.com/open-edge-platform/anomalib) 2.x로 비교한다. 결함 종류를 분류하는 일은 위 YOLO 데이터가 맡고, 이 모델은 "정상인가"를 먼저 거르는 단계로 본다.
-
-### 비교 모델
-
-| 키 | Anomalib 클래스 | 특징 |
-|---|---|---|
-| `patchcore` | `Patchcore` | 정상 패치 특징 메모리 뱅크와의 최근접 거리. 학습 1 epoch, coreset 1% |
-| `padim` | `Padim` | 위치별 특징 가우시안 분포와의 마할라노비스 거리 |
-| `efficient_ad` | `EfficientAd` | 교사·학생 네트워크와 오토인코더. 추론이 빠르다. 3000 step |
-| `fastflow` | `Fastflow` | 2D normalizing flow로 정상 특징 분포를 학습. 30 epoch |
-| `dinomaly` | `Dinomaly` | DINOv2 ViT 특징 재구성(2025 SOTA 계열). 518 px, 2000 step |
-
-### 데이터
-
-1. 정상 학습셋: `generate.py --normal-fraction 1`
-2. 시험셋: `generate.py --masks --normal-fraction 0.25`. 결함 픽셀 마스크(`masks/<split>/`)를 함께 저장한다.
-3. `prepare.py`: 1920×1080 이미지 가운데를 1080 정사각형으로 자르고 512로 줄인다. 그 뒤 Anomalib `Folder` 구조(`train/good`, `test/good`, `test/defect`, `mask/defect`)와 종류표 `test_classes.csv`를 만든다. bbox가 없는(가려진) 결함 프레임은 정상으로 분류한다.
-
-### 실행 (Isaac PC)
-
-```bash
-venvs/judge/bin/python -B services/vision/tire_judge/anomaly/prepare.py --train-src <정상 SDG> --test-src <시험 SDG> \
-  --out ~/anomaly_data/folder512 --size 512
-venvs/judge/bin/python -B services/vision/tire_judge/anomaly/benchmark.py --data ~/anomaly_data/folder512 \
-  --out ~/anomaly_data/bench512 --models patchcore,padim,efficient_ad,fastflow
-```
-
-venv: `torch`·`torchvision`(cu128, RTX 50 시리즈), `anomalib[core]`.
-
-### 결과물
-
-- `results.md`, `results.json`: 전체 image AUROC, 결함 종류별 image AUROC(정상 대 해당 종류), Anomalib pixel AUROC 등 시험 지표, 학습 시간, 장당 추론 시간
-- `<model>/heatmaps/`: 종류별 3장의 원본 | 히트맵 | 정답 마스크
-
-### 검증
-
-```bash
-python3 -m pytest services/vision/tire_judge/tests/test_anomaly.py -q   # AUROC 계산, crop, Folder 변환
 ```
 
 ## 범위와 미검증 항목
@@ -460,9 +418,8 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 ### 판별 노드 (ROS2 Jazzy가 있는 PC — 관제 PC 또는 아이작 PC)
 
 ```bash
-bash services/vision/tire_judge/setup_judge.sh          # 한 번: <저장소>/venvs/judge (torch cu128 + ultralytics + anomalib 2.7.1)
-bash services/vision/tire_judge/run_judge.sh             # YOLO (models/yolo11s_mapcap3), 판정에 kind·box를 싣는다
-CN7_JUDGE_BACKEND=anomalib bash services/vision/tire_judge/run_judge.sh   # PatchCore
+bash services/vision/tire_judge/setup_judge.sh          # 한 번: <저장소>/venvs/judge (torch cu128 + ultralytics)
+bash services/vision/tire_judge/run_judge.sh             # YOLO (models/yolo11n_all8), 판정에 kind·box를 싣는다
 STUB=1 bash services/vision/tire_judge/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
 ```
 
@@ -473,9 +430,8 @@ STUB=1 bash services/vision/tire_judge/run_judge.sh --reject-ids car1/FL#0   # �
 | 환경변수 | 기본값 | 의미 |
 | --- | --- | --- |
 | `CN7_JUDGE_VENV` | `<저장소>/venvs/judge` | 판별 venv 경로. `setup_judge.sh`가 이 폴더를 만들고 `venvs/requirements-judge.txt`의 패키지를 설치한다 |
-| `CN7_JUDGE_MODEL` | yolo: `services/vision/tire_judge/models/yolo11s_mapcap3/weights/best.pt`, anomalib: `services/vision/tire_judge/models/patchcore/model.pt` | 모델 경로 |
-| `CN7_JUDGE_MODEL_SRC` | 없음 | 주면 `setup_judge.sh`가 이 파일을 모델 경로로 복사 |
-| `CN7_JUDGE_BACKEND` | `yolo` | `yolo`, `anomalib` 또는 `stub` (`STUB=1`이면 stub 우선). yolo는 `--conf`(기본 0.25) |
+| `CN7_JUDGE_MODEL` | `services/vision/tire_judge/models/yolo11n_all8/weights/best.pt` | 모델 경로 |
+| `CN7_JUDGE_BACKEND` | `yolo` | `yolo` 또는 `stub` (`STUB=1`이면 stub 우선). yolo는 `--conf`(기본 0.25) |
 | `CN7_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | source할 ROS 설정 파일 |
 | `CN7_ROS_DOMAIN` / `CN7_JUDGE_DOMAIN` | 셸 값(없으면 103) | 그래프와 같은 도메인. 그래프가 `CN7_ROS_DOMAIN`으로 빌드됐다면 그 값을 쓴다 |
 | `RMW_IMPLEMENTATION` | `rmw_fastrtps_cpp` | 그래프와 같은 RMW |
@@ -483,13 +439,12 @@ STUB=1 bash services/vision/tire_judge/run_judge.sh --reject-ids car1/FL#0   # �
 아이작 PC에서 바로 쓰려면 예를 들어 이렇게 한다.
 
 ```bash
-CN7_JUDGE_MODEL_SRC=~/anomaly_data/bench512/patchcore/export/weights/torch/model.pt \
-  bash services/vision/tire_judge/setup_judge.sh
+bash services/vision/tire_judge/setup_judge.sh
 export CN7_ROS_DOMAIN=103
 bash services/vision/tire_judge/run_judge.sh
 ```
 
-모델은 git에 없다(135 MB, sha256 `1e5339…417f`). 위 소스 경로가 없으면 학습 PC에서 만든 `model.pt`를 `CN7_JUDGE_MODEL`이 가리키는 곳에 복사해야 한다.
+모델(`models/yolo11n_all8`)은 git에 있다. 다른 모델을 쓰려면 `CN7_JUDGE_MODEL`로 가리킨다.
 
 ### Isaac 쪽 (리플레이 맵)
 
@@ -503,7 +458,7 @@ replay_station.start()      # 재생하면 센서 구간의 타이어만 보낸�
 
 라이브 셀은 기본으로 켜진다(`CN7_OUTLET_INSPECT=0`이면 끔).
 
-문제 부분 표시: YOLO는 가장 신뢰도 높은 박스와 그 종류(`kind`)를 싣는다. anomalib는 불량 판정에 점수가 가장 높은 장의 이상 맵에서 가장 센 덩어리를 감싼 박스 `box` [x0, y0, x1, y1] (0~1, 512 모델 입력 기준)를 싣는다. Isaac의 `Tire Inspection` 패널은 가운데에 마지막 불량 사진과 빨간 박스를 보여 준다. stub 판별은 박스가 없어 사진 테두리 전체를 빨갛게 칠한다.
+문제 부분 표시: YOLO는 가장 신뢰도 높은 박스와 그 종류(`kind`)를 싣는다.
 
 라이브 셀 배출구의 첫 타이어(`#0`)는 `CN7_OUTLET_DEFECT_RATE` 확률(기본 0.25, 0이면 모두 정상)로 학습 장면과 같은 결함(흠집·구멍·이질 재질·변형, `scene.add_defect`)을 달고 나온다. 교체 타이어는 정상이다. `CN7_OUTLET_DEFECT_SEED`를 주면 차마다 같은 결함이 반복된다. 정답은 프록시 prim의 `cn7:defect` 속성과 `[CellGraph] 배출구 판별 시작: 차 N, 결함 타이어 {...}` 로그에 남고, 판정이 정답과 다르면(불량 통과 포함) `배출구 판별 pass: ... (정답 hole)`처럼 찍힌다.
 

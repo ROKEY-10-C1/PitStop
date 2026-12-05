@@ -131,13 +131,8 @@ def test_stub_judge_and_image_decode():
     assert np.array_equal(judge_node.image_to_rgb(bgr), rgb)
 
 
-def test_anomaly_box_wraps_hottest_blob_and_rides_on_ng_verdict():
-    amap = np.zeros((64, 64), np.float32)
-    amap[10:20, 30:40] = 1.0        # 가장 센 덩어리
-    amap[50:52, 2:4] = 0.65         # 약한 잡음 덩어리(scipy가 있으면 빠진다)
-    box = judge_node.anomaly_box(amap)
-    assert box[0] == 30 / 64 and box[1] == 10 / 64 and box[2] == 40 / 64 and box[3] == 20 / 64
-    assert judge_node.anomaly_box(np.zeros((8, 8))) is None
+def test_box_rides_on_ng_verdict():
+    box = [30 / 64, 10 / 64, 40 / 64, 20 / 64]
     vote = judge_node.FrameVote(min_ng=1)
     vote.add("a/FL#0", 0, False, .4, 0.0, box=[.1, .1, .2, .2])
     vote.add("a/FL#0", 1, False, .9, 0.0, box=box)

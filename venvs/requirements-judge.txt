@@ -1,10 +1,9 @@
-# 판별 노드(anomalib·YOLO 백엔드) 의존성. setup_judge.sh와 setup.sh가 이 파일을 그대로 설치한다.
+# 판별 노드(YOLO 백엔드) 의존성. setup_judge.sh와 setup.sh가 이 파일을 그대로 설치한다.
 # CUDA 12.8 / RTX 50 계열 기준. 다른 CUDA/GPU면 아래 extra-index와 torch 버전을 그 환경에 맞게 바꾼다.
 --extra-index-url https://download.pytorch.org/whl/cu128
 
 torch==2.11.0+cu128
 torchvision==0.26.0+cu128
-anomalib==2.7.1
 pillow
 scipy
 ultralytics==8.4.224    # YOLO 백엔드(기본)

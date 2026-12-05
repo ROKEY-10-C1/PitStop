@@ -14,7 +14,6 @@
 #   ISAAC_SIM=/opt/isaacsim          Isaac Sim 5.1 위치(기본 ~/isaacsim, isaac/run.sh·common/paths.py와 같다)
 #   CN7_PYTHON=/usr/bin/python3.12   venv를 만들 시스템 Python(기본 /usr/bin/python3)
 #   CN7_APP_VENV=/경로 CN7_JUDGE_VENV=/경로   venv 위치(기본 저장소 루트 venvs/app, venvs/judge)
-#   CN7_JUDGE_MODEL_SRC=<model.pt>   판별 patchcore 모델 복사(모델은 git에 없다, judge 단계)
 # Isaac Sim 통합 셀(isaac/run.sh)은 Isaac 내장 Python을 쓰므로 여기서 venv를 만들지 않는다.
 set -euo pipefail
 
@@ -25,7 +24,7 @@ ISAAC_VERSION=5.1                     # 검증한 Isaac Sim 버전(로봇 자산
 export CN7_PYTHON=${CN7_PYTHON:-/usr/bin/python3}
 APP_VENV=${CN7_APP_VENV:-$REPO/venvs/app}
 export CN7_JUDGE_VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}   # services/vision/tire_judge/setup_judge.sh가 읽는다
-JUDGE_MODEL=${CN7_JUDGE_MODEL:-$REPO/services/vision/tire_judge/models/patchcore/model.pt}
+JUDGE_MODEL=${CN7_JUDGE_MODEL:-$REPO/services/vision/tire_judge/models/yolo11n_all8/weights/best.pt}
 ROBOT_USD=$REPO/isaac/data/mount/assets/rs080n/rs080n_onrobot_rg2.usd    # isaac/data/mount/tools/fetch_assets.sh가 받는다
 RS080N_CONFIG=$ISAAC/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n
 DDS_SRC=$REPO/docs/env/fastdds_whitelist.xml                              # 팀 PC 유선 IP만 쓰는 Fast DDS 설정(예시)
@@ -85,7 +84,7 @@ do_app() {  # --system-site-packages: 시스템 ROS 2 Jazzy의 rclpy를 쓴다(�
   "$APP_VENV/bin/python" -c "import PySide6, psycopg, numpy, yaml, PIL, pxr, trimesh, pytest; print('OK venvs/app numpy', numpy.__version__)"
 }
 
-do_judge() {  # torch cu128 + anomalib + YOLO (venvs/requirements-judge.txt)
+do_judge() {  # torch cu128 + YOLO (venvs/requirements-judge.txt)
   step "Python 환경 judge ($CN7_JUDGE_VENV)"
   python_ok
   if nvidia-smi >/dev/null 2>&1; then
@@ -111,7 +110,7 @@ check() {  # 설치하지 않고 상태만 본다. [없음]이 있으면 1을 �
   nvidia-smi >/dev/null 2>&1 && ok "NVIDIA GPU" || no "NVIDIA GPU" "Isaac Sim·판별에 필요(드라이버 설치)"
   echo " 자산 (git에 없음)"
   [ -f "$ROBOT_USD" ] && ok "장착 로봇 RS080N USD" || no "장착 로봇 RS080N USD" "bash setup.sh assets"
-  [ -f "$JUDGE_MODEL" ] && ok "판별 patchcore model.pt" || note "판별 patchcore 모델 없음: patchcore를 쓸 PC만 CN7_JUDGE_MODEL_SRC=<경로> bash setup.sh judge (기본 YOLO 모델은 git에 있다)"
+  [ -f "$JUDGE_MODEL" ] && ok "판별 YOLO 모델 yolo11n_all8" || no "판별 YOLO 모델 yolo11n_all8" "git pull (모델은 저장소에 있다)"
   echo " ROS 2"
   [ -f /opt/ros/jazzy/setup.bash ] && ok "시스템 ROS 2 Jazzy" || no "ROS 2 Jazzy" "docs.ros.org Jazzy 설치"
   for v in navigation2 nav2-bringup; do dpkg -s "ros-jazzy-$v" >/dev/null 2>&1 && ok "ros-jazzy-$v" || no "ros-jazzy-$v" "bash setup.sh apt"; done

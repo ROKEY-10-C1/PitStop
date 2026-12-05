@@ -11,7 +11,6 @@ NG인 장이 --min-ng(기본 2) 이상이면 NG다. 보낸 장이 그보다 적�
 
 백엔드
     stub      모델 없이 시험. --reject-ids로 지정한 타이어(예: car1/FL#0)는 모든 장이 NG, --reject-prob는 장마다 확률
-    anomalib  anomalib가 내보낸 Torch 모델(model.pt). 점수가 --threshold 이상이거나 모델 라벨이 이상이면 그 장은 NG
     yolo      ultralytics 검출 모델(best.pt, train_yolo.py). 신뢰도 --conf 이상 결함 박스가 있으면 그 장은 NG,
               점수는 가장 높은 박스의 신뢰도, 종류(kind)와 박스는 그 박스에서 바로 낸다
 
@@ -41,39 +40,6 @@ from services.vision.tire_judge.contract import (EVENT_TOPIC, IMAGE_TOPIC, VERDI
 from services.vision.tire_judge.view import MAP_FOCAL, match_focal, model_input  # noqa: E402,F401
 
 
-def _first(value):
-    """텐서(GPU 포함)·배열·숫자에서 첫 값."""
-    if hasattr(value, "detach"):
-        value = value.detach().cpu().numpy()
-    return np.ravel(np.asarray(value))[0]
-
-
-def anomaly_box(amap, mask=None, rel=0.6):
-    """이상 맵(HxW) -> 문제 부분 박스 [x0, y0, x1, y1] (0~1, 모델 입력 512x512 기준). 없으면 None.
-
-    pred_mask가 있으면 그것을, 없으면 맵 최솟값~최댓값의 rel 이상인 픽셀을 쓴다. 가장 센 점이 든 덩어리만 감싼다.
-    """
-    amap = np.squeeze(np.asarray(amap, dtype=np.float32))
-    if amap.ndim != 2 or amap.size == 0:
-        return None
-    hot = None if mask is None else np.squeeze(np.asarray(mask)).astype(bool)
-    if hot is None or hot.shape != amap.shape or not hot.any():
-        lo, hi = float(amap.min()), float(amap.max())
-        if hi - lo < 1e-6:
-            return None
-        hot = amap >= lo + rel * (hi - lo)
-    peak = np.unravel_index(int(np.argmax(np.where(hot, amap, -np.inf))), amap.shape)
-    try:
-        from scipy import ndimage
-        labels, _ = ndimage.label(hot)
-        hot = labels == labels[peak]
-    except ImportError:
-        pass
-    ys, xs = np.nonzero(hot)
-    h, w = amap.shape
-    return [float(xs.min()) / w, float(ys.min()) / h, float(xs.max() + 1) / w, float(ys.max() + 1) / h]
-
-
 class StubJudge:
     name = "stub"
     last_box = None
@@ -86,36 +52,6 @@ class StubJudge:
     def __call__(self, tid, rgb):
         bad = tid in self.reject_ids or self.rng.random() < self.reject_prob
         return (not bad), (1.0 if bad else 0.0)
-
-
-class AnomalibJudge:
-    name = "anomalib"
-
-    def __init__(self, model_path, threshold=None, src_focal=MAP_FOCAL):
-        from anomalib.deploy import TorchInferencer
-
-        self.inferencer = TorchInferencer(path=model_path)
-        self.threshold = threshold
-        self.src_focal = src_focal
-        parents = Path(model_path).resolve().parents      # <bench>/<model>/export/weights/torch/model.pt
-        self.name = f"anomalib:{parents[3].name if len(parents) > 3 else Path(model_path).stem}"
-        self.last_box = None        # 방금 본 장의 문제 부분 박스(anomaly_box)
-
-    def __call__(self, tid, rgb):
-        import torch
-
-        x = torch.from_numpy(model_input(rgb, self.src_focal)).permute(2, 0, 1).float() / 255.0
-        pred = self.inferencer.predict(x)
-        score = float(_first(getattr(pred, "pred_score", 0.0)))
-        self.last_box = None
-        amap = getattr(pred, "anomaly_map", None)
-        if amap is not None:
-            mask = getattr(pred, "pred_mask", None)
-            to_np = lambda v: v.detach().cpu().numpy() if hasattr(v, "detach") else v   # noqa: E731
-            self.last_box = anomaly_box(to_np(amap), None if mask is None else to_np(mask))
-        if self.threshold is not None:
-            return score < self.threshold, score
-        return not bool(int(_first(getattr(pred, "pred_label", 0)))), score
 
 
 class YoloJudge:
@@ -224,25 +160,18 @@ def image_to_rgb(msg) -> np.ndarray:
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--backend", choices=("stub", "anomalib", "yolo"), default="stub")
-    p.add_argument("--model", type=Path, help="anomalib Torch 모델(model.pt) 또는 YOLO best.pt")
+    p.add_argument("--backend", choices=("stub", "yolo"), default="stub")
+    p.add_argument("--model", type=Path, help="YOLO best.pt")
     p.add_argument("--conf", type=float, default=0.25, help="yolo: 이 신뢰도 이상 박스만 결함")
-    p.add_argument("--threshold", type=float, default=None, help="이 점수 이상이면 그 장은 불량(없으면 모델 라벨)")
     p.add_argument("--src-focal", type=float, default=MAP_FOCAL,
                    help="원본 영상을 보낸 카메라 초점거리(mm). 512x512 모델 입력이 오면 쓰지 않는다")
     p.add_argument("--min-ng", type=int, default=2, help="이 장 수 이상 NG면 타이어 NG")
     p.add_argument("--idle-s", type=float, default=1.5, help="inspect_end가 없어도 이만큼 새 장이 없으면 판정")
-    p.add_argument("--kind-bank", type=Path, default=None,
-                   help="불량 종류 예시 은행(inspection/kind.py build). 주면 NG 판정에 kind를 싣는다")
     p.add_argument("--reject-ids", default="", help="stub: 쉼표로 구분한 불량 tire_id")
     p.add_argument("--reject-prob", type=float, default=0.0, help="stub: 장마다 무작위 불량 확률")
     args = p.parse_args(argv)
 
-    if args.backend == "anomalib":
-        if not args.model:
-            p.error("--backend anomalib에는 --model이 필요하다")
-        judge = AnomalibJudge(args.model, args.threshold, args.src_focal)
-    elif args.backend == "yolo":
+    if args.backend == "yolo":
         if not args.model:
             p.error("--backend yolo에는 --model(best.pt)이 필요하다")
         judge = YoloJudge(args.model, args.conf, args.src_focal)
@@ -250,12 +179,7 @@ def main(argv=None):
         judge = StubJudge([v.strip() for v in args.reject_ids.split(",") if v.strip()], args.reject_prob)
     vote = FrameVote(args.min_ng, args.idle_s)
     lock = threading.Lock()
-    kinds = None
-    if args.kind_bank:
-        from .kind import KindClassifier
-        kinds = KindClassifier(args.kind_bank)
-    best_img = {}       # tid -> (점수, 512 영상, 박스): 가장 이상한 장으로 종류를 정한다
-    best_kind = {}      # tid -> (점수, (종류, 신뢰도)): YOLO처럼 판별기가 종류를 직접 내는 경우
+    best_kind = {}      # tid -> (점수, (종류, 신뢰도)): 판별기가 종류를 직접 낸다
 
     import rclpy
     from rclpy.executors import ExternalShutdownException
@@ -274,16 +198,10 @@ def main(argv=None):
         with lock:
             result = vote.finish(tid)
             box = vote.boxes.pop(tid, None)
-            best = best_img.pop(tid, None)
             direct = best_kind.pop(tid, None)
         if result is None:
             return
         kind = direct[1] if direct and not result[0] else None
-        if kinds is not None and not result[0] and best is not None and best[2]:
-            try:
-                kind = kinds.predict(best[1], best[2])
-            except Exception as error:
-                log.warn(f"{tid}: 종류 판별 실패 {error}")
         pub.publish(String(data=verdict_payload(tid, result, judge.name, box, kind)))
         ok, score, n, ng, best, _ = result
         log.info(f"{tid}: {'OK' if ok else 'NG'} (NG {ng}/{n}장, 최고 {score:.3f} @{best})")
@@ -300,8 +218,6 @@ def main(argv=None):
         if own_kind and not ok and score > best_kind.get(tid, (-1,))[0]:
             with lock:
                 best_kind[tid] = (score, own_kind)
-        if kinds is not None and not ok and box and score > best_img.get(tid, (-1,))[0]:
-            best_img[tid] = (score, model_input(rgb, args.src_focal), box)
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         with lock:
             vote.add(tid, index, ok, score, time.monotonic(), stamp, box)
