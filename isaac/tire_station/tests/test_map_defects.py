@@ -10,7 +10,7 @@ for _p in (REPO, REPO / "isaac"):
 
 from tire_station.map_defects import NUISANCES, Geometry, Surface, defect_parts, nuisance_parts, plan
 
-KINDS = ("scratch", "hole", "wrong_material", "wheel_scratch", "wheel_hole")
+KINDS = ("scratch", "hole", "wrong_material", "wheel_scratch", "wheel_hole", "crack", "foreign_object", "wheel_corrosion")
 
 
 def _geo():
@@ -30,7 +30,7 @@ def test_defects_vary_and_stay_on_their_surface():
             for _, (pts, counts, idx), rgb in parts:
                 assert sum(counts) == len(idx) and max(idx) < len(pts)
                 rs = [math.hypot(x, y) for x, y, _ in pts]
-                if kind.startswith("wheel"):
+                if kind in ("wheel_scratch", "wheel_hole", "wheel_corrosion"):
                     assert min(rs) > geo.flange[0] - 0.012 and max(rs) < geo.flange[1] + 0.012
                     assert all(abs(z - geo.flange_z) < 1e-9 for *_, z in pts)
                 else:

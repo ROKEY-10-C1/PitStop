@@ -135,7 +135,93 @@ def defect_parts(kind, geo: Geometry, rng: random.Random):
         rx = rng.uniform(0.003, 0.010)
         return [("Mark", _blob(flat, rc * math.cos(a), rc * math.sin(a), rx, rx * rng.uniform(0.6, 1.0), 0.0, rng),
                  _grey(rng, 0.02, 0.15))]
+    if kind == "crack":
+        return _crack_parts(rub, geo, rng, a0)
+    if kind == "foreign_object":
+        rc = rng.uniform(*geo.rubber)
+        a = math.radians(a0)
+        cx, cy = rc * math.cos(a), rc * math.sin(a)
+        rx = rng.uniform(0.003, 0.009)
+        # 박힌 이물질: 어두운 틈(바닥) 위에 금속색 머리가 작게 올라온다
+        return [("Gap", _blob(rub, cx, cy, rx * 1.5, rx * 1.5 * rng.uniform(0.7, 1.0), RUBBER_LIFT, rng, rough=0.2),
+                 _grey(rng, 0.0, 0.012)),
+                ("Head", _blob(rub, cx, cy, rx, rx * rng.uniform(0.6, 1.0), RUBBER_LIFT + 0.0006, rng, rough=0.1),
+                 _grey(rng, 0.30, 0.75, tint=0.01))]
+    if kind == "wheel_corrosion":
+        rc = rng.uniform(*geo.flange)
+        a = math.radians(a0)
+        base = rng.choice([(0.42, 0.20, 0.07), (0.30, 0.15, 0.06), (0.52, 0.27, 0.10)])     # 주황·적갈색 녹
+        parts = []
+        for k in range(rng.randint(1, 3)):          # 큰 얼룩 하나에 작은 얼룩이 몇 개 붙는다
+            da = math.radians(rng.uniform(-6, 6)) if k else 0.0
+            r = min(max(rc + (rng.uniform(-0.004, 0.004) if k else 0.0), geo.flange[0] + 0.004), geo.flange[1] - 0.002)
+            rx = rng.uniform(0.004, 0.009) * (1.0 if k == 0 else 0.5)
+            s = rng.uniform(0.7, 1.15)
+            parts.append((f"Rust{k}", _blob(flat, r * math.cos(a + da), r * math.sin(a + da), rx,
+                                            rx * rng.uniform(0.6, 1.0), 0.0, rng, rough=0.35),
+                          tuple(min(1.0, c * s) for c in base)))
+        return parts
     raise ValueError(kind)
+
+
+def _ribbon(height, path, half, lift):
+    """xy 경로를 따라가는 가는 띠(끝으로 갈수록 가늘어짐). path = [(x, y)], 반폭 half."""
+    pts, counts, idx = [], [], []
+    n = len(path)
+    for i, (x, y) in enumerate(path):
+        x0, y0 = path[max(i - 1, 0)]
+        x1, y1 = path[min(i + 1, n - 1)]
+        dx, dy = x1 - x0, y1 - y0
+        d = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / d, dx / d
+        w = half * (0.25 + 0.75 * max(math.sin(math.pi * i / max(n - 1, 1)), 0.0) ** 0.5)
+        for sgn in (-1, 1):
+            px, py = x + sgn * w * nx, y + sgn * w * ny
+            pts.append((px, py, height(math.hypot(px, py)) + lift))
+    for i in range(n - 1):
+        b = 2 * i
+        counts.append(4)
+        idx += [b, b + 1, b + 3, b + 2]
+    return pts, counts, idx
+
+
+def _crack_parts(rub, geo, rng, a0):
+    """타이어 옆면 균열: 반지름 방향으로 꺾이며 뻗는 가는 줄 + 갈라지는 가지 0~2개. 긁힘보다 가늘고 곧지 않다."""
+    lo, hi = geo.rubber
+
+    def walk(r0, ang0, length, heading, step=0.004, jitter=0.22):
+        x, y = r0 * math.cos(ang0), r0 * math.sin(ang0)
+        path, h = [(x, y)], heading
+        for _ in range(max(int(length / step), 3)):
+            h += rng.uniform(-jitter, jitter)
+            x += step * math.cos(h)
+            y += step * math.sin(h)
+            if not (lo - 0.005 < math.hypot(x, y) < hi + 0.005):
+                break
+            path.append((x, y))
+        return path
+
+    ang = math.radians(a0)
+    r0 = rng.uniform(lo + 0.01, hi - 0.01)
+    radial = ang + rng.choice([0.0, math.pi]) + rng.uniform(-0.8, 0.8)           # 대체로 반지름 쪽으로
+    main = walk(r0, ang, rng.uniform(0.06, 0.15), radial)
+    if len(main) < 3:                           # 바깥 경계에 바로 닿아 끊기면 짧은 직선으로 대체
+        x0, y0 = r0 * math.cos(ang), r0 * math.sin(ang)
+        main = [(x0, y0), (x0 + 0.006, y0 + 0.001), (x0 + 0.012, y0 + 0.003)]
+    half = rng.uniform(0.0006, 0.0014)
+    col = _grey(rng, 0.0, 0.012)
+    edge = _grey(rng, 0.06, 0.14)             # 검은 고무 위에서 보이도록 갈라진 틈 가장자리가 살짝 밝게 쓸린다
+    parts = [("Edge0", _ribbon(rub, main, half * 3.2, RUBBER_LIFT), edge),
+             ("Crack0", _ribbon(rub, main, half, RUBBER_LIFT + 0.0005), col)]
+    for k in range(rng.choice([0, 1, 1, 2])):
+        i = rng.randint(1, max(len(main) - 2, 1))
+        bx, by = main[i]
+        br = walk(math.hypot(bx, by), math.atan2(by, bx), rng.uniform(0.015, 0.05),
+                  radial + rng.choice([-1, 1]) * rng.uniform(0.5, 1.1), jitter=0.3)
+        if len(br) >= 3:
+            parts.append((f"Edge{k + 1}", _ribbon(rub, br, half * 2.2, RUBBER_LIFT), edge))
+            parts.append((f"Crack{k + 1}", _ribbon(rub, br, half * 0.7, RUBBER_LIFT + 0.0005), col))
+    return parts
 
 
 NUISANCES = ("dust", "stain", "mold_text", "wheel_smudge", "rubber_tone", "brand_text", "wheel_glare")

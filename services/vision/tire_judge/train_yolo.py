@@ -23,7 +23,8 @@ import argparse
 import re
 from pathlib import Path
 
-CLASSES = ("scratch", "hole", "wrong_material", "deformation", "wheel_scratch", "wheel_hole")   # 뒤에만 더한다(SDG 라벨 번호 유지)
+CLASSES = ("scratch", "hole", "wrong_material", "deformation", "wheel_scratch", "wheel_hole",
+           "crack", "foreign_object", "wheel_corrosion")   # 뒤에만 더한다(SDG 라벨 번호 유지)
 
 
 def square_box(cx, cy, w, h, width, height):

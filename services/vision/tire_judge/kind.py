@@ -17,7 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
-KINDS = ("scratch", "hole", "wrong_material", "deformation", "wheel_scratch", "wheel_hole")
+KINDS = ("scratch", "hole", "wrong_material", "deformation", "wheel_scratch", "wheel_hole",
+         "crack", "foreign_object", "wheel_corrosion")
 NAME_RE = re.compile(r"^car(\d+)_([FR][LR])_(\d+)_")
 PAD = 0.04          # 박스 둘레 여유(영상 폭 비율)
 CROP = 160          # 특징을 뽑을 정사각형 크기(px)

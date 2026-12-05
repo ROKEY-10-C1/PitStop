@@ -93,7 +93,7 @@ def _overlay(stage, path, geo, defects, nuis, rng, park):
     return root
 
 
-async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_done=None, mode="overlay"):
+async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_done=None, mode="overlay", only_kinds=None):
     import numpy as np
     import omni.kit.app
     import omni.replicator.core as rep
@@ -153,6 +153,8 @@ async def run(out, tires=300, frames=6, seed=0, defect_ratio=0.7, tag="p9", on_d
     if mode == "overlay":
         from tire_station.map_defects import plan
         overlay_kinds = [c for c in CLASSES if c != "deformation"]      # 변형은 덮어 그릴 수 없다(형상 변화)
+        if only_kinds:                                                  # 지정하면 그 종류만(새 종류 보충 촬영용)
+            overlay_kinds = [c for c in overlay_kinds if c in only_kinds]
         geo, proto, npts = _geometry(stage, good_src[0])
         if stage.GetPrimAtPath(CAP_ROOT):
             stage.RemovePrim(CAP_ROOT)
@@ -275,6 +277,7 @@ def main(argv=None):
     p.add_argument("--tag", default="p9")
     p.add_argument("--defect-ratio", type=float, default=0.7)
     p.add_argument("--mode", choices=("overlay", "baked"), default="overlay")
+    p.add_argument("--kinds", default="", help="덮어 그릴 결함 종류를 쉼표로 제한(비우면 전부). 예: crack,foreign_object")
     args = p.parse_args(argv)
     repo = str(Path(__file__).resolve().parents[2])
     for _p in (repo, repo + "/isaac"):
@@ -293,7 +296,7 @@ def main(argv=None):
     while ctx.get_stage_loading_status()[2] > 0:
         sim.update()
     coro = run(args.out, tires=args.tires, frames=args.frames, seed=args.seed, defect_ratio=args.defect_ratio,
-               tag=args.tag, mode=args.mode)
+               tag=args.tag, mode=args.mode, only_kinds=[k for k in args.kinds.split(",") if k])
     code = 0
     try:
         if hasattr(sim, "run_coroutine"):
