@@ -138,15 +138,3 @@ CN7_ROS_DOMAIN=103 services/amr/run_cycle.sh --nodes-only
 ```bash
 venvs/app/bin/python -m pytest -q common/tests isaac/tests services/amr/tests
 ```
-
-## 커밋 메시지
-
-사람과 LLM 모두 **영어 접두사 뒤에 무엇을 바꿨는지 설명하는 한국어 문장**을 쓴다. 서로 다른 목적의 변경은 커밋을 나누고, 커밋 전에 스테이징된 파일을 확인한다.
-
-| 접두사 | 사용 시점 | 예시 |
-|---|---|---|
-| `feat:` | 기능이나 시험 진입점을 추가할 때 | `feat: RS080N 기반 너트 체결 시험을 추가한다` |
-| `docs:` | 실행 안내, 설계 자료, 작업 규칙을 정리할 때 | `docs: 조립 셀 구조와 커밋 규칙을 정리한다` |
-| `fix:` | 기존 동작의 결함을 수정할 때 | `fix: 체결기 접근 중 차체와의 간섭을 줄인다` |
-
-LLM 작업을 시작할 때 저장소 루트의 [AGENTS.md](AGENTS.md)를 읽도록 안내한다. 작업을 맡길 때는 변경할 폴더와 완료 기준을 함께 적는다.
