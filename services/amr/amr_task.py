@@ -57,8 +57,12 @@ class Client(Node):
             return
         self.waiting.pop(slot, None)
         detail = ' '.join(bits[2:]) if bits[2] != 'done' else '완료'
-        log = self.get_logger().error if bits[2] == 'fail' else self.get_logger().info
-        log(f'  [{SLOT_KO.get(slot, slot)}] {bits[0]} {bits[1]} {detail}')
+        text = f'  [{SLOT_KO.get(slot, slot)}] {bits[0]} {bits[1]} {detail}'
+        # rclpy는 호출 위치마다 심각도를 고정한다: 같은 줄에서 error·info를 번갈아 부르면 ValueError로 클라이언트가 죽는다
+        if bits[2] == 'fail':
+            self.get_logger().error(text)
+        else:
+            self.get_logger().info(text)
 
     def on_arm_feedback(self, slot, text):
         if '"events"' not in text:
@@ -72,9 +76,12 @@ class Client(Node):
 
     def on_arm_event(self, e):
         extra = ' '.join(f'{k}={v}' for k, v in e.items() if k not in ('code', 'slot', 'wheel', 't') and v is not None)
-        log = self.get_logger().warn if e.get('code') in ('failed', 'vision_failed', 'jam_retry', 'jam_backed') else self.get_logger().info
-        log(f'  [{SLOT_KO.get(e.get("slot"), e.get("slot"))}] {e.get("wheel")} 이벤트 {e.get("code")}'
-            f'{" · " + extra if extra else ""}  (sim {e.get("t")} s)')
+        text = (f'  [{SLOT_KO.get(e.get("slot"), e.get("slot"))}] {e.get("wheel")} 이벤트 {e.get("code")}'
+                f'{" · " + extra if extra else ""}  (sim {e.get("t")} s)')
+        if e.get('code') in ('failed', 'vision_failed', 'jam_retry', 'jam_backed'):   # 같은 줄 심각도 고정 때문에 호출 위치를 나눈다
+            self.get_logger().warn(text)
+        else:
+            self.get_logger().info(text)
 
     def on_feedback(self, msg):
         f = msg.feedback
