@@ -32,7 +32,9 @@ ap.add_argument("--replay-file", help="docs/replay/*.npz 기록을 실제 시간
 ap.add_argument("--capture-view", action=argparse.BooleanOptionalAction, default=None,
                 help="녹화용 카메라와 센서 창만 표시 (녹화·재생 중 기본 켬)")
 ap.add_argument("--cars", type=int, choices=(1, 2, 3), default=1,
-                help="한 Play에서 처리할 차 수(2 이상이면 차마다 B 설비를 새로 만든다, 2026-12-05). 장면을 다시 빌드한다")
+                help="한 Play에서 처리할 차 수(2 이상이면 차마다 B 물리 몸체를 되돌려 다시 쓴다, 2026-12-05). 장면을 다시 빌드한다")
+ap.add_argument("--agvs", type=int, choices=(1, 3), default=1,
+                help="장면 AGV 수(3이면 충전 칸 1~3에 AGV 1~3, 주문 공정 2026-12-05). 장면을 다시 빌드한다")
 ap.add_argument("--until-placed", action="store_true", help="출고 칸에 차를 내려놓으면 끝(빈 AMR 복귀 생략)")
 args = ap.parse_args()
 
@@ -78,18 +80,19 @@ print("PHYSX threads %s -> %s" % (_threads, carb.settings.get_settings().get("/p
       flush=True)
 
 ctx = omni.usd.get_context()
-def _built_cars():
-    """지난 빌드가 설정에 쓴 차 수(없으면 1)."""
+def _built():
+    """지난 빌드가 설정에 쓴 (차 수, AGV 수). 없으면 None."""
     try:
         with open(os.path.join(os.path.dirname(SCENE), "cell_runtime.json"), encoding="utf-8") as handle:
-            return int(json.load(handle).get("cars", 1))
+            cfg = json.load(handle)
+        return int(cfg.get("cars", 1)), len(cfg.get("amrs", [1]))
     except (OSError, ValueError):
         return None
 
 
-if args.build or _built_cars() != args.cars or not os.path.exists(SCENE):   # 차 수는 빌더가 설정에 쓴다
+if args.build or _built() != (args.cars, args.agvs) or not os.path.exists(SCENE):   # 차·AGV 수는 빌더가 설정에 쓴다
     runpy.run_path(os.path.join(HERE, "build_cell_graph.py"), run_name="builder",
-                   init_globals={"CARS_ARG": args.cars})   # 끝나면 장면을 연다
+                   init_globals={"CARS_ARG": args.cars, "AGVS_ARG": args.agvs})   # 끝나면 장면을 연다
 else:
     ctx.open_stage(SCENE)
 for _ in range(10):

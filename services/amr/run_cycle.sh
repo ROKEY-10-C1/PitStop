@@ -3,15 +3,16 @@
 # 한 사이클 = 차 한 대(2026-12-03: 주문 디스패처를 없애고 이전 구조로 되돌림).
 # 로그는 $CN7_AMR_LOG(기본 <저장소>/isaac/output/cycle_logs/cycle_<시각>/, git 제외).
 #   services/amr/run_cycle.sh [--no-build] [--t-max 600]
-#   services/amr/run_cycle.sh --cars 2       # AGV 1대로 차 1→2 연속(차마다 B 설비 초기화, 2번째부터 출발점 순간이동, 2026-12-05)
+#   services/amr/run_cycle.sh --cars 2       # AGV 1대로 차 1→2 연속(차마다 B 물리 몸체 되돌림, 2번째부터 출발점 순간이동, 2026-12-05)
+#   services/amr/run_cycle.sh --agvs 3 --cars 3   # 주문 공정 장면: 충전 칸 1~3에 AGV 1~3, 차 k는 AGV k가 순간이동해 나른다(차례로)
 #   services/amr/run_cycle.sh --wait         # 노드만 띄우고 action은 직접 보냄(다른 터미널에서 amr_task.py auto --in-slot 1, Ctrl+C로 끝)
 #   services/amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서만 띄워 한 사이클
 # 도메인: CN7_ROS_DOMAIN(기본 103). 셀·시퀀서·판별·비전·collector·모니터 모두 103으로 통일(2026-12-03).
 # Isaac은 내장 Jazzy(isaac/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BUILD=--build; TMAX=600; ISAAC=1; WAIT=; CARS=1
-while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; --wait) WAIT=1;; --cars) CARS="$2"; shift;; esac; shift; done
+BUILD=--build; TMAX=600; ISAAC=1; WAIT=; CARS=1; AGVS=1
+while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; --wait) WAIT=1;; --cars) CARS="$2"; shift;; --agvs) AGVS="$2"; shift;; esac; shift; done
 export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-103}"
 LOG="${CN7_AMR_LOG:-$REPO/isaac/output/cycle_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
 pids=()
@@ -39,7 +40,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [ -n "$ISAAC" ]; then
-    "$REPO/isaac/run.sh" $BUILD --t-max "$TMAX" --cars "$CARS" > "$LOG/isaac.log" 2>&1 & pids+=($!)
+    "$REPO/isaac/run.sh" $BUILD --t-max "$TMAX" --cars "$CARS" --agvs "$AGVS" > "$LOG/isaac.log" 2>&1 & pids+=($!)
     echo "Isaac 시작 대기 (첫 [CellGraph] 로그)..."
     for _ in $(seq 1 180); do grep -q "\[CellGraph\]" "$LOG/isaac.log" 2>/dev/null && break; sleep 2; done
 fi
@@ -70,32 +71,45 @@ LOC_TRIES=3; LOC_WAIT=60   # 시도 횟수, 시도마다 active를 기다리는 
 
 # localization(map_server·amcl)은 lifecycle manager가 순서대로 켠다. 응답이 한 번 유실되면 manager가 멈춰 amcl이 꺼진 채로 남고
 # (map→odom TF 없음 → mission.py가 위치를 못 잡아 action 서버가 안 열림, 2026-12-03 order_7) → 둘이 active가 될 때까지 확인하고 아니면 다시 띄운다
-loc_active() { local n; for n in map_server amcl; do ros ros2 lifecycle get "/$NS/$n" 2>/dev/null | grep -q '^active' || return 1; done; }
+# AGV마다(네임스페이스 $1) 따로 띄우고 따로 확인한다(--agvs 3: amr_1~3, 2026-12-05)
+# AGV가 여러 대면 지도는 /cell/map_server 하나를 같이 쓰고(map_server.launch.py) AGV마다 AMCL만 띄운다
+SHARED=false; [ "$AGVS" -gt 1 ] && SHARED=true
+loc_nodes() { if [ "$SHARED" = true ]; then echo amcl; else echo map_server amcl; fi; }
+loc_active() { local n; for n in $(loc_nodes); do ros ros2 lifecycle get "/$1/$n" 2>/dev/null | grep -q '^active' || return 1; done; }
 loc_stop() {
-    pkill -INT -f "$LOC_LAUNCH" || true; sleep 5
-    pkill -KILL -f "$LOC_LAUNCH" || true; pkill -f "services/amr/scan_merge.py" || true; sleep 2
+    pkill -INT -f "$LOC_LAUNCH namespace:=$1" || true; sleep 5
+    pkill -KILL -f "$LOC_LAUNCH namespace:=$1" || true; pkill -f "services/amr/scan_merge.py.*/$1" || true; sleep 2
 }
-start_localization() {  # active가 되면 0, LOC_TRIES회 모두 실패하면 1
-    local i t
+start_localization() {  # $1 네임스페이스. active가 되면 0, LOC_TRIES회 모두 실패하면 1
+    local i t ns=$1
     for i in $(seq 1 "$LOC_TRIES"); do
-        bg "$LOG/nav2_$i.log" ros ros2 launch "$LOC_LAUNCH" namespace:=$NS
-        ln -sf "nav2_$i.log" "$LOG/nav2.log"
-        echo "localization 활성 대기 ($i/$LOC_TRIES)..."
+        bg "$LOG/nav2_${ns}_$i.log" ros ros2 launch "$LOC_LAUNCH" namespace:=$ns shared_map:=$SHARED
+        ln -sf "nav2_${ns}_$i.log" "$LOG/nav2_$ns.log"
+        echo "localization $ns 활성 대기 ($i/$LOC_TRIES)..."
         # lifecycle manager가 "Aborting bringup"을 남기면 기다려도 active가 되지 않으니 바로 다시 띄운다. 대기 한도는
         # 횟수가 아니라 시간으로 잰다(ros2 lifecycle get 한 번이 수 초라 횟수로 세면 60 s가 수 분이 된다, 2026-12-03)
         local until=$((SECONDS + LOC_WAIT))
         while [ $SECONDS -lt $until ]; do
-            loc_active && return 0
-            grep -q "Aborting bringup" "$LOG/nav2_$i.log" 2>/dev/null && break
+            loc_active "$ns" && return 0
+            grep -q "Aborting bringup" "$LOG/nav2_${ns}_$i.log" 2>/dev/null && break
             sleep 2
         done
-        echo "localization이 active가 되지 않음 → 다시 띄움" >&2
-        loc_stop
+        echo "localization $ns가 active가 되지 않음 → 다시 띄움" >&2
+        loc_stop "$ns"
     done
     return 1
 }
-start_localization || { echo "localization $LOC_TRIES회 시도 모두 실패 — $LOG/nav2_*.log 확인" >&2; exit 1; }
+if [ "$SHARED" = true ]; then
+    bg "$LOG/map_server.log" ros ros2 launch "$REPO/services/amr/launch/map_server.launch.py"
+    for _ in $(seq 1 30); do ros ros2 lifecycle get /cell/map_server 2>/dev/null | grep -q '^active' && break; sleep 2; done
+fi
+for k in $(seq 1 "$AGVS"); do
+    start_localization "amr_$k" || { echo "localization amr_$k $LOC_TRIES회 시도 모두 실패 — $LOG/nav2_*.log 확인" >&2; exit 1; }
+done
 bg "$LOG/mission.log" ros python3 "$REPO/services/amr/mission.py" --ros-args "${NSR[@]}" -p use_sim_time:=true -p reset_state:=true
+for k in $(seq 2 "$AGVS"); do
+    bg "$LOG/mission_amr_$k.log" ros python3 "$REPO/services/amr/mission.py" --ros-args -r "__ns:=/amr_$k" -r /tf:=tf -r /tf_static:=tf_static -p use_sim_time:=true -p reset_state:=true
+done
 bg "$LOG/sequencer.log" ros "$REPO/isaac/tools/cell_sequencer.sh" --cars "$CARS"
 bg "$LOG/amr_state.log" ros ros2 topic echo /$NS/state std_msgs/msg/String
 bg "$LOG/lane_trace.log" ros python3 "$REPO/services/amr/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args "${NSR[@]}" -p use_sim_time:=true   # 레인 이탈 실측(정답 vs AMCL)
@@ -110,10 +124,16 @@ if [ -n "$WAIT" ]; then
     done
     echo "작업 $r — 정리하고 끝냅니다"
 else
-ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot 1 2>&1 | tee "$LOG/task.log"
-for k in $(seq 2 "$CARS"); do          # 차 k: 충전 칸에 선 AGV를 출발점으로 옮겨 입고 칸 k에서 시작
-    ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot "$k" --teleport 2>&1 | tee -a "$LOG/task.log"
-done
+if [ "$AGVS" -gt 1 ]; then              # 주문 공정 장면: 차 k = AGV k(충전 칸 k에서 출발점으로 순간이동), 차례로
+    for k in $(seq 1 "$CARS"); do
+        ros python3 "$REPO/services/amr/amr_task.py" --ns "/amr_$k" auto --in-slot "$k" --teleport 2>&1 | tee -a "$LOG/task.log"
+    done
+else
+    ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot 1 2>&1 | tee "$LOG/task.log"
+    for k in $(seq 2 "$CARS"); do      # 차 k: 충전 칸에 선 AGV를 출발점으로 옮겨 입고 칸 k에서 시작
+        ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot "$k" --teleport 2>&1 | tee -a "$LOG/task.log"
+    done
+fi
 fi
 if [ -n "$ISAAC" ]; then
     echo "Isaac 끝 대기 (charging → RESULT)..."

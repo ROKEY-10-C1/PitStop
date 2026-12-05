@@ -101,6 +101,9 @@ BUFFER_STAND_Y = .68
 # 0.2 m north of the slot line so the zone stays on the floor (south edge -FLOOR_Y).
 CHARGE_BAY_X = AMR_GATE_X-3.10
 CHARGE_BAY_YS = (-AMR_BAY_Y-2.00, -AMR_BAY_Y+.20, -AMR_BAY_Y+2.40)
+# AGV 3대(2026-12-05): 돌아오는 AGV는 이 x까지 옆으로 비킨 뒤 돌고 충전 칸 줄을 맞춘다. 옆 칸에 선 AGV의 행거 끝
+# (CHARGE_BAY_X+1.80)에서 제자리 회전 반경(행거 포함 hypot(1.80, .44) = 1.85)과 0.3 m 여유만큼 동쪽
+CHARGE_LANE_X = CHARGE_BAY_X+1.80+1.85+.30
 CHARGE_BAY_SIZE = (1.80, 3.00)    # floor marking across (y) and along the AMR (x), around the 0.80 x 2.00 m AMR
 # Car height as the hanger/lift offset (0 = docked). Entry pads clear the parked body by 5 cm and the
 # carried body clears the stands by 5 cm when passing an empty slot.

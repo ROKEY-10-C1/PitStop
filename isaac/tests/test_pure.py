@@ -29,7 +29,7 @@ def test_plan_order():
 
 
 ROUTE3 = {**ROUTE, "slot_x": [-3.12, 0., 3.12],
-          "charges": [(-10.6, -11.69), (-10.6, -9.49), (-10.6, -7.29)]}
+          "charges": [(-10.6, -11.69), (-10.6, -9.49), (-10.6, -7.29)], "charge_lane_x": -6.65}
 
 
 def _target(plan, name):
@@ -50,6 +50,28 @@ def test_plan_slot_targets():
         cx, cy = ROUTE3["charges"][k - 1]
         assert _target(plan, "충전 칸 주차") == (cx, cy, math.pi)
         assert _target(plan, "충전 칸 줄 맞춤")[1] == cy
+
+
+def test_start_poses_order_mode():
+    from common.cell.plan import agv_starts
+    start = (-7.5, 9.69, -math.pi / 2)
+    assert agv_starts(1, start, ROUTE3["charges"]) == [start]
+    assert agv_starts(3, start, ROUTE3["charges"]) == [(-10.6, -11.69, math.pi), (-10.6, -9.49, math.pi),
+                                                       (-10.6, -7.29, math.pi)]
+
+
+def test_charge_turn_clears_parked_agvs():
+    """AGV 3대: 돌아오는 AGV가 충전 칸 앞에서 돌 때(행거 포함 반경) 옆 칸에 선 AGV(행거 끝)에 닿지 않는다."""
+    half, turn_r = 1.80, math.hypot(1.80, .44)          # 행거 반 길이, 제자리 회전 반경
+    bay_x = max(x for x, _ in ROUTE3["charges"])
+    for k in (1, 2, 3):
+        plan = make_plan(ROUTE3, k)
+        names = [s["name"] for s in plan]
+        turn = _target(plan, "충전 칸 회전")
+        assert turn[0] - turn_r > bay_x + half
+        line = _target(plan, "충전 칸 줄 맞춤")
+        assert line[0] - half > bay_x + half             # 줄 맞춤(y 이동) 중에도 옆 칸 AGV와 겹치지 않음
+        assert names.index("충전 칸 회전") < names.index("충전 칸 줄 맞춤") < names.index("충전 칸 주차")
 
 
 def test_plan_bad_slot():

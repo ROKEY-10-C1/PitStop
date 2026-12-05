@@ -146,8 +146,12 @@ class Mission(Node):
         self.marker = None
         self.marker_radius = p('station_marker_radius', 0.3)   # m, 정차점 마커를 읽는 거리 (추정)
         marker_topic = p('dock_marker_topic', 'ground_truth')
-        # 시작할 때 AMCL 초기 위치(route start = 입고 통로 끝). Isaac 시작 자세와 같다
-        self.init_pose = self.start if p('set_initial_pose', True) else None
+        # 시작할 때 AMCL 초기 위치 = Isaac 시작 자세: 1대 공정은 route start(입고 통로 끝), 주문 공정(--agvs 3)은
+        # AGV k가 충전 칸 k(route starts[k-1], 2026-12-05)
+        starts = self.route.get('starts') or [self.start]
+        k = int(self.amr_id.rsplit('_', 1)[-1]) if self.amr_id.rsplit('_', 1)[-1].isdigit() else 1
+        home = tuple(starts[k - 1]) if len(starts) >= k else self.start
+        self.init_pose = home if p('set_initial_pose', True) else None
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)

@@ -28,6 +28,8 @@ LIFT_OFFSET = .16
 # 행거 핀(로케이터 블록) 안쪽 면과 차 하부 커버 사이 틈: 앞뒤·좌우 각 5 mm(isaac/cell_runtime/physics/cell.py 로케이터 ±0.585 m,
 # 커버 ±0.580 m, 끝 0.415/4.125 m vs 0.420/4.120 m, 2026-12-02 측정). 들어 올리면 핀 모따기가 차를 이 틈 안으로 밀어 넣는다
 PIN_GAP = .005
+IDLE_AFTER_S = 2.       # 이만큼 명령·움직임이 없으면 쉰다(충전 칸에 서 있는 AGV, 2026-12-05 AGV 3대)
+IDLE_PULSE_S = 1.       # 쉬는 동안 자세·odom·TF·스캔을 이 간격으로 한 번 낸다(AMCL·mission이 위치를 놓치지 않게)
 SCAN_NODES = ("ScanFL", "ScanRR")         # 그래프 LaserScan 읽기 노드 (build_cell_graph.scan_graph), AMR k는 amr_node(이름, k)
 
 
@@ -36,6 +38,7 @@ class Amr:
         self.stage, self.route, self.io = stage, route, io
         self.k, self.amr_id, self.path = int(k), amr_name(k), amr_prim(k)   # AMR 번호·상태 JSON의 amr 값·장면 prim
         self.scan_nodes = tuple(amr_node(n, k) for n in SCAN_NODES)
+        self.pose_nodes = tuple(amr_node(n, k) for n in ("Truth", "Odom", "Tf"))
         self.plan = make_plan(route)
         self.home = {}
         cache = UsdGeom.XformCache(Usd.TimeCode.Default())
@@ -59,6 +62,7 @@ class Amr:
             from .lidar import Lidars
             # 라이다 prim 경로는 AMR 1 기준으로 저장돼 있다 → 이 AMR의 prim 아래로 바꾼다
             self.lidars = Lidars([{**s, "path": self.path + s["path"][len(AMR):]} for s in cfg["sensors"]])
+            self.lidar_paths = [self.path + s["path"][len(AMR):] for s in cfg["sensors"]]
             self.body_rect = tuple(cfg["body"])
             self.car_rects = {path: _local_rect(stage, path) for path in CARS}
             carb.log_warn("[CellGraph] 안전 라이다 %d개, 몸 %s" % (len(cfg["sensors"]), self.body_rect))
@@ -88,7 +92,13 @@ class Amr:
         self._stands = None
         self._map = None
         self._posts = []
-        self.pose = list(self.route["start"])
+        starts = self.route.get("starts") or [self.route["start"]]   # AGV k 시작 자세(주문 공정은 충전 칸 k)
+        self.pose = list(starts[self.k - 1] if len(starts) >= self.k else self.route["start"])
+        self.still = 0.                        # 명령·움직임 없이 지난 시간(쉼 판정)
+        self.pulse = 0.
+        self.lidar_on = None                   # 모름: 아래에서 켠 값을 한 번 쓴다(지난 Play에 끈 채로 남지 않게)
+        self._lidar_off_next = False
+        self.set_lidar(True)
         self.lift = 0.
         self.vel = (0., 0., 0.)
         self.index = 0
@@ -235,6 +245,28 @@ class Amr:
         self.publish_safety(field)
         return scale
 
+    def set_lidar(self, on):
+        """PhysX 라이다(RangeSensor enabled)를 켜고 끈다. 바뀔 때만 쓴다. 쉬는 AGV의 라이다를 끄면 3대가 1대보다 빨랐지만
+        (spike14 x0.40) 깨운 뒤 그 AGV의 odom→base_link TF가 AMCL에 오지 않아 위치를 잃었다 → 지금은 Play 때 켜 두기만 한다."""
+        if on == self.lidar_on or not getattr(self, "lidar_paths", None):
+            return
+        self.lidar_on = on
+        for path in self.lidar_paths:
+            prim = self.stage.GetPrimAtPath(path)
+            attr = prim.GetAttribute("enabled") if prim else None
+            if attr:
+                attr.Set(bool(on))
+
+    def resting_now(self, states=()):
+        """이번 스텝에 쉴 수 있는가: 운동학이고, 속도·명령이 0이고(명령이 끊긴 것 포함), 리프트가 목표에 있고, 상태 보고가 없다."""
+        if self.physical or self.want_plant or states or self.hold:
+            return False
+        if any(abs(v) > 1e-9 for v in self.vel):
+            return False
+        if any(abs(c) > 1e-9 for c in self.drive.cmd) and self.drive.age <= self.drive.timeout:
+            return False
+        return self.lift_target is None or abs(self.lift - self.lift_target) < 1e-6
+
     def teleport(self, x, y, yaw):
         """주문 시작: 빈 AGV를 출발점으로 옮긴다(충전 칸 → 입고 통로 끝, 2026-12-05). 운동학 상태일 때만(interlock.can_teleport)."""
         from ..interlock import can_teleport
@@ -245,6 +277,7 @@ class Amr:
         self.drive.command(0., 0., 0.)
         self.vel = (0., 0., 0.)
         self.pose = [float(x), float(y), float(yaw)]
+        self.still = 0.                        # 쉼에서 깨운다
         self.write()
         carb.log_warn("[CellGraph] AGV %d 순간이동: (%.3f, %.3f, %.1f°)" % (self.k, x, y, math.degrees(yaw)))
         return True
@@ -264,6 +297,7 @@ class Amr:
             self.io.set(node, "inputs:angularVelocity", [0., 0., wz])
         self.io.set(self.node("Tf"), "inputs:translation", [x, y, 0.])
         self.io.set(self.node("Tf"), "inputs:rotation", q)
+        self.dirty.update(self.pose_nodes)     # 자세·odom·TF 발행(Branch, 쓴 스텝에만)
 
     def carry(self):
         x, y, yaw = self.pose
@@ -376,6 +410,23 @@ class Amr:
             elif state == "undocked":
                 self.want_plant = False            # 설비 인터록이 되면 물리 설비 → 운동학 AMR (아래)
         if not 0. < dt <= .1:
+            return
+        # 쉼(2026-12-05 AGV 3대): 충전 칸에 서 있는 빈 AGV는 매 스텝 계산·발행하지 않고 IDLE_PULSE_S마다 한 번만 낸다.
+        # 운동학 AGV라 물리 결과와 무관하다. 명령·리프트·상태 보고·순간이동이 오면 바로 깨어난다
+        if self.resting_now(states):
+            self.still += dt
+        else:
+            if self.still >= IDLE_AFTER_S:
+                carb.log_warn("[CellGraph] AGV %d 깨어남" % self.k)
+            self.still = 0.
+        if self.still >= IDLE_AFTER_S:
+            if self.still - dt < IDLE_AFTER_S:
+                carb.log_warn("[CellGraph] AGV %d 쉼(서 있음): %.0f s마다 위치·스캔만 발행" % (self.k, IDLE_PULSE_S))
+            self.pulse += dt
+            if self.pulse >= IDLE_PULSE_S:
+                self.pulse = 0.
+                self.dirty.update(self.scan_nodes)
+                self.write()
             return
         if self.physical and self.plant.fault:
             if not self.faulted:

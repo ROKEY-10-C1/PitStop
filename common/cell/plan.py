@@ -70,9 +70,25 @@ def make_plan(r, slot=1):
         step("행거 내림", out_slot, "entry", field="near", lift_tol=lift_gap(r, "stand", "entry", .03)),
         # 차를 두고 바로 서쪽 통로 끝으로(동쪽 출고 통로 머리로 되돌아가지 않는다, 2026-11-30)
         step("서쪽 통로", (r["gate_x"], -r["bay_y"], r["yaw"]["out"]), "entry"),
-        # 끝: 서쪽 통로 끝에서 -x로 돌아 충전 칸 줄에 맞춘 뒤 곧게 들어가 충전기 앞에 선다(2026-11-30)
-        step("충전 칸 회전", (r["gate_x"], -r["bay_y"], math.pi), "entry"),
-        step("충전 칸 줄 맞춤", (r["gate_x"], charge[1], math.pi), "entry"),
+    ]
+    # 끝: 서쪽 통로 끝에서 -x로 돌아 충전 칸 줄에 맞춘 뒤 곧게 들어가 충전기 앞에 선다(2026-11-30).
+    # AGV 3대(charge_lane_x, 2026-12-05): 옆 충전 칸에 다른 AGV가 서 있으므로, 옆으로 동쪽 차선까지 비킨 뒤 돌고
+    # 줄을 맞춘다(통로 끝 x에서 돌면 행거 포함 회전 반경이 옆 칸 AGV 행거 끝과 약 0.5 m 겹친다)
+    lane_x = r.get("charge_lane_x", r["gate_x"])
+    if lane_x != r["gate_x"]:
+        full.append(step("충전 칸 차선", (lane_x, -r["bay_y"], r["yaw"]["out"]), "entry"))
+    full += [
+        step("충전 칸 회전", (lane_x, -r["bay_y"], math.pi), "entry"),
+        step("충전 칸 줄 맞춤", (lane_x, charge[1], math.pi), "entry"),
         step("충전 칸 주차", (charge[0], charge[1], math.pi), "entry", report="charging"),
     ]
     return full
+
+
+def agv_starts(agvs, start, charges):
+    """장면 시작 자세(2026-12-05): AGV 1대면 지금 출발점 하나, 여러 대면 AGV k가 충전 칸 k에 -x를 보고 선다."""
+    if agvs == 1:
+        return [tuple(start)]
+    if not 1 <= agvs <= len(charges):
+        raise ValueError("AGV 수는 1~%d: %r" % (len(charges), agvs))
+    return [(float(x), float(y), math.pi) for x, y in charges[:agvs]]

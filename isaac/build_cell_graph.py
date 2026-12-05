@@ -89,9 +89,11 @@ CARS = [f"/World/Factory/LeftVehicleBuffer/Vehicle_{i}" for i in range(3)]
 CORNERS = WHEELS
 # 안전 라이다: Gazebo AMR과 같은 SICK S300 × 2 (isaac/scene_build/assets/kmp1500.urdf laser_front_left·
 # laser_rear_right 장착 자세, Gazebo AMR 사양 270°·0.5°·0.1~30 m)
-# 장면에 만드는 AMR 번호(3a: 한 대. 3b에서 (1, 2, 3)). AMR k의 토픽은 /amr_<k>/…, 그래프 노드는 amr_node(이름, k),
+# 장면에 만드는 AMR 번호(1대 공정 (1,), 주문 공정 --agvs 3이면 AGVS_ORDER_MODE). AMR k의 토픽은 /amr_<k>/…, 그래프 노드는 amr_node(이름, k),
 # prim은 amr_prim(k) (AMR 1은 예전 이름 그대로: common/amr_topics.py)
-SCENE_AMRS = (1,)
+AGVS_ORDER_MODE = (1, 2, 3)                     # 주문 공정(2026-12-05): AGV 1~3이 충전 칸 1~3에서 대기
+AGV_COUNT = int(globals().get("AGVS_ARG", 1))   # run_headless.py --agvs {1,3}. 1이면 지금 1대 공정 그대로
+SCENE_AMRS = AGVS_ORDER_MODE if AGV_COUNT == 3 else (1,)
 CAR_COUNT = int(globals().get("CARS_ARG", 1))   # 한 Play에서 처리할 차 수(run_headless.py --cars, 2026-12-05)
 
 
@@ -247,13 +249,20 @@ def author(stage):
     bay_y = round(cache.GetLocalToWorldTransform(stage.GetPrimAtPath(CARS[0])).ExtractTranslation()[1], 4)
     ROUTE["bay_y"] = bay_y
     ROUTE["start"] = (ROUTE["gate_x"], bay_y, ROUTE["yaw"]["in"])
+    if len(SCENE_AMRS) > 1:
+        # 주문 공정: AGV k의 충전 칸 = 칸 k(CHARGE_BAY_YS 순서), 돌아올 때 옆 칸 AGV를 비키는 차선(plan.make_plan)
+        from common.cell import process as cell_process
+        ROUTE["charges"] = [(cell_process.CHARGE_BAY_X, y) for y in cell_process.CHARGE_BAY_YS]
+        ROUTE["charge_lane_x"] = cell_process.CHARGE_LANE_X
+    from common.cell.plan import agv_starts
+    ROUTE["starts"] = agv_starts(len(SCENE_AMRS), ROUTE["start"], ROUTE.get("charges", []))
 
     orders = stage.GetPrimAtPath("/World/Orders")
     if orders:
         UsdGeom.Imageable(orders).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
 
     for k in SCENE_AMRS:
-        author_amr(stage, amr_prim(k), ROUTE["start"])
+        author_amr(stage, amr_prim(k), ROUTE["starts"][k - 1])
 
     author_fasten(stage)
     author_rail(stage)
@@ -518,6 +527,9 @@ def graph():
                    *([("Fb_amr", amr_t(1, "feedback"))] if FEEDBACK_HZ > 0 else [])]    # 피드백 JSON 하나에 AMR 전부
     tx_nodes = [name for name, _ in string_pubs]
     pose_pubs = tuple(amr_node(n, k) for k in SCENE_AMRS for n in ("Truth", "Odom", "Tf"))
+    # 자세·odom·TF도 Branch로 막아 둔다(2026-12-05 AGV 3대): 움직이는 AGV는 매 스텝 발행(전과 같음), 충전 칸에 서 있는
+    # AGV는 1 s에 한 번(amr.Amr 쉼). 예전에는 AGV마다 3개가 물리 스텝마다 무조건 실행됐다
+    gated = [*tx_nodes, *pose_pubs]
     ros_nodes = ("Clock", *subscribers, *pose_pubs, *tx_nodes)
     latched = {"HoldPub", *[amr_node(n, k) for k in SCENE_AMRS
                             for n in ("SafetyPub", "AmrState", "SafetyField", "LiftPub")]}
@@ -564,28 +576,27 @@ def graph():
                     ("Odom", "isaacsim.ros2.bridge.ROS2PublishOdometry"),
                     ("Tf", "isaacsim.ros2.bridge.ROS2PublishRawTransformTree"))],
                 *[(name, "isaacsim.ros2.bridge.ROS2Publisher") for name in tx_nodes],
-                *[("Gate_" + name, "omni.graph.action.Branch") for name in tx_nodes],
+                *[("Gate_" + name, "omni.graph.action.Branch") for name in gated],
             ],
             keys.CREATE_ATTRIBUTES: [
                 ("Runtime.inputs:deltaSeconds", "double"),
-                *[(f"Runtime.outputs:tx_{name}", "bool") for name in tx_nodes],
+                *[(f"Runtime.outputs:tx_{name}", "bool") for name in gated],
             ],
             keys.SET_VALUES: values,
             keys.CONNECT: [
                 *[(tick, n + ".inputs:execIn") for n in ("Clock", *subscribers, "Runtime")],
                 *[(n + ".outputs:execOut", f"Rx_{n}.inputs:execIn") for n in subscribers],
                 (delta, "Runtime.inputs:deltaSeconds"),
-                *[("Runtime.outputs:execOut", n + ".inputs:execIn") for n in pose_pubs],
                 # ScriptNode는 한 번에 실행 출력 1개만 켤 수 있다 → bool 출력 + Branch로 발행 여부 결정
-                *[("Runtime.outputs:execOut", f"Gate_{n}.inputs:execIn") for n in tx_nodes],
-                *[(f"Runtime.outputs:tx_{n}", f"Gate_{n}.inputs:condition") for n in tx_nodes],
-                *[(f"Gate_{n}.outputs:execTrue", n + ".inputs:execIn") for n in tx_nodes],
+                *[("Runtime.outputs:execOut", f"Gate_{n}.inputs:execIn") for n in gated],
+                *[(f"Runtime.outputs:tx_{n}", f"Gate_{n}.inputs:condition") for n in gated],
+                *[(f"Gate_{n}.outputs:execTrue", n + ".inputs:execIn") for n in gated],
                 *[("Context.outputs:context", n + ".inputs:context") for n in ros_nodes],
                 *[(time_out, n + ".inputs:timeStamp") for n in ("Clock", *pose_pubs)],
             ],
         },
     )
-    return physics, tx_nodes + scan_graph(time_out) + joint_graph(time_out)
+    return physics, gated + scan_graph(time_out) + joint_graph(time_out)
 
 
 def joint_graph(time_out):
