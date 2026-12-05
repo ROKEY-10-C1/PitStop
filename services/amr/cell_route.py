@@ -23,6 +23,22 @@ def load_route(config_path):
         return json.load(handle)["route"]
 
 
+def goal_slot(task, in_slot, out_slot, saved, slots):
+    """mission goal의 칸 번호(1~slots). bring: in_slot(0 → 1), out_slot은 0 또는 같은 번호.
+    discharge: 저장된 칸(saved), out_slot은 0 또는 그 번호. 안 맞으면 ValueError(mission이 Reject로 돌려준다)."""
+    if task == "bring":
+        slot = in_slot or 1
+        if not 1 <= slot <= slots:
+            raise ValueError("입고 칸은 1~%d (받은 값 %d)" % (slots, in_slot))
+    elif task == "discharge":
+        slot = saved
+    else:
+        raise ValueError("task: bring | discharge")
+    if out_slot and out_slot != slot:
+        raise ValueError("출고 칸은 입고 칸과 같은 번호 %d만 (받은 값 %d)" % (slot, out_slot))
+    return slot
+
+
 def mission_steps(route, task, slot=1):
     """task "bring": 처음 ~ B 도킹, "discharge": B 대기 ~ 충전 칸. slot: 주문 칸 번호 1~3."""
     plan = make_plan(route, slot)
