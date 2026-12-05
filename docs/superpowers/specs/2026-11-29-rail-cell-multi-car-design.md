@@ -2,7 +2,23 @@
 
 - 날짜: 2026-11-29
 - 대상: `omnigraph/` 레일 셀(그래프 런타임 `cell_runtime/`, 시퀀서 `tools/cell_sequencer.py`), `cn7_common/` 변경 최소
-- 상태: 설계. 구현 전. Isaac PC 시험 전
+- 상태: 설계(2026-12-04 개정, 0절). 구현 전. Isaac PC 시험 전
+
+## 0. 개정 (2026-12-04) — 이 절이 아래 본문보다 우선한다
+
+사용자 의도: AMR이 B에서 장착·체결을 끝내고 나가면 다음 AMR이 바로 B로 들어오는 **조립 라인식 연속 처리**. 아래 본문(2026-11-29)의 구간 예약·설비 재생성(R1)·시퀀서 사이클 반복·DB 수집 설계는 그대로 쓰되 다음을 바꾼다.
+
+1. **경로 이름**: `omnigraph/`→`isaac/`(`isaac/cell_runtime/`, `isaac/tools/cell_sequencer.py`), `cn7_common/`→`common/`, `collectors/`→`services/collectors/`(12/03 폴더 재구성).
+2. **접근은 B안(바깥 ROS가 AMR을 모는 방식)이 현재 구조다.** AMR마다 `services/amr/mission.py`가 `/amr_<k>/`로 돌고 `amr_task`로 명령을 받는다(`Fleet`을 Isaac 안에 두는 A안은 폐기). 따라서:
+   - 구간 예약의 소유자는 `cell_sequencer`(공정 순서·허가를 맡는 층, `docs/RUNTIME_STRATEGY.md`)다. `amr.py`에 두지 않는다.
+   - 구간 허가는 기존 `/wheel_cell/amr_release`와 짝이 되는 토픽으로 주고받고, `mission.py`가 구간 경계 step 앞에서 허가를 기다린다(`check_abort`·`wait` 안에서). 구간 경계는 `common/cell/plan.py`의 step `zone` 키와 상수 한 곳에서 관리한다.
+   - 락 대기는 정상 대기다. 시간 제한 fault로 세지 않고 status에 별도 사유(`waiting_zone`)로 올린다(과거 `e67008f`).
+   - 실패한 AMR의 락은 반드시 풀린다(실패 시 차·AMR 제거 정책과 함께).
+3. **"주문은 없다"(RUNTIME_STRATEGY 1.1)**: 차 번호는 `amr_task`의 `in_slot`과 `/amr_<k>/work_station`의 `cycle`로 구분하고 `CellOrder`는 두지 않는다. 본문의 `order` 기반 서술은 이에 맞춰 읽는다. `mission.py`의 `bring`이 지금 입고 칸 1번만 받는 제한을 푼다.
+4. **게이트 앞 대기 결정**: 다음 AMR은 B 직전(게이트 앞)에서 대기하다 B 진입 허가를 받는다(대기 지점 = 마커 `fine_dock` 시작 전, `world=False` 구간 앞). B 진입 허가 조건은 ① 앞 차가 B를 벗어남 ② 두 캐리지 시작 위치 복귀·체결 로봇 PARK ③ 설비 재생성 완료(`ready`) ④ 다음 차용 타이어가 B1에 도착.
+5. **동시 주행**: 본문의 한 방향 고리 + "다음 구간 예약 후 지금 구간 해제" 규칙이 교착을 막는다. 서쪽 통로·입고 통로·게이트·동쪽 복귀 통로는 서로 다른 AMR이 동시에 쓸 수 있어야 라인 효과가 난다.
+6. **구현 순서(위험 큰 것부터)**: (a) Play 중 설비 재생성(R1)이 PhysX에서 되는지 Isaac PC에서 짧게 시험 → 안 되면 R2 (b) 시퀀서 사이클 반복·AMR별 상태 (c) 구간 허가 토픽과 `mission.py` 대기 (d) `bring` 다중 칸 (e) collector 차 번호·실행 끝 규칙(5.7) (f) 공정 문서·AGENTS.md 요약 갱신(공통 시나리오가 바뀌므로 구현과 함께).
+7. **미확정(사용자 확인)**: 차 수(제안 3 = `AMR_COUNT`), 타이어 배출 시점(지금은 `amr_task` 시작 때 첫 차만 배출하므로 다음 차 배출 규칙이 필요), 출고 칸 번호(5.4).
 
 ## 1. 의도
 
