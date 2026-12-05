@@ -28,6 +28,37 @@ def test_plan_order():
     assert plan[-1]["target"] == (-10.6, -9.49, math.pi)     # 끝: 충전 칸, -x를 보고
 
 
+ROUTE3 = {**ROUTE, "slot_x": [-3.12, 0., 3.12],
+          "charges": [(-10.6, -11.69), (-10.6, -9.49), (-10.6, -7.29)]}
+
+
+def _target(plan, name):
+    return next(s["target"] for s in plan if s["name"] == name)
+
+
+def test_plan_slot1_unchanged():
+    assert make_plan(ROUTE) == make_plan(ROUTE, 1)
+
+
+def test_plan_slot_targets():
+    for k in (2, 3):
+        plan = make_plan(ROUTE3, k)
+        x = ROUTE3["slot_x"][k - 1]
+        assert _target(plan, "차 집기")[0] == x
+        drop = _target(plan, "차 내려놓기")
+        assert drop[0] == x and drop[1] == -ROUTE3["bay_y"]
+        cx, cy = ROUTE3["charges"][k - 1]
+        assert _target(plan, "충전 칸 주차") == (cx, cy, math.pi)
+        assert _target(plan, "충전 칸 줄 맞춤")[1] == cy
+
+
+def test_plan_bad_slot():
+    import pytest
+    for k in (0, 4):
+        with pytest.raises(ValueError):
+            make_plan(ROUTE3, k)
+
+
 def test_math():
     assert abs(wrap(3 * math.pi) - math.pi) < 1e-9
     assert clamp(5., 1.) == 1. and clamp(-5., 1.) == -1. and clamp(.3, 1.) == .3

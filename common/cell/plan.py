@@ -19,19 +19,24 @@ def lift_gap(r, a, b, margin):
     return max(abs(lift[b] - lift[a]) - margin, 1e-3)
 
 
-def make_plan(r):
-    """mission.py의 bring+discharge 계획을 그래프용 단순 단계로 옮긴 것."""
+def make_plan(r, slot=1):
+    """mission.py의 bring+discharge 계획을 그래프용 단순 단계로 옮긴 것.
+
+    slot: 주문 칸 번호 1~3(입고 칸 = 출고 칸 = 충전 칸 번호, 2026-12-05 AGV 여러 대). 1이면 지금 1대 공정과 같다."""
+    if not 1 <= slot <= len(r["slot_x"]):
+        raise ValueError("칸 번호는 1~%d: %r" % (len(r["slot_x"]), slot))
     # 게이트는 셀 라인(y=0) 위다. 입고 통로 (gate_x, bay_y) → 통로를 따라 (gate_x, 0) → +x로 정차점
     # (isaac/scene_build/layout.py 레인). 예전에는 (gate_x, bay_y)라 게이트→정차점이 맵을 대각선으로 가로질렀다.
     gate = (r["gate_x"], 0., 0.)
     aisle = (r["gate_x"], r["bay_y"], r["yaw"]["in"])
     aisle_fwd = (r["gate_x"], r["bay_y"], 0.)
-    slot = (r["slot_x"][0], r["bay_y"], r["yaw"]["in"])
+    slot_x = r["slot_x"][slot - 1]
+    in_slot = (slot_x, r["bay_y"], r["yaw"]["in"])
     stops = {key: (x, 0., 0.) for key, x in r["stops"].items()}
     out_aisle = (r["return_x"], -r["bay_y"], 0.)
     out_turn = (r["return_x"], -r["bay_y"], r["yaw"]["out"])
-    out_slot = (r["slot_x"][0], -r["bay_y"], r["yaw"]["out"])
-    charge = r["charge"]                        # 충전 칸 (x, y): AMR은 -x를 보고 선다(isaac/scene_build/build.charging_bays)
+    out_slot = (slot_x, -r["bay_y"], r["yaw"]["out"])
+    charge = r["charges"][slot - 1] if r.get("charges") else r["charge"]   # 충전 칸 (x, y): AMR은 -x를 보고 선다(isaac/scene_build/build.charging_bays)
 
     def step(name, target, lift, field="full", world=True, **extra):
         # world: 마커·재위치·정밀 맞춤 없이 월드 좌표(AMCL)로만 간다. B 정차만 마커 fine_dock(2026-12-03)
@@ -46,10 +51,10 @@ def make_plan(r):
                  lift_tol=lift_gap(r, "work", "carry", 0.))]
     # 12/03: 출발점~B 직전, B 출발~충전 칸은 월드 좌표만 쓴다(칸 진입의 마커 정밀 맞춤 fine 제거)
     full = [
-        step("입고 칸 진입", slot, "entry", field="near"),
-        step("차 집기", slot, "stand", report="picked", field="near"),
+        step("입고 칸 진입", in_slot, "entry", field="near"),
+        step("차 집기", in_slot, "stand", report="picked", field="near"),
         # 차가 받침대 위로 2 cm 넘게 뜨면 출발(나머지는 이동하면서 올림, 2026-11-30)
-        step("이송 높이", slot, "carry", field="near", lift_tol=lift_gap(r, "carry", "stand", .02)),
+        step("이송 높이", in_slot, "carry", field="near", lift_tol=lift_gap(r, "carry", "stand", .02)),
         step("입고 통로 복귀", aisle, "carry"),
         step("입고 통로 회전", aisle_fwd, "carry"),
         # 차를 실은 뒤라 위치와 무관: 올리면서 B 접근을 시작(남은 리프트는 이동 중에, 2026-12-04)

@@ -23,9 +23,9 @@ def load_route(config_path):
         return json.load(handle)["route"]
 
 
-def mission_steps(route, task):
-    """task "bring": 처음 ~ B 도킹, "discharge": B 대기 ~ 충전 칸."""
-    plan = make_plan(route)
+def mission_steps(route, task, slot=1):
+    """task "bring": 처음 ~ B 도킹, "discharge": B 대기 ~ 충전 칸. slot: 주문 칸 번호 1~3."""
+    plan = make_plan(route, slot)
     out = []
     prev_target = tuple(route["start"]) if route.get("start") else None
     prev_lift = "entry"

@@ -40,3 +40,9 @@ def test_lift_tol_passes_through_for_overlap():
     assert abs(s["게이트"]["lift_tol"] - 0.04) < 1e-9          # carry → work 전부 이동 중에
     assert abs(s["이송 높이"]["lift_tol"] - 0.01) < 1e-9        # stand → carry, 2 cm 뜨면 출발
     assert s["차 집기"]["lift_tol"] is None                     # 차 밑 정차 뒤 제자리 리프트
+
+
+def test_mission_steps_slot():
+    route = {**ROUTE, "slot_x": [-3.12, 0., 3.12]}
+    s = mission_steps(route, "bring", 2)
+    assert next(x for x in s if x["name"] == "차 집기")["target"][0] == 0.
