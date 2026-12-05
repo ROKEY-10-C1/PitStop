@@ -81,3 +81,10 @@ def test_cell_stops():
     finally:
         if monkey is not None:
             os.environ["CELL_LAYOUT_CONFIG"] = monkey
+
+
+def test_charging_of_one_car_does_not_finish():
+    from common.cell.process import cars_finished
+    assert cars_finished(1, 2) is False
+    assert cars_finished(2, 2) is True
+    assert cars_finished(1, 1) is True

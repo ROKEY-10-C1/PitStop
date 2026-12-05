@@ -92,6 +92,7 @@ CORNERS = WHEELS
 # 장면에 만드는 AMR 번호(3a: 한 대. 3b에서 (1, 2, 3)). AMR k의 토픽은 /amr_<k>/…, 그래프 노드는 amr_node(이름, k),
 # prim은 amr_prim(k) (AMR 1은 예전 이름 그대로: common/amr_topics.py)
 SCENE_AMRS = (1,)
+CAR_COUNT = int(globals().get("CARS_ARG", 1))   # 한 Play에서 처리할 차 수(run_headless.py --cars, 2026-12-05)
 
 
 def amr_t(k, name):
@@ -165,6 +166,7 @@ def write_config(tx_nodes):
                           "joint_node": "JS_" + name if JOINT_HZ > 0 and name in ARM_SLOTS else None}
                    for name, (cmd, state) in ROBOTS.items()},
         "amrs": list(SCENE_AMRS),
+        "cars": CAR_COUNT,
         "feedback": {"hz": FEEDBACK_HZ, "joint_hz": JOINT_HZ, "amr_node": "Fb_amr" if FEEDBACK_HZ > 0 else None},
         "tx_nodes": list(tx_nodes),
         "plant": {"buffer_car": CARS[0],

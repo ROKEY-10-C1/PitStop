@@ -3,14 +3,15 @@
 # 한 사이클 = 차 한 대(2026-12-03: 주문 디스패처를 없애고 이전 구조로 되돌림).
 # 로그는 $CN7_AMR_LOG(기본 <저장소>/isaac/output/cycle_logs/cycle_<시각>/, git 제외).
 #   services/amr/run_cycle.sh [--no-build] [--t-max 600]
+#   services/amr/run_cycle.sh --cars 2       # AGV 1대로 차 1→2 연속(차마다 B 설비 초기화, 2번째부터 출발점 순간이동, 2026-12-05)
 #   services/amr/run_cycle.sh --wait         # 노드만 띄우고 action은 직접 보냄(다른 터미널에서 amr_task.py auto --in-slot 1, Ctrl+C로 끝)
 #   services/amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서만 띄워 한 사이클
 # 도메인: CN7_ROS_DOMAIN(기본 103). 셀·시퀀서·판별·비전·collector·모니터 모두 103으로 통일(2026-12-03).
 # Isaac은 내장 Jazzy(isaac/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BUILD=--build; TMAX=600; ISAAC=1; WAIT=
-while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; --wait) WAIT=1;; esac; shift; done
+BUILD=--build; TMAX=600; ISAAC=1; WAIT=; CARS=1
+while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; --wait) WAIT=1;; --cars) CARS="$2"; shift;; esac; shift; done
 export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-103}"
 LOG="${CN7_AMR_LOG:-$REPO/isaac/output/cycle_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
 pids=()
@@ -38,7 +39,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [ -n "$ISAAC" ]; then
-    "$REPO/isaac/run.sh" $BUILD --t-max "$TMAX" > "$LOG/isaac.log" 2>&1 & pids+=($!)
+    "$REPO/isaac/run.sh" $BUILD --t-max "$TMAX" --cars "$CARS" > "$LOG/isaac.log" 2>&1 & pids+=($!)
     echo "Isaac 시작 대기 (첫 [CellGraph] 로그)..."
     for _ in $(seq 1 180); do grep -q "\[CellGraph\]" "$LOG/isaac.log" 2>/dev/null && break; sleep 2; done
 fi
@@ -95,7 +96,7 @@ start_localization() {  # active가 되면 0, LOC_TRIES회 모두 실패하면 1
 }
 start_localization || { echo "localization $LOC_TRIES회 시도 모두 실패 — $LOG/nav2_*.log 확인" >&2; exit 1; }
 bg "$LOG/mission.log" ros python3 "$REPO/services/amr/mission.py" --ros-args "${NSR[@]}" -p use_sim_time:=true -p reset_state:=true
-bg "$LOG/sequencer.log" ros "$REPO/isaac/tools/cell_sequencer.sh"
+bg "$LOG/sequencer.log" ros "$REPO/isaac/tools/cell_sequencer.sh" --cars "$CARS"
 bg "$LOG/amr_state.log" ros ros2 topic echo /$NS/state std_msgs/msg/String
 bg "$LOG/lane_trace.log" ros python3 "$REPO/services/amr/lane_trace.py" record --out "$LOG/lane_trace.jsonl" --ros-args "${NSR[@]}" -p use_sim_time:=true   # 레인 이탈 실측(정답 vs AMCL)
 echo "action 서버 대기..."
@@ -110,6 +111,9 @@ if [ -n "$WAIT" ]; then
     echo "작업 $r — 정리하고 끝냅니다"
 else
 ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot 1 2>&1 | tee "$LOG/task.log"
+for k in $(seq 2 "$CARS"); do          # 차 k: 충전 칸에 선 AGV를 출발점으로 옮겨 입고 칸 k에서 시작
+    ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot "$k" --teleport 2>&1 | tee -a "$LOG/task.log"
+done
 fi
 if [ -n "$ISAAC" ]; then
     echo "Isaac 끝 대기 (charging → RESULT)..."

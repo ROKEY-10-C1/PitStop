@@ -282,3 +282,9 @@ def schedule(inject, mixed_sizes=False, *, start=0., outlet_rejects=()):
         mount_home = departure+RAIL_TRAVEL
         head_loaded = next_reload+RELOAD_NUTS_AT
         start = end+1.
+
+
+def cars_finished(charged, cars):
+    """한 Play의 공정 끝(2026-12-05 차 여러 대): 충전 칸 도착(charging) 보고 수가 처리할 차 수에 닿았는가.
+    차 한 대는 charging 한 번으로 끝난다(같은 AGV가 여러 대를 날라도 차마다 한 번)."""
+    return charged >= cars

@@ -190,7 +190,8 @@ def test_rail_move_overlaps(kw):
 
 
 # ---- 출차 ----
-DONE = [("DONE", "fasten", "RL"), ("PARK", "fasten", "RR")]
+# 후륜 체결 뒤 R에서 다음 차 전륜용 재장전까지 끝나야 떠난다(2026-12-05 차 여러 대)
+DONE = [("DONE", "reload", "RL"), ("DONE", "reload", "RR")]
 
 
 def leave(**kw):
@@ -208,8 +209,10 @@ def test_leave_ok():
     ({"fault": "x"}, "fault"), ({"docked": False}, "not_docked"), ({"busy": True}, "mount_busy"),
     ({"results": lambda: ["mounted"] * 3 + ["failed"]}, "mount"),
     ({"fasten": lambda: [("DONE", "fasten", "FL"), DONE[1]]}, "fasten"),         # 후륜 체결 전
-    ({"fasten": lambda: [("DONE", "reload", "RL"), DONE[1]]}, "fasten"),
+    ({"fasten": lambda: [("DONE", "reload", "FL"), DONE[1]]}, "fasten"),        # 전륜 뒤 재장전(후륜 체결 전)
     ({"fasten": lambda: [("TIGHTEN", "fasten", "RL"), DONE[1]]}, "fasten"),
+    ({"fasten": lambda: [("DONE", "fasten", "RL"), DONE[1]]}, "fasten"),         # 후륜 체결만, 재장전 전
+    ({"fasten": lambda: [("RELOAD_MOVE", "reload", "RL"), DONE[1]]}, "fasten"),  # 다음 차용 재장전 중
     ({"arm_ys": [CLEAR, CLEAR, NEAR, CLEAR]}, "arm_not_clear"),
 ])
 def test_leave_blocked(kw, why):

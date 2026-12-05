@@ -31,6 +31,8 @@ ap.add_argument("--t-max", type=float, default=400., help="물리 시간 상한(
 ap.add_argument("--replay-file", help="docs/replay/*.npz 기록을 실제 시간으로 재생(장면을 열고 설비가 생기면 물리를 멈춤)")
 ap.add_argument("--capture-view", action=argparse.BooleanOptionalAction, default=None,
                 help="녹화용 카메라와 센서 창만 표시 (녹화·재생 중 기본 켬)")
+ap.add_argument("--cars", type=int, choices=(1, 2, 3), default=1,
+                help="한 Play에서 처리할 차 수(2 이상이면 차마다 B 설비를 새로 만든다, 2026-12-05). 장면을 다시 빌드한다")
 ap.add_argument("--until-placed", action="store_true", help="출고 칸에 차를 내려놓으면 끝(빈 AMR 복귀 생략)")
 args = ap.parse_args()
 
@@ -76,8 +78,18 @@ print("PHYSX threads %s -> %s" % (_threads, carb.settings.get_settings().get("/p
       flush=True)
 
 ctx = omni.usd.get_context()
-if args.build or not os.path.exists(SCENE):
-    runpy.run_path(os.path.join(HERE, "build_cell_graph.py"), run_name="builder")   # 끝나면 장면을 연다
+def _built_cars():
+    """지난 빌드가 설정에 쓴 차 수(없으면 1)."""
+    try:
+        with open(os.path.join(os.path.dirname(SCENE), "cell_runtime.json"), encoding="utf-8") as handle:
+            return int(json.load(handle).get("cars", 1))
+    except (OSError, ValueError):
+        return None
+
+
+if args.build or _built_cars() != args.cars or not os.path.exists(SCENE):   # 차 수는 빌더가 설정에 쓴다
+    runpy.run_path(os.path.join(HERE, "build_cell_graph.py"), run_name="builder",
+                   init_globals={"CARS_ARG": args.cars})   # 끝나면 장면을 연다
 else:
     ctx.open_stage(SCENE)
 for _ in range(10):
@@ -160,7 +172,8 @@ def result(rt, reason):
     if rt is not None:
         amr = rt.amr
         out["amr_states"] = sorted(amr.reported)
-        out["amr_done"] = "charging" in amr.reported
+        out["amr_done"] = rt.all_charged()
+        out["cars_done"] = sum(a.charged for a in rt.amrs.values())
         plant = rt.plant
         if plant is not None:
             out["plant_state"] = plant.state
@@ -294,7 +307,7 @@ try:
         if rec is not None and timeline.is_playing():
             rec.step(timeline.get_current_time())
             rt_ = runtime()
-            if rt_ is not None and ("charging" in getattr(rt_.amr, "reported", ()) or
+            if rt_ is not None and (rt_.all_charged() or
                                     timeline.get_current_time() >= float(os.environ.get("CN7_RECORD_MAX_S", "400"))):
                 timeline.pause()                       # 공정 끝(충전 칸 주차): 물리 멈추고 재생
                 print("RECORD done: %d frames, sim %.1f s" % (len(rec.frames), timeline.get_current_time()), flush=True)
@@ -327,7 +340,7 @@ try:
             continue
         sim = timeline.get_current_time()
         rt = runtime()
-        if rt is not None and "charging" in rt.amr.reported:
+        if rt is not None and rt.all_charged():
             reason = "route_done"                   # ROS 구동: mission이 charging을 보고하면 끝
             break
         if args.until_placed and rt is not None and any(

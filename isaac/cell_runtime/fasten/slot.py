@@ -46,6 +46,10 @@ class FastenRobot(RobotSlot):
         self.plant = plant
         self.reset()
 
+    def reset(self):
+        super().reset()
+        self.pending = None                      # 미리 받아 둔 명령도 차 교대 때 버린다(2026-12-05 차 여러 대)
+
     @property
     def controller(self):
         return self.plant.fasten.get(self.side) if self.plant and self.plant.ready else None

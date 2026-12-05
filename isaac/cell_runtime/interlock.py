@@ -106,8 +106,9 @@ def can_leave(fault, docked, busy, results, fasten, arm_ys):
         return False, "mount_busy"
     if not all(r == "mounted" for r in results()):
         return False, "mount"
-    # 후륜 체결이 끝나 소켓이 물러났으면(PARK 이동·확인 중 포함) 팔이 차 통과 영역 밖인 순간 출발한다
-    if not all(s in ("PARK", "VERIFY", "DONE") and op == "fasten" and corner.startswith("R") for s, op, corner in fasten()):
+    # 후륜 체결 뒤 R에서 다음 차 전륜용 재장전까지 끝나면(DONE·reload, 코너는 후륜 그대로) 팔이 차 통과 영역 밖인
+    # 순간 출발한다(2026-12-05 차 여러 대: 재장전은 차가 B에 있을 때 한다, common/cell/process.py next_reload)
+    if not all(s == "DONE" and op == "reload" and corner.startswith("R") for s, op, corner in fasten()):
         return False, "fasten"
     if any(y() < CAR_CLEAR_Y for y in arm_ys):
         return False, "arm_not_clear"

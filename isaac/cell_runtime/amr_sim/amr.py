@@ -94,6 +94,7 @@ class Amr:
         self.index = 0
         self.carried = self.active_order = None
         self.reported = set()
+        self.charged = 0                       # 이번 Play에서 charging을 보고한 횟수(= 이 AGV가 끝낸 차 수)
         self.physical = False                  # True: B 작업 구간(물리 설비가 보임)
         self.hold_note = None                  # 인터록 대기 사유 (바뀔 때만 로그)
         self.faulted = False
@@ -368,6 +369,8 @@ class Amr:
             self.lift_target = float(lift_cmd)
         for state in states:
             self.reported.add(state)               # run_headless 끝 판정(charging) 등이 본다
+            if state == "charging":
+                self.charged += 1                  # 차 여러 대: 차마다 한 번(runtime.all_charged)
             if state == "docked":
                 self.want_plant = True
             elif state == "undocked":

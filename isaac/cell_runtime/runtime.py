@@ -39,6 +39,7 @@ class Runtime:
         self.stage = omni.usd.get_context().get_stage()
         # 장면의 AMR 번호들(빌더가 config["amrs"]에 씀, 기본 AMR 1 한 대). self.amr = 첫 AMR(공정 끝·B 설비 기준)
         self.amrs = {k: Amr(self.stage, config["route"], self.io, k) for k in config.get("amrs", (1,))}
+        self.cars = int(config.get("cars", 1))   # 한 Play에서 처리할 차 수(2 이상이면 차마다 설비 초기화)
         self.amr = self.amrs[min(self.amrs)]
         self.plant_cfg = config.get("plant")
         self.plant = None
@@ -124,6 +125,8 @@ class Runtime:
         if self.plant_cfg:
             self.clear_plant()                 # 설비·체결 관절·장전 너트·drive 목표·보이기를 원래대로
         self.plant = None                      # 다음 Play의 첫 물리 스텝에 새로 만든다
+        self.cars_done = 0                     # 이번 Play에서 B 설비가 끝낸 차 수(차마다 설비 초기화, 2026-12-05)
+        self._renew_sub = None                 # 설비 다시 만들기 예약(물리 스텝 밖)
         for amr in self.amrs.values():
             amr.plant = None
             amr.reset()
@@ -162,6 +165,59 @@ class Runtime:
             carb.log_warn("[CellGraph] 일시정지 상태 %s%s" % (state, (" (끝내는 중: %s)" % ", ".join(busy)) if busy else ""))
             self.queue("HoldPub", json.dumps({"state": state, "active": busy, "deferred": len(self.deferred)}))
 
+    def all_charged(self):
+        """공정 끝: AGV들이 보고한 charging 수가 처리할 차 수에 닿았다(차 여러 대, 2026-12-05)."""
+        from common.cell.process import cars_finished
+        return cars_finished(sum(a.charged for a in self.amrs.values()), self.cars)
+
+    def plant_spent(self):
+        """B 설비가 차 한 대를 끝냈다: 언도크(deactivate)했고 장착 로봇이 쉬며 두 레일 캐리지가 모두 멈췄다."""
+        p = self.plant
+        if p is None or getattr(p, "state", None) != "bound" or p.active or getattr(p, "phase", None) != "done":
+            return False
+        if not getattr(p, "frozen", False) or getattr(p, "renewing", False):
+            return False                                   # 체결·재장전이 끝나 짐을 멈춘 뒤, 되돌리는 중이 아닐 때
+        if p.busy_units():
+            return False
+        rails = list(getattr(p, "rail", {}).values()) + list(getattr(p, "frail", {}).values())
+        return all(r.get("gen") is None for r in rails)
+
+    @property
+    def plant_ready(self):
+        """B 설비가 다음 차를 받을 수 있다(새로 만든 설비가 묶였고 아직 차를 받지 않음)."""
+        p = self.plant
+        return p is not None and p.ready and not p.active and getattr(p, "phase", None) != "done"
+
+    def _schedule_renew(self):
+        """renew_plant를 물리 스텝 밖(다음 앱 업데이트)에서 한 번 부른다(물리 스텝 안의 EditContext와 섞이지 않게,
+        2026-12-05 spike4)."""
+        import omni.kit.app
+
+        def once(_):
+            self._renew_sub = None
+            try:
+                self.renew_plant()
+            except Exception as error:
+                import traceback
+                traceback.print_exc()
+                carb.log_error("[CellGraph] 다음 차 준비 실패: %s" % error)
+        self._renew_sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(once)
+
+    def renew_plant(self):
+        """다음 차를 위해 B 설비를 되돌린다(2026-12-05 차 여러 대): 설비 레이어를 떼고 다시 만들면 PhysX가 장면 전체를
+        다시 읽어 크래시했다(spike8). 그래서 B의 물리 몸체 한 벌을 그대로 두고 CellPlant.next_car가 처음 상태로 되돌린다
+        (체결 로봇은 R에서 다음 차용 너트를 장전한 채다)."""
+        self.cars_done += 1
+        carb.log_warn("[CellGraph] 차 %d 끝: 다음 차를 위해 B 물리 몸체를 되돌린다" % self.cars_done)
+        self.plant.next_car()
+        for amr in self.amrs.values():
+            amr._twin = None                   # B 물리 쌍둥이 외형을 다시 잰다
+            amr.gate_passed = False
+            amr.want_plant = False
+        for robot, state_node in self.robots.values():   # 로봇 칸의 단계 기록(마지막 바퀴 등)도 처음부터
+            robot.reset()
+            self.io.set(state_node, "inputs:data", "")
+
     def ensure_plant(self):
         if self.plant is not None or not self.plant_cfg:
             return
@@ -197,6 +253,8 @@ class Runtime:
 
     def _step(self, dt):
         if 0. < dt <= .1:
+            if self.cars_done + 1 < self.cars and self._renew_sub is None and self.plant_spent():
+                self._schedule_renew()                       # 마지막 차 뒤에는 만들지 않는다
             self.ensure_plant()
         messages, self.inbox = self.inbox, []
         states = {k: [] for k in self.amrs}

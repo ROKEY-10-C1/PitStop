@@ -534,6 +534,20 @@ class CellPlant:
             self.inspection.abort()             # 숨긴 B1 타이어를 다시 보인다(안 하면 장착 집기 비전이 빈 벨트를 찍음)
             self.inspection = None
 
+    def _schedule_release(self):
+        """_release_next_car를 물리 스텝 밖(다음 앱 업데이트)에서 한 번 부른다."""
+        import omni.kit.app
+
+        def once(_):
+            self._release_sub = None
+            try:
+                self._release_next_car()
+            except Exception as error:
+                import traceback
+                traceback.print_exc()
+                self.fail("next car: %s" % error)
+        self._release_sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(once)
+
     def _schedule_freeze(self):
         """물리 스텝 밖(다음 앱 업데이트)에서 freeze_payload를 한 번 부른다(스텝 안에서 prim을 지우면 위험)."""
         import omni.kit.app
@@ -557,6 +571,9 @@ class CellPlant:
         paths += [f"/World/{side}FastenRobot/Head/Axis_{i}/Nut" for side in ("Left", "Right") for i in range(5)]
         # prim을 지우면(비활성) 텐서 뷰(캐리지 이동)가 무효가 될 수 있어, 키네마틱으로만 바꾼다(속성 변경, 구조 변화 없음):
         # 키네마틱끼리·정적과는 접촉을 계산하지 않고 동역학도 풀지 않는다
+        # 다음 차 전륜용으로 장전한 너트(R 재장전, 로봇 헤드에 관절로 붙어 캐리지와 함께 움직인다)는 멈추지 않는다
+        loaded = {n for f in self.fasten.values() if f.load for n in f.load[0]}
+        self._frozen_prev = {}                            # path → (원래 키네마틱, CCD를 껐는가): next_car가 되돌린다
         n = 0
         with Usd.EditContext(self.stage, self.layer):
             for path in paths:
@@ -564,8 +581,11 @@ class CellPlant:
                 if not top:
                     continue
                 for prim in Usd.PrimRange(top):
-                    if prim.HasAPI(UsdPhysics.RigidBodyAPI):
-                        _no_ccd(prim)                     # 키네마틱 + CCD는 PhysX가 거부(오류 로그)한다
+                    if prim.HasAPI(UsdPhysics.RigidBodyAPI) and str(prim.GetPath()) not in loaded:
+                        attr = UsdPhysics.RigidBodyAPI(prim).GetKinematicEnabledAttr()
+                        kin = bool(attr.Get()) if attr else False
+                        ccd = _no_ccd(prim)               # 키네마틱 + CCD는 PhysX가 거부(오류 로그)한다
+                        self._frozen_prev.setdefault(str(prim.GetPath()), (kin, ccd))
                         UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr(True)
                         n += 1
         self.frozen = True
@@ -580,6 +600,163 @@ class CellPlant:
         if self.inspection is not None:
             self.inspection.close()
             self.inspection = None
+
+    # ---- 차 교대 (2026-12-05 차 여러 대: B의 물리 몸체 한 벌을 차마다 되돌려 다시 쓴다) ----
+    # 설비 레이어를 떼고 다시 만들면 PhysX가 장면 전체를 다시 읽어 크래시했다(spike8). 여기서는 prim을 지우거나
+    # 끄지 않고 속성만 바꾼다: 키네마틱, xformOp 자세, 가시성, jointEnabled.
+    NEXT_CAR_SETTLE_S = .5            # 되돌린 키네마틱 몸체가 멈춘 뒤(속도 0) 동적으로 되돌리기까지 기다리는 시간
+
+    def _snapshot_car(self):
+        """bind 직후 차·너클·허브·바퀴·타이어의 xformOp 값(B 공칭 자리·벨트 대기 자리)을 기억한다."""
+        from pxr import UsdGeom
+        bodies = [str(p.GetPath()) for p in self._car_bodies()]
+        bodies += [self.stations[w].wheel for w in WHEELS] + [self.stations[w].tire for w in WHEELS]
+        snap = {}
+        for path in bodies:
+            prim = self.stage.GetPrimAtPath(path)
+            if prim:
+                snap[path] = {op.GetOpName(): op.Get() for op in UsdGeom.Xformable(prim).GetOrderedXformOps()}
+        self._car_snapshot = snap
+        self.car_no = 1
+
+    def _author(self, attr, value):
+        """값을 가장 강한 의견이 있는 쪽에 쓴다: session에 있으면 session, 아니면 설비 레이어(session 값이 설비 레이어를
+        가리면 되돌린 자세가 보이지 않는다, 2026-11-30 재장전 너트)."""
+        from pxr import Usd
+        stack = attr.GetPropertyStack(Usd.TimeCode.Default())
+        session = self.stage.GetSessionLayer()
+        layer = session if stack and stack[0].layer == session else self.layer
+        with Usd.EditContext(self.stage, layer):
+            attr.Set(value)
+
+    def next_car(self, seed=None):
+        """1단계(앱 틱, 물리 스텝 밖): 끝난 차의 체결 관절을 끄고, 쓴 너트를 치우고, 차·허브·바퀴·타이어를 처음
+        자리로 되돌리고(키네마틱 그대로), 장착·체결 상태를 다음 차용으로 비운다. 2단계(_release_next_car)는
+        NEXT_CAR_SETTLE_S 뒤 물리를 다시 켜고 배출구 판별을 시작한다."""
+        import random
+
+        from pxr import Gf, Usd, UsdGeom, UsdPhysics
+        k = getattr(self, "car_no", 1)
+        rng = random.Random("%s-car%d" % (self.env.seed if seed is None else seed, k + 1))
+        used = set()
+        with self.edit():
+            # 1. 끝난 차의 체결 관절(허브-너트·허브-림)을 끈다. 그 너트들은 '쓴 너트'
+            roots = {f.task.joints for f in self.fasten.values()}
+            for root in roots:
+                top = self.stage.GetPrimAtPath(root)
+                it = iter(Usd.PrimRange(top)) if top else iter(())
+                for prim in it:
+                    if prim.GetName().startswith("Car") and str(prim.GetPath()) != root:
+                        it.PruneChildren()                   # 다른 차의 관절 묶음(이미 꺼짐)
+                        continue
+                    if prim.IsA(UsdPhysics.Joint):
+                        self._author(UsdPhysics.Joint(prim).GetJointEnabledAttr(), False)
+                        if prim.GetName().startswith("Nut_"):
+                            used.update(str(t) for t in UsdPhysics.Joint(prim).GetBody1Rel().GetTargets())
+            # 2. 쓴 너트: 키네마틱 그대로 바닥 아래 각자 다른 자리로(다음 차 허브 스터드에 닿지 않게), 숨김
+            for i, path in enumerate(sorted(used)):
+                prim = self.stage.GetPrimAtPath(path)
+                if not prim:
+                    continue
+                UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr(True)
+                ops = {op.GetOpName(): op for op in UsdGeom.Xformable(prim).GetOrderedXformOps()}
+                t = ops.get("xformOp:translate")
+                if t is not None:
+                    v = t.Get()
+                    self._author(t.GetAttr(), type(v)(Gf.Vec3d(-8. + .15 * (i % 40), -4. - .15 * (i // 40), -3. - k)))
+                UsdGeom.Imageable(prim).MakeInvisible()
+                self._frozen_prev.pop(path, None)
+            # 3. 차·너클·허브·바퀴·타이어를 처음 자리로. 타이어(바퀴+링)는 벨트 위 회전각만 새로 뽑는다
+            tires = {self.stations[w].wheel: w for w in WHEELS}
+            tires.update({self.stations[w].tire: w for w in WHEELS})
+            yaw = {w: rng.uniform(-180., 180.) for w in WHEELS}
+            for path, ops0 in self._car_snapshot.items():
+                prim = self.stage.GetPrimAtPath(path)
+                if not prim:
+                    continue
+                ops = {op.GetOpName(): op for op in UsdGeom.Xformable(prim).GetOrderedXformOps()}
+                for name, value in ops0.items():
+                    op = ops.get(name)
+                    if op is None or value is None:
+                        continue
+                    if path in tires and name == "xformOp:orient":
+                        r = Gf.Rotation(Gf.Vec3d(0, 0, 1), yaw[tires[path]]).GetQuat()
+                        q = r * Gf.Quatd(value.GetReal(), Gf.Vec3d(value.GetImaginary()))
+                        value = type(value)(q.GetReal(), type(value.GetImaginary())(*q.GetImaginary()))
+                    self._author(op.GetAttr(), value)
+            # 3b. 언도크 때 숨긴 휠·타이어: 숨김 값이 session에 쓰였으면 판별이 설비 레이어에 쓰는 '보임'을 가린다
+            #     (spike9: 차 2 타이어가 계속 안 보여 집기 비전 '구멍 후보 0개'). session 값을 지우고 설비 레이어가 정한다
+            session = self.stage.GetSessionLayer()
+            for path in tires:
+                prim = self.stage.GetPrimAtPath(path)
+                attr = UsdGeom.Imageable(prim).GetVisibilityAttr() if prim else None
+                if attr:
+                    with Usd.EditContext(self.stage, session):
+                        attr.Clear()
+            # 4. 다음 차 체결 관절 묶음
+            for f in self.fasten.values():
+                f.task.joints = "/World/FastenedJoints/Car%d" % (k + 1)
+                f.metrics, f.locked = {}, []
+        # 5. 벨트 대기열·스테이션·집기 존
+        from cell_runtime.mount import cell_layout
+        with self.edit():
+            for side in {s.side for s in self.stations.values()}:
+                end = cell_layout._SIDES.get(side)
+                if end is not None:
+                    end.picked = set()
+                    end.run(True)
+        for s in self.stations.values():
+            s.phase, s.timer, s.now = "queued", 0., 0.
+            s.error = s.error_true = s.gap = s.center_error = 0.
+            s.face_contact = s.face_contact_now = s.belt_contact = s.stop_contact = s.guide_contact = False
+            s.conveyed_distance = s.max_lateral_travel = 0.
+            s.interlocked = False
+            z = s.zone
+            z.state, z.timer, z.still, z._last = "queued", 0., 0., None
+        # 6. 장착 로봇: 결과·단계를 비우고 앞바퀴로
+        front = self.env.stations(front=True)
+        for u in self.units.values():
+            u.results, u.result, u.fail_reason, u.mounted_station = {}, "incomplete", None, None
+            u.phase, u._prog, u.trace = "wait_tire", None, []
+            u.station = front[u.side]
+            for name in ("above", "clear", "up", "pre", "base_goal"):
+                if hasattr(u, name):
+                    setattr(u, name, None)
+            u.lifted = False
+        for name in ("hub_design", "dock_err", "_car0"):
+            self.env.__dict__.pop(name, None)
+        self.env._local = {}
+        self.mount_last = {"L": None, "R": None}
+        self.mount_job = {"L": None, "R": None}
+        self.premove = {}
+        self.car_no = k + 1
+        self.renewing = True
+        self._settle_left = self.NEXT_CAR_SETTLE_S
+        carb.log_warn("[CellGraph] 차 %d → %d: B 물리 몸체 되돌림(쓴 너트 %d개 치움, 키네마틱 유지 %.1f s)"
+                      % (k, k + 1, len(used), self.NEXT_CAR_SETTLE_S))
+
+    def _release_next_car(self):
+        """2단계(앱 틱): 얼릴 때 바꾼 키네마틱·CCD를 되돌리고(쓴 너트 제외) 다음 차를 받을 준비를 한다."""
+        from pxr import PhysxSchema, UsdPhysics
+        with self.edit():
+            for path, (kin, ccd) in self._frozen_prev.items():
+                prim = self.stage.GetPrimAtPath(path)
+                if not prim:
+                    continue
+                UsdPhysics.RigidBodyAPI(prim).CreateKinematicEnabledAttr(kin)
+                if ccd:
+                    PhysxSchema.PhysxRigidBodyAPI(prim).GetEnableCCDAttr().Set(True)
+            self._frozen_prev = {}
+            self.frozen = False
+            self.freeze_pending = False
+            self.phase = "idle"
+            self.renewing = False
+            if OUTLET_INSPECT:
+                self._show_b1_tires(False)      # 판별을 시작하면 live.py가 숨긴 채 이어받고 통과한 타이어부터 보인다
+                self._start_inspection()
+            else:
+                self._show_b1_tires(True)
+        carb.log_warn("[CellGraph] 차 %d: B 물리 몸체 다시 켬, 다음 차를 받을 준비" % self.car_no)
 
     # ---- 상태 ----
     def deck(self):
@@ -828,6 +1005,7 @@ class CellPlant:
                     # 쓰면 step(설비 레이어)의 명령이 가려져 스핀들이 돌지 않았다(2026-11-30 RUN_DOWN timeout).
                     with Usd.EditContext(self.stage, self.layer):
                         self.bind()
+                        self._snapshot_car()
                         if self.inspection is None and self.phase != "done":
                             # 첫 차 타이어는 amr_task action이 시작되면 1F 배출구에서 나와 판별을 거쳐 B1 자리로 간다
                             # (2026-12-01 Play 직후 → 2026-12-03 action 시작 때, CN7_OUTLET_ON_ACTION=0이면 Play 직후)
@@ -850,6 +1028,11 @@ class CellPlant:
             # 차 짐을 멈춘 뒤: 캐리지 복귀만(차·바퀴·허브·너트는 비활성, 장착·체결 로봇은 쉼)
             with Usd.EditContext(self.stage, self.layer):
                 self._motion()
+            if getattr(self, "renewing", False) and self._settle_left is not None:
+                self._settle_left -= dt
+                if self._settle_left <= 0.:
+                    self._settle_left = None
+                    self._schedule_release()
             return
         if (self.phase == "done" and not self.freeze_pending and all(
                 f.state in ("DONE", "IDLE", "FAILED") for f in self.fasten.values())
@@ -942,10 +1125,11 @@ class CellPlant:
                 except StopIteration:
                     r["gen"] = None
                     carb.log_warn("[CellGraph] 체결 캐리지 %s %s 도착 (x %+.3f)" % (side, r["pos"], r["x"]))
-            # 후륜 체결이 끝나(PARK) 쉬면 시작 위치 F로 돌아간다(다음 차 전륜, 장착 캐리지가 P+로 돌아올 자리)
+            # 후륜 체결 뒤 R에서 다음 차 전륜용 재장전까지 끝나 쉬면 시작 위치 F로 돌아간다(다음 차 전륜, 장착 캐리지가
+            # P+로 돌아올 자리). 후륜 체결만 끝났을 때 돌아가면 재장전 명령이 다시 R로 불러야 하므로 재장전 뒤에만(2026-12-05)
             f = self.fasten[side]
             home = self.rail_cfg.get("fasten_home", "F")
-            if (r["gen"] is None and r["pos"] != home and f.state == "DONE" and f.operation == "fasten"
+            if (r["gen"] is None and r["pos"] != home and f.state == "DONE" and f.operation == "reload"
                     and f.task.corner.startswith("R") and self.gap_ok(side, fasten_to=home)):
                 self.frail_move(side, home)
 

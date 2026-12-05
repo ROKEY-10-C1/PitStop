@@ -31,6 +31,7 @@ from std_msgs.msg import String
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # 저장소 루트
 from common.contract import MOUNT_STEPS, ROBOT_KINDS, SIDE_NAMES  # noqa: E402
 from common.amr_topics import AMR_COUNT, amr_topic  # noqa: E402  AMR별 /amr_<k>/ (2026-12-02)
+from common.cell.process import cars_finished  # noqa: E402  차 여러 대(2026-12-05)
 
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 FLAGS = ("work_complete", "robots_clear", "load_retained", "route_clear")
@@ -66,13 +67,15 @@ def fasten_chain(side):
     """체결 로봇 명령: B 도킹 때 한꺼번에 보낸다. 설비가 바퀴 놓기·체결 캐리지 위치(F 전륜, R 후륜·재장전)를
     맞춰 가며 하나씩 시작한다(장착 로봇이 그 바퀴를 놓고 팔이 비키는 즉시)."""
     f, r = ("FL", "RL") if side == "left" else ("FR", "RR")
-    return {f"fasten_{side}": [f"{f}:tighten", f"{f}:reload", f"{r}:tighten"]}
+    # 마지막 재장전: 다음 차 전륜용(차가 B에 있는 동안 R에서, interlock.can_leave가 기다린다, 2026-12-05)
+    return {f"fasten_{side}": [f"{f}:tighten", f"{f}:reload", f"{r}:tighten", f"{r}:reload"]}
 
 
 class Sequencer(Node):
-    def __init__(self, timeout, loop=False):
+    def __init__(self, timeout, loop=False, cars=1):
         super().__init__("cell_sequencer", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.timeout = timeout
+        self.cars, self.charged = cars, 0      # 처리할 차 수, 끝난 차 수(charging 보고 수)
         self.loop = loop                       # GUI용: 끝나거나 실패해도 종료하지 않고 다음 Play를 기다림
         self.last_t = 0.
         self.pubs, self.queues, self.waiting = {}, {}, {}
@@ -137,8 +140,15 @@ class Sequencer(Node):
 
     def on_amr(self, msg, k=1):
         self.say("amr_%d/state %s" % (k, msg.data))
-        if msg.data == "charging":           # 공정 끝: 차를 출고 칸에 두고 AMR이 충전 칸에 주차
-            self.finish(0, "charging")
+        if msg.data == "charging":           # 차 한 대 끝: 차를 출고 칸에 두고 AGV가 충전 칸에 주차
+            self.charged += 1
+            if cars_finished(self.charged, self.cars):
+                self.finish(0, "charging")
+            else:
+                # 다음 차: B 설비는 앞 차 캐리지 복귀 뒤 새로 만들어졌다(runtime.renew_plant). 로봇 명령은 설비가 준비될
+                # 때까지 not_ready 재시도. (여러 AGV 동시 진행에서는 /cell/gate_clear로 바꾼다, Task 7)
+                self.say("차 %d/%d 끝: 다음 차 사이클" % (self.charged, self.cars))
+                self.reset_cycle()
         elif msg.data == "fault":
             self.finish(1, "amr fault")
 
@@ -245,6 +255,7 @@ class Sequencer(Node):
         t = self.now()
         if t + 1. < self.last_t:
             self.say("시뮬레이션 재시작 감지 (%.1f → %.1f s): 사이클을 처음부터" % (self.last_t, t))
+            self.charged = 0
             self.reset_cycle()
             self.subscribe_amr()
         elif self.hold_state != "run" and t > self.last_t:
@@ -271,11 +282,12 @@ class Sequencer(Node):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--timeout", type=float, default=120., help="명령 하나의 응답 제한(시뮬레이션 s)")
+    ap.add_argument("--cars", type=int, default=1, help="처리할 차 수: 이만큼 charging을 받으면 끝(2026-12-05)")
     ap.add_argument("--loop", action="store_true", help="GUI용: 끝나거나 실패해도 종료하지 않고 Stop → Play마다 다시 진행")
     args = ap.parse_args()
     os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))   # 기본 운영 도메인 103
     rclpy.init()
-    node = Sequencer(args.timeout, loop=args.loop)
+    node = Sequencer(args.timeout, loop=args.loop, cars=args.cars)
     try:
         while rclpy.ok() and node.result is None:
             rclpy.spin_once(node, timeout_sec=.1)

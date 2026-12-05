@@ -51,7 +51,7 @@ class Observation:
 
 # 관측 및 USD 핸들. Pose 읽기만 바꾸면 비전/TF 관측을 연결할 수 있다.
 class FastenTask:
-    def __init__(self, stage, corner="FL", robot_path=None, load=None, *, root="/World"):
+    def __init__(self, stage, corner="FL", robot_path=None, load=None, *, root="/World", joints=None):
         if corner not in ("FL", "FR", "RL", "RR"):
             raise ValueError(f"Unknown corner {corner}")
         self.stage = stage
@@ -67,6 +67,9 @@ class FastenTask:
 
         self.corner = corner
         self.root = root
+        # 체결 관절(허브-너트·허브-림) 묶음 위치. 첫 차는 예전 그대로 {root}/FastenedJoints, 다음 차들은 설비가
+        # Car<k> 아래로 바꾼다(2026-12-05 차 여러 대: 같은 코너 경로가 겹치면 'A hub attachment already exists')
+        self.joints = joints or f"{root}/FastenedJoints"
         side = "Left" if corner.endswith("L") else "Right"
         self.side = 1 if side == "Left" else -1
         self.robot = robot_path or f"{root}/{side}FastenRobot"
@@ -291,7 +294,8 @@ class FastenController:
             return
         if self.state != "DONE" or self.operation != "reload" or self.load is None:
             raise RuntimeError("Fastening requires a completed reload")
-        self.task = FastenTask(self.task.stage, corner, self.task.robot, self.load, root=self.task.root)
+        self.task = FastenTask(self.task.stage, corner, self.task.robot, self.load, root=self.task.root,
+                               joints=self.task.joints)
         self.load = None
         self.metrics = {}
         self.locked = []
@@ -544,7 +548,7 @@ class FastenController:
     def lock(self, obs):
         # 새 관절을 모두 비활성 상태로 준비한다. 교대 중에는 물리 스텝을 진행하지 않는다.
         task = self.task
-        root = f"{task.root}/FastenedJoints/{task.corner}"
+        root = f"{task.joints}/{task.corner}"
         paths = [f"{root}/Nut_{i}" for i in range(5)]
         clamp = f"{root}/WheelClamp"
         if any(task.stage.GetPrimAtPath(path) for path in (*paths, clamp)):
@@ -714,10 +718,10 @@ class FastenController:
                 if hold.GetJointEnabledAttr().Get():
                     raise RuntimeError("Socket retention remains enabled")
                 self.task.check_joint(
-                    UsdPhysics.FixedJoint.Get(self.task.stage, f"{self.task.root}/FastenedJoints/{self.task.corner}/Nut_{i}"),
+                    UsdPhysics.FixedJoint.Get(self.task.stage, f"{self.task.joints}/{self.task.corner}/Nut_{i}"),
                     self.task.hub, self.task.nuts[i])
             self.task.check_joint(
-                UsdPhysics.FixedJoint.Get(self.task.stage, f"{self.task.root}/FastenedJoints/{self.task.corner}/WheelClamp"),
+                UsdPhysics.FixedJoint.Get(self.task.stage, f"{self.task.joints}/{self.task.corner}/WheelClamp"),
                 self.task.hub, self.task.wheel)
             if max(shifts) > s.seat_error:
                 raise RuntimeError("Nut moved relative to the hub after retreat")
