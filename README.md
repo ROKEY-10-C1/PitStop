@@ -105,10 +105,10 @@ PC 역할별 필요 항목은 [docs/ENV_SETUP.md](docs/ENV_SETUP.md).
 
 | 구분 | 파일·명령 |
 |---|---|
-| Python (관제·collector·맵 도구·시험) | `requirements-app.txt` (numpy 1.x 고정: 시스템 rclpy 호환) |
-| Python (타이어 판별, torch cu128) | `requirements-judge.txt` |
+| Python (관제·collector·맵 도구·시험) | `venvs/requirements-app.txt` (numpy 1.x 고정: 시스템 rclpy 호환) |
+| Python (타이어 판별, torch cu128) | `venvs/requirements-judge.txt` |
 | apt | `python3-venv python3-colcon-common-extensions libxcb-cursor0 python3-opencv ros-jazzy-navigation2 ros-jazzy-nav2-bringup` |
-| 장착 로봇 RS080N USD | **zip에 없음.** NVIDIA 자산이라 `bash setup.sh assets`로 받는다 |
+| 장착 로봇 RS080N USD | 제출 zip에는 `isaac/data/mount/assets/rs080n/`에 **포함**. 저장소(git)에는 NVIDIA 자산 조건 때문에 없으므로, 폴더가 비면 `bash setup.sh assets`로 받는다 |
 
 ```bash
 bash setup.sh apt      # apt 패키지 (sudo)
