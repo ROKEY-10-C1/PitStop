@@ -4,7 +4,7 @@
 # 로그는 $CN7_AMR_LOG(기본 <저장소>/isaac/output/cycle_logs/cycle_<시각>/, git 제외).
 #   services/amr/run_cycle.sh [--no-build] [--t-max 600]
 #   services/amr/run_cycle.sh --cars 2       # AGV 1대로 차 1→2 연속(차마다 B 물리 몸체 되돌림, 2번째부터 출발점 순간이동, 2026-12-05)
-#   services/amr/run_cycle.sh --agvs 3 --cars 3   # 주문 공정 장면: 충전 칸 1~3에 AGV 1~3, 차 k는 AGV k가 순간이동해 나른다(차례로)
+#   services/amr/run_cycle.sh --agvs 3 --cars 3   # 주문 공정 장면: 충전 칸 1~3에 AGV 1~3, 주문 관제(/cell/order)에 주문 3건(칸 k = AGV k)
 #   services/amr/run_cycle.sh --wait         # 노드만 띄우고 action은 직접 보냄(다른 터미널에서 amr_task.py auto --in-slot 1, Ctrl+C로 끝)
 #   services/amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서만 띄워 한 사이클
 # 도메인: CN7_ROS_DOMAIN(기본 103). 셀·시퀀서·판별·비전·collector·모니터 모두 103으로 통일(2026-12-03).
@@ -141,23 +141,11 @@ if [ -n "$WAIT" ]; then
     done
     echo "작업 $r — 정리하고 끝냅니다"
 else
-if [ "$AGVS" -gt 1 ]; then              # 주문 공정 장면: 차 k = AGV k(충전 칸 k에서 출발점으로 순간이동)
-    # 겹쳐 달린다(2026-12-05): 앞 차가 B에 도킹하면(bring done) 다음 AGV가 출발해 게이트에서 /cell/gate_clear를 기다린다
-    tpids=()
-    for k in $(seq 1 "$CARS"); do
-        if [ "$k" -gt 1 ]; then
-            prev=$((k-1))
-            until grep -q "결과 bring: done" "$LOG/task_$prev.log" 2>/dev/null; do
-                kill -0 "${tpids[-1]}" 2>/dev/null || { echo "차 $prev 작업이 bring 전에 끝남 — 차 $k 시작 안 함"; break 2; }
-                sleep 2
-            done
-            echo "차 $prev B 도킹 → AGV $k 출발"
-        fi
-        ros python3 "$REPO/services/amr/amr_task.py" --ns "/amr_$k" auto --in-slot "$k" --teleport > "$LOG/task_$k.log" 2>&1 &
-        tpids+=($!)
-    done
-    for p in "${tpids[@]}"; do wait "$p" || true; done
-    cat "$LOG"/task_*.log > "$LOG/task.log"
+if [ "$AGVS" -gt 1 ]; then              # 주문 공정 장면: 주문 관제(/cell/order)에 차 수만큼 주문(칸 k = AGV k)
+    # 관제가 주문마다 AGV를 충전 칸에서 출발점으로 옮겨 보내고, 앞 차가 B에 도킹하면 다음 주문을 출발시킨다(게이트에서 대기)
+    bg "$LOG/dispatcher.log" ros python3 "$REPO/services/amr/cell_dispatcher.py" --ros-args -p use_sim_time:=true
+    orders=(); for k in $(seq 1 "$CARS"); do orders+=("CN7-$(printf %03d "$k")"); done
+    ros python3 "$REPO/services/amr/cell_order.py" "${orders[@]}" 2>&1 | tee "$LOG/task.log"
 else
     ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot 1 2>&1 | tee "$LOG/task.log"
     for k in $(seq 2 "$CARS"); do      # 차 k: 충전 칸에 선 AGV를 출발점으로 옮겨 입고 칸 k에서 시작

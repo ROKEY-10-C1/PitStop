@@ -31,6 +31,7 @@ from .interlock import CAR_CLEAR_Y  # noqa: F401  (예전 import 경로 호환)
 _HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(_HERE))
 BIND_AFTER_STEPS = 3                  # 설비를 만든 뒤 텐서 뷰를 만들기까지 기다리는 물리 스텝
+from common.amr_topics import AMR_COUNT, amr_topic
 from common.contract import WHEELS
 
 
@@ -48,7 +49,8 @@ def _gui():
 
 
 class _ActionWatch:
-    """AMR 상태(/amr_1/status)에서 stage가 running이 되면 started를 켠다(amr_task action이 들어와 일을 시작한 때).
+    """AGV 상태(/amr_<k>/status, k=1~AMR_COUNT)에서 어느 하나라도 stage가 running이 되면 started를 켠다(amr_task action이
+    들어와 일을 시작한 때. 주문 공정은 칸 k의 AGV k가 먼저 나갈 수 있다, 2026-12-05).
     ROS가 없으면 감지하지 못하므로 failed를 켜 호출 쪽이 예전처럼 바로 시작하게 한다."""
 
     def __init__(self):
@@ -65,7 +67,8 @@ class _ActionWatch:
                 os.environ.setdefault("ROS_DOMAIN_ID", os.environ.get("CN7_ROS_DOMAIN", "103"))
                 rclpy.init()
             self.node = rclpy.create_node("cell_action_watch")
-            self.node.create_subscription(String, ACTION_STATUS_TOPIC, self._on_status, 10)
+            for topic in ACTION_STATUS_TOPICS:
+                self.node.create_subscription(String, topic, self._on_status, 10)
             self.executor = SingleThreadedExecutor()
             self.executor.add_node(self.node)
             threading.Thread(target=self.executor.spin, daemon=True).start()
@@ -93,7 +96,8 @@ OUTLET_INSPECT = os.environ.get("CN7_OUTLET_INSPECT", "1") != "0"   # 배출구 
 # 배출구 첫 타이어가 결함(흠집·구멍·이질 재질·변형)으로 나올 확률. 0이면 모두 정상. 시드를 주면 같은 결함이 반복된다.
 # 첫 차 타이어 배출을 Play 직후가 아니라 AMR 작업(amr_task action)이 시작될 때 한다(2026-12-03 사용자). 0이면 예전처럼 Play 직후.
 OUTLET_ON_ACTION = os.environ.get("CN7_OUTLET_ON_ACTION", "1") != "0"
-ACTION_STATUS_TOPIC = "/amr_1/status"   # services/amr/mission.py가 2 Hz로 내는 JSON, stage == "running"이면 action 진행 중
+# services/amr/mission.py가 2 Hz로 내는 JSON, stage == "running"이면 action 진행 중(AGV마다)
+ACTION_STATUS_TOPICS = tuple(amr_topic(k, "status") for k in range(1, AMR_COUNT + 1))
 OUTLET_DEFECT_RATE = float(os.environ.get("CN7_OUTLET_DEFECT_RATE", "0.25"))
 OUTLET_DEFECT_SEED = os.environ.get("CN7_OUTLET_DEFECT_SEED") or None
 VIS_DIAG = float(os.environ.get("CN7_VIS_DIAG", "0") or 0)   # >0: 그 간격(물리 s)으로 휠·너트 보임/위치 진단 로그
