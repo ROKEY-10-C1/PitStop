@@ -254,6 +254,7 @@ def author(stage):
         from common.cell import process as cell_process
         ROUTE["charges"] = [(cell_process.CHARGE_BAY_X, y) for y in cell_process.CHARGE_BAY_YS]
         ROUTE["charge_lane_x"] = cell_process.CHARGE_LANE_X
+        ROUTE["gate_wait"] = True                  # 입고 통로 끝에서 /cell/gate_clear를 기다린다(plan.make_plan)
     from common.cell.plan import agv_starts
     ROUTE["starts"] = agv_starts(len(SCENE_AMRS), ROUTE["start"], ROUTE.get("charges", []))
 

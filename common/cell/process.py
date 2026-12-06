@@ -291,3 +291,16 @@ def cars_finished(charged, cars):
     """한 Play의 공정 끝(2026-12-05 차 여러 대): 충전 칸 도착(charging) 보고 수가 처리할 차 수에 닿았는가.
     차 한 대는 charging 한 번으로 끝난다(같은 AGV가 여러 대를 날라도 차마다 한 번)."""
     return charged >= cars
+
+
+def sequencer_event(event, charged, cars, started):
+    """셀 시퀀서가 할 일(2026-12-05 AGV 여러 대). event: AGV 상태("charging" 등) 또는 "gate_open"(/cell/gate_clear
+    false → true). charged: 이 보고까지 센 charging 수, started: 이번 사이클이 B 단계에 들어갔는가(차가 B에 도킹, 미리 이동은 아님).
+    "reset": 게이트가 다시 열렸다 = 앞 차가 출차 지점을 지나고 B 설비를 되돌렸다 → 다음 차 사이클.
+    (undocked는 B 허가 직후, 후륜 장착 중에 와서 기준이 될 수 없다, spike15)
+    "finish": charging 수가 차 수에 닿았다. 그 밖에는 None."""
+    if event == "gate_open" and started:
+        return "reset"
+    if event == "charging" and cars_finished(charged, cars):
+        return "finish"
+    return None

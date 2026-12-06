@@ -88,3 +88,15 @@ def test_charging_of_one_car_does_not_finish():
     assert cars_finished(1, 2) is False
     assert cars_finished(2, 2) is True
     assert cars_finished(1, 1) is True
+
+
+def test_sequencer_cycle_event():
+    """시퀀서(2026-12-05 AGV 여러 대): 다음 차 사이클은 /cell/gate_clear가 다시 열릴 때(앞 차가 출차 지점을 지나고 설비를
+    되돌린 뒤). undocked는 B 허가 직후(후륜 장착 중)에 와서 기준이 될 수 없다(spike15). 끝은 charging 수로만."""
+    from common.cell.process import sequencer_event
+    assert sequencer_event("gate_open", charged=0, cars=2, started=True) == "reset"
+    assert sequencer_event("gate_open", charged=0, cars=2, started=False) is None   # Play 직후 처음 열림
+    assert sequencer_event("undocked", charged=0, cars=2, started=True) is None
+    assert sequencer_event("charging", charged=1, cars=2, started=True) is None     # 차 2 진행 중에 지우지 않는다
+    assert sequencer_event("charging", charged=2, cars=2, started=True) == "finish"
+    assert sequencer_event("charging", charged=1, cars=1, started=True) == "finish"

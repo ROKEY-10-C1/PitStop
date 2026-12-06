@@ -50,7 +50,10 @@ def mission_steps(route, task, slot=1):
         lift = s["lift"]
         report = s.get("report")
         pre, post = [], []
-        if s.get("wait"):
+        if s.get("wait") == "gate":                    # 제자리에서 /cell/gate_clear 대기(bring 안)
+            kind = "lift"
+            post.append("wait:gate")
+        elif s.get("wait"):
             kind = "release"
             post.append("wait:%s" % s["wait"])
         elif report == "docked":

@@ -168,6 +168,8 @@ class Mission(Node):
         self.station_pub = self.create_publisher(String, 'work_station', latched)
         self.release = None
         self.create_subscription(String, '/wheel_cell/amr_release', self.on_release, latched)
+        self.gate_clear = None                     # /cell/gate_clear(Bool latched): 다음 AGV가 게이트를 지나도 되는가
+        self.create_subscription(Bool, '/cell/gate_clear', self.on_gate, latched)
         self.route_pub = self.create_publisher(MarkerArray, 'route', latched)
         self.trail_pub = self.create_publisher(Path, 'trail', latched)
         self.init_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', 10)
@@ -572,6 +574,8 @@ class Mission(Node):
             self.state['station'] = arg
             self.publish_station(arg)              # work_station을 state보다 먼저(셀 그래프 내장 구동과 같음)
             self.report('docked')                  # Isaac: 물리 설비로 교대, 시퀀서: 공정 시작
+        elif kind == 'wait' and arg == 'gate':
+            self.wait_for_gate()
         elif kind == 'wait':
             self.wait_for_release(arg)
 
@@ -591,6 +595,28 @@ class Mission(Node):
             return
         if isinstance(data, dict) and data.get('amr') == self.amr_id:
             self.release = data
+
+    def on_gate(self, message):
+        self.gate_clear = bool(message.data)
+
+    def wait_for_gate(self):
+        """여러 대 공정: 입고 통로 끝(셀 축 밖)에 서서 앞 차가 출차 지점을 지나고 B 설비가 준비될 때까지 기다린다.
+        앞 차 체결이 끝날 때까지라 시간 제한은 두지 않는다(취소·비상정지는 받는다)."""
+        self.stop()
+        self.feedback('wait')
+        self.deadline = None
+        if self.gate_clear is True:
+            return
+        self.report('at_gate')
+        wait_t0, last_note = self.now(), self.now()
+        self.info('게이트 대기: /cell/gate_clear true까지')
+        while self.gate_clear is not True:
+            self.check_abort()
+            if self.now() - last_note >= 30.:
+                last_note = self.now()
+                self.info(f'   게이트 대기 중 {self.now() - wait_t0:.0f} s (gate_clear {self.gate_clear})')
+            self.wait(.05)
+        self.info(f'게이트 통과 허가 ({self.now() - wait_t0:.1f} s 기다림)')
 
     def wait_for_release(self, station):
         self.stop()

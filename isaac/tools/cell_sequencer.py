@@ -26,12 +26,12 @@ import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # 저장소 루트
 from common.contract import MOUNT_STEPS, ROBOT_KINDS, SIDE_NAMES  # noqa: E402
 from common.amr_topics import AMR_COUNT, amr_topic  # noqa: E402  AMR별 /amr_<k>/ (2026-12-02)
-from common.cell.process import cars_finished  # noqa: E402  차 여러 대(2026-12-05)
+from common.cell.process import sequencer_event  # noqa: E402  차 여러 대(2026-12-05)
 
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 FLAGS = ("work_complete", "robots_clear", "load_retained", "route_clear")
@@ -76,6 +76,7 @@ class Sequencer(Node):
         super().__init__("cell_sequencer", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.timeout = timeout
         self.cars, self.charged = cars, 0      # 처리할 차 수, 끝난 차 수(charging 보고 수)
+        self.gate = None                       # 마지막 /cell/gate_clear(다시 열리면 다음 차 사이클)
         self.loop = loop                       # GUI용: 끝나거나 실패해도 종료하지 않고 다음 Play를 기다림
         self.last_t = 0.
         self.pubs, self.queues, self.waiting = {}, {}, {}
@@ -108,6 +109,7 @@ class Sequencer(Node):
             self.create_subscription(String, amr_topic(k, "work_station"), self.on_station, LATCHED),
             self.create_subscription(String, amr_topic(k, "state"), lambda m, k=k: self.on_amr(m, k), LATCHED))]
         self.amr_subs.append(self.create_subscription(String, "/cell/hold_state", self.on_hold, LATCHED))
+        self.amr_subs.append(self.create_subscription(Bool, "/cell/gate_clear", self.on_gate, LATCHED))
 
     def reset_cycle(self):
         """한 사이클 처음 상태. 시뮬레이션이 Stop → Play로 다시 시작하면(/clock이 뒤로 감) 여기서부터 다시 한다."""
@@ -140,17 +142,19 @@ class Sequencer(Node):
 
     def on_amr(self, msg, k=1):
         self.say("amr_%d/state %s" % (k, msg.data))
-        if msg.data == "charging":           # 차 한 대 끝: 차를 출고 칸에 두고 AGV가 충전 칸에 주차
-            self.charged += 1
-            if cars_finished(self.charged, self.cars):
-                self.finish(0, "charging")
-            else:
-                # 다음 차: B 설비는 앞 차 캐리지 복귀 뒤 새로 만들어졌다(runtime.renew_plant). 로봇 명령은 설비가 준비될
-                # 때까지 not_ready 재시도. (여러 AGV 동시 진행에서는 /cell/gate_clear로 바꾼다, Task 7)
-                self.say("차 %d/%d 끝: 다음 차 사이클" % (self.charged, self.cars))
-                self.reset_cycle()
+        self.charged += msg.data == "charging"   # 차 한 대 끝: 차를 출고 칸에 두고 AGV가 충전 칸에 주차
+        if sequencer_event(msg.data, self.charged, self.cars, self.phase != "wait_B") == "finish":
+            self.finish(0, "charging")
         elif msg.data == "fault":
             self.finish(1, "amr fault")
+
+    def on_gate(self, msg):
+        """/cell/gate_clear: false → true면 앞 차가 출차 지점을 지나고 B 설비를 되돌렸다 → 다음 차 사이클(2026-12-05)."""
+        opened = bool(msg.data) and self.gate is False
+        self.gate = bool(msg.data)
+        if opened and sequencer_event("gate_open", self.charged, self.cars, self.phase != "wait_B") == "reset":
+            self.say("게이트 다시 열림(앞 차 출차·설비 되돌림): 다음 차 사이클")
+            self.reset_cycle()
 
     def on_hold(self, msg):
         try:
@@ -256,6 +260,7 @@ class Sequencer(Node):
         if t + 1. < self.last_t:
             self.say("시뮬레이션 재시작 감지 (%.1f → %.1f s): 사이클을 처음부터" % (self.last_t, t))
             self.charged = 0
+            self.gate = None
             self.reset_cycle()
             self.subscribe_amr()
         elif self.hold_state != "run" and t > self.last_t:

@@ -99,9 +99,26 @@ start_localization() {  # $1 네임스페이스. active가 되면 0, LOC_TRIES�
     done
     return 1
 }
+start_map_server() {  # 공유 지도: AGV별 localization과 같은 재시도(lifecycle 응답 유실, 2026-12-05 spike16에서 AMCL 3개가 지도 없이 멈춤)
+    local i
+    for i in $(seq 1 "$LOC_TRIES"); do
+        bg "$LOG/map_server_$i.log" ros ros2 launch "$REPO/services/amr/launch/map_server.launch.py"
+        ln -sf "map_server_$i.log" "$LOG/map_server.log"
+        echo "지도 서버 활성 대기 ($i/$LOC_TRIES)..."
+        local until=$((SECONDS + LOC_WAIT))
+        while [ $SECONDS -lt $until ]; do
+            ros ros2 lifecycle get /cell/map_server 2>/dev/null | grep -q '^active' && return 0
+            grep -qE "Aborting bringup|failed to send response" "$LOG/map_server_$i.log" 2>/dev/null && break
+            sleep 2
+        done
+        echo "지도 서버가 active가 되지 않음 → 다시 띄움" >&2
+        pkill -INT -f "[m]ap_server.launch.py" || true; sleep 5
+        pkill -KILL -f "[m]ap_server.launch.py" || true; pkill -KILL -f "[n]av2_map_server.*__ns:=/cell" || true; sleep 2
+    done
+    return 1
+}
 if [ "$SHARED" = true ]; then
-    bg "$LOG/map_server.log" ros ros2 launch "$REPO/services/amr/launch/map_server.launch.py"
-    for _ in $(seq 1 30); do ros ros2 lifecycle get /cell/map_server 2>/dev/null | grep -q '^active' && break; sleep 2; done
+    start_map_server || { echo "지도 서버 $LOC_TRIES회 시도 모두 실패 — $LOG/map_server_*.log 확인" >&2; exit 1; }
 fi
 for k in $(seq 1 "$AGVS"); do
     start_localization "amr_$k" || { echo "localization amr_$k $LOC_TRIES회 시도 모두 실패 — $LOG/nav2_*.log 확인" >&2; exit 1; }
@@ -124,10 +141,23 @@ if [ -n "$WAIT" ]; then
     done
     echo "작업 $r — 정리하고 끝냅니다"
 else
-if [ "$AGVS" -gt 1 ]; then              # 주문 공정 장면: 차 k = AGV k(충전 칸 k에서 출발점으로 순간이동), 차례로
+if [ "$AGVS" -gt 1 ]; then              # 주문 공정 장면: 차 k = AGV k(충전 칸 k에서 출발점으로 순간이동)
+    # 겹쳐 달린다(2026-12-05): 앞 차가 B에 도킹하면(bring done) 다음 AGV가 출발해 게이트에서 /cell/gate_clear를 기다린다
+    tpids=()
     for k in $(seq 1 "$CARS"); do
-        ros python3 "$REPO/services/amr/amr_task.py" --ns "/amr_$k" auto --in-slot "$k" --teleport 2>&1 | tee -a "$LOG/task.log"
+        if [ "$k" -gt 1 ]; then
+            prev=$((k-1))
+            until grep -q "결과 bring: done" "$LOG/task_$prev.log" 2>/dev/null; do
+                kill -0 "${tpids[-1]}" 2>/dev/null || { echo "차 $prev 작업이 bring 전에 끝남 — 차 $k 시작 안 함"; break 2; }
+                sleep 2
+            done
+            echo "차 $prev B 도킹 → AGV $k 출발"
+        fi
+        ros python3 "$REPO/services/amr/amr_task.py" --ns "/amr_$k" auto --in-slot "$k" --teleport > "$LOG/task_$k.log" 2>&1 &
+        tpids+=($!)
     done
+    for p in "${tpids[@]}"; do wait "$p" || true; done
+    cat "$LOG"/task_*.log > "$LOG/task.log"
 else
     ros python3 "$REPO/services/amr/amr_task.py" auto --in-slot 1 2>&1 | tee "$LOG/task.log"
     for k in $(seq 2 "$CARS"); do      # 차 k: 충전 칸에 선 AGV를 출발점으로 옮겨 입고 칸 k에서 시작

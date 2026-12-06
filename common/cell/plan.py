@@ -57,6 +57,8 @@ def make_plan(r, slot=1):
         step("이송 높이", in_slot, "carry", field="near", lift_tol=lift_gap(r, "carry", "stand", .02)),
         step("입고 통로 복귀", aisle, "carry"),
         step("입고 통로 회전", aisle_fwd, "carry"),
+        # 여러 대 공정(gate_wait, 2026-12-05): 돈 그 자리(셀 축 밖)에서 /cell/gate_clear를 기다린다(앞 차 출차·설비 준비)
+        *([step("게이트 대기", aisle_fwd, "carry", wait="gate", field="idle")] if r.get("gate_wait") else []),
         # 차를 실은 뒤라 위치와 무관: 올리면서 B 접근을 시작(남은 리프트는 이동 중에, 2026-12-04)
         step("게이트", gate, "work", world=False, lift_tol=lift_gap(r, "carry", "work", 0.)),
         *cell,

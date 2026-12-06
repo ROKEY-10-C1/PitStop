@@ -46,3 +46,12 @@ def test_mission_steps_slot():
     route = {**ROUTE, "slot_x": [-3.12, 0., 3.12]}
     s = mission_steps(route, "bring", 2)
     assert next(x for x in s if x["name"] == "차 집기")["target"][0] == 0.
+
+
+def test_gate_wait_stays_in_bring():
+    """게이트 대기는 bring 안(제자리에서 wait:gate), bring/discharge 경계는 B 작업 대기 그대로."""
+    bring = mission_steps({**ROUTE, "gate_wait": True}, "bring")
+    gate = next(s for s in bring if s["name"] == "게이트 대기")
+    assert gate["kind"] == "lift" and gate["post"] == ["wait:gate"]
+    assert bring[-1]["name"] == "B 정차"
+    assert mission_steps({**ROUTE, "gate_wait": True}, "discharge")[0]["name"] == "B 작업 대기"

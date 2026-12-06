@@ -382,3 +382,15 @@ def test_map_structures_ignored_but_people_and_contact_kept():
     assert not S.footprint_hits(rect, pose, [r[:4] for r in rects if r[4]])
     assert S.footprint_hits(rect, (16.34 - 2.355 - .01, 0., 0.), [r[:4] for r in rects if r[4]])  # 끝 기둥에 닿기 직전
     assert S.near_rects([(100., 101., 0., 1., True)], pose) == []
+
+
+def test_gate_wait_only_in_order_mode():
+    """게이트 대기(2026-12-05 AGV 3대): gate_wait일 때만, 입고 통로를 돈 그 자리(셀 축 밖)에서 "게이트" 바로 앞."""
+    names = [s["name"] for s in make_plan(ROUTE3)]
+    assert "게이트 대기" not in names
+    plan = make_plan({**ROUTE3, "gate_wait": True})
+    names = [s["name"] for s in plan]
+    assert names.count("게이트 대기") == 1
+    i = names.index("게이트 대기")
+    assert names[i - 1] == "입고 통로 회전" and names[i + 1] == "게이트"
+    assert plan[i]["wait"] == "gate" and plan[i]["target"] == plan[i - 1]["target"]   # 움직이지 않고 기다린다
