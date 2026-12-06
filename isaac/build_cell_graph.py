@@ -525,13 +525,15 @@ def graph():
                    *[("Fb_" + name, feedback_topic(state)) for name, (_, state) in ROBOTS.items()
                      if FEEDBACK_HZ > 0],
                    *([("Fb_amr", amr_t(1, "feedback"))] if FEEDBACK_HZ > 0 else [])]    # 피드백 JSON 하나에 AMR 전부
-    tx_nodes = [name for name, _ in string_pubs]
+    # 바뀔 때만 발행하는 Bool 노드: 다음 AGV가 게이트를 지나도 되는가(latched, cell_runtime/interlock.gate_clear, 2026-12-05)
+    bool_pubs = [("GateClearPub", "cell/gate_clear")]
+    tx_nodes = [name for name, _ in (*string_pubs, *bool_pubs)]
     pose_pubs = tuple(amr_node(n, k) for k in SCENE_AMRS for n in ("Truth", "Odom", "Tf"))
     # 자세·odom·TF도 Branch로 막아 둔다(2026-12-05 AGV 3대): 움직이는 AGV는 매 스텝 발행(전과 같음), 충전 칸에 서 있는
     # AGV는 1 s에 한 번(amr.Amr 쉼). 예전에는 AGV마다 3개가 물리 스텝마다 무조건 실행됐다
     gated = [*tx_nodes, *pose_pubs]
     ros_nodes = ("Clock", *subscribers, *pose_pubs, *tx_nodes)
-    latched = {"HoldPub", *[amr_node(n, k) for k in SCENE_AMRS
+    latched = {"HoldPub", "GateClearPub", *[amr_node(n, k) for k in SCENE_AMRS
                             for n in ("SafetyPub", "AmrState", "SafetyField", "LiftPub")]}
 
     def message(name, package, folder, msg, topic):
@@ -547,6 +549,7 @@ def graph():
         *[(f"{amr_node('CmdVel', k)}.inputs:topicName", amr_t(k, "cmd_vel")) for k in SCENE_AMRS],
         *[v for name, topic, msg in string_subs for v in message(name, "std_msgs", "msg", msg, topic)],
         *[v for name, topic in string_pubs for v in message(name, "std_msgs", "msg", "String", topic)],
+        *[v for name, topic in bool_pubs for v in message(name, "std_msgs", "msg", "Bool", topic)],
         *[(f"{name}.inputs:qosProfile", LATCHED_QOS) for name in sorted(latched)],
         *[v for k in SCENE_AMRS for v in (
             (f"{amr_node('Truth', k)}.inputs:topicName", amr_t(k, "ground_truth")),

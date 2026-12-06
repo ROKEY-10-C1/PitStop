@@ -229,3 +229,14 @@ def test_teleport_refused_when_loaded_or_physical():
     assert I.can_teleport(physical=True, carried=None, lift=0., lift_entry=0.)
     assert I.can_teleport(physical=False, carried=None, lift=.02, lift_entry=0.)
     assert I.can_teleport(physical=False, carried=None, lift=.009, lift_entry=0.) is None
+
+
+def test_gate_clear_needs_exit_and_ready():
+    """앞 차(B를 마지막으로 쓴 AGV)가 출차 지점을 지나고 B 설비가 준비돼야 다음 AGV가 게이트를 지난다."""
+    gate_clear = I.gate_clear
+    ex = 9.0
+    assert gate_clear(None, ex, True)            # 아직 아무도 B를 안 씀 → 설비 준비만 본다
+    assert not gate_clear(None, ex, False)
+    assert not gate_clear(ex - .1, ex, True)     # 앞 차가 아직 출차 지점 전
+    assert not gate_clear(ex + .1, ex, False)    # 설비가 아직 되돌리는 중
+    assert gate_clear(ex + .1, ex, True)

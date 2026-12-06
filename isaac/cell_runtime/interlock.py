@@ -128,3 +128,12 @@ def can_teleport(physical, carried, lift, lift_entry):
     if lift - lift_entry > TELEPORT_LIFT_TOL:
         return "리프트가 올라가 있음 (%.3f m)" % lift
     return None
+
+
+def gate_clear(b_agv_x, exit_x, plant_ready):
+    """다음 AGV가 게이트를 지나도 되는가(/cell/gate_clear, 2026-12-05 AGV 3대 주문 공정).
+    b_agv_x: B를 마지막으로 쓴 AGV의 x(None = 아직 아무도 안 씀 → 설비 준비만 본다). 그 AGV가 출차 지점 exit_x를
+    지났고 B 설비가 다음 차를 받을 수 있을 때 True."""
+    if not plant_ready:
+        return False
+    return b_agv_x is None or b_agv_x >= exit_x

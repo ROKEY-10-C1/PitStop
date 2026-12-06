@@ -121,6 +121,8 @@ class Runtime:
         self.deferred.clear()
         self.hold_state = None
         self.io.set("HoldPub", "inputs:data", "")
+        self.b_user = None                     # B를 마지막으로 쓴(docked를 보고한) AGV 번호
+        self.gate_state = None                 # 마지막으로 낸 /cell/gate_clear
         self.close_plant_sensors()
         if self.plant_cfg:
             self.clear_plant()                 # 설비·체결 관절·장전 너트·drive 목표·보이기를 원래대로
@@ -164,6 +166,18 @@ class Runtime:
             self.hold_state = state
             carb.log_warn("[CellGraph] 일시정지 상태 %s%s" % (state, (" (끝내는 중: %s)" % ", ".join(busy)) if busy else ""))
             self.queue("HoldPub", json.dumps({"state": state, "active": busy, "deferred": len(self.deferred)}))
+
+    def publish_gate(self):
+        """/cell/gate_clear(Bool latched): 앞 차가 출차 지점을 지나고 B 설비가 다음 차를 받을 수 있다. 바뀔 때만."""
+        from .interlock import gate_clear
+        user = self.amrs.get(self.b_user)
+        clear = gate_clear(user.pose[0] if user else None, next(iter(self.amrs.values())).route["exit_x"],
+                           self.plant_ready)
+        if clear == self.gate_state or not self.io.set("GateClearPub", "inputs:data", clear):
+            return set()
+        self.gate_state = clear
+        carb.log_warn("[CellGraph] 게이트 %s" % ("통과 가능(/cell/gate_clear true)" if clear else "대기(false)"))
+        return {"GateClearPub"}
 
     def all_charged(self):
         """공정 끝: AGV들이 보고한 charging 수가 처리할 차 수에 닿았다(차 여러 대, 2026-12-05)."""
@@ -268,6 +282,8 @@ class Runtime:
                 self.lift_cmd[k] = lift_cmd[k] = value
             elif base == "AmrState" and k in self.amrs:
                 states[k].append(value)
+                if value == "docked":
+                    self.b_user = k
             elif base == "SafetyField" and k in self.amrs:
                 self.safety_field[k] = value or None
             elif base == "Teleport" and k in self.amrs:
@@ -315,9 +331,10 @@ class Runtime:
         for key, span in (("amr", t1 - t0), ("plant", t2 - t1), ("robots", t3 - t2), ("feedback", t4 - t3)):
             self.parts[key] = self.parts.get(key, 0.) + span
 
+        fire = set(joints)
         if not self.prime_left:
             self.publish_hold()                    # 발행 노드 준비가 끝난 뒤(준비 실행 중 보낸 값은 사라진다)
-        fire = set(joints)
+            fire |= self.publish_gate()
         for amr in self.amrs.values():
             fire |= amr.dirty
             amr.dirty.clear()
