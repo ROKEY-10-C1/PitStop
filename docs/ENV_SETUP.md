@@ -23,7 +23,7 @@ app·judge는 `--system-site-packages`로 만들어 시스템 ROS 2 Jazzy의 `rc
 | 시스템 Python | 3.12.3 (numpy 1.26.4, OpenCV 4.6.0 — apt 기본) | Ubuntu 기본 |
 | 빌드 도구 | colcon (`python3-colcon-common-extensions`) | `bash setup.sh apt` |
 | ROS 통신 | Fast DDS(`rmw_fastrtps_cpp`), 유선 10.10.0.1~4만 쓰는 설정 `~/.ros/fastdds_whitelist.xml` | `bash setup.sh ros` ([예시](env/fastdds_whitelist.xml)) |
-| 셸 설정 | `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, `FASTRTPS_DEFAULT_PROFILES_FILE`, `ISAAC_SIM`, 수업용 `ros_set`·`isaac`·`isaac_python`·`isaac_ros` | [env/bashrc_cn7.sh](env/bashrc_cn7.sh)를 `~/.bashrc`에 추가 |
+| 셸 설정 | `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, `FASTRTPS_DEFAULT_PROFILES_FILE`, `ISAAC_SIM`, 수업용 `ros_set`·`isaac`·`isaac_python`·`isaac_ros` | `bash setup.sh ros`가 [env/bashrc_cn7.sh](env/bashrc_cn7.sh)를 `~/.bashrc`에 추가 |
 | node·pm2 | Isaac PC에는 없음 | 관제 PC만: `services/collectors/minio/setup.sh`가 `~/.cn7/node`에 설치 |
 
 ### PC 역할별로 필요한 것
@@ -51,23 +51,16 @@ app·judge는 `--system-site-packages`로 만들어 시스템 ROS 2 Jazzy의 `rc
 ```bash
 git clone https://github.com/ROKEY-10-C1/cn7-map && cd cn7-map
 
-# 시스템 패키지 (한 번, sudo). ROS 2 Jazzy 자체는 docs.ros.org 절차로 먼저 설치
-sudo apt install -y python3-venv python3-colcon-common-extensions libxcb-cursor0 python3-opencv \
-  ros-jazzy-navigation2 ros-jazzy-nav2-bringup
-# 위 apt 설치는 `bash setup.sh apt`로 빠진 것만 설치해도 된다
-
-cat docs/env/bashrc_cn7.sh >> ~/.bashrc   # 한 번만. ROS_DOMAIN_ID는 103(프로젝트 공통), 추가 후 새 터미널을 연다
+# Isaac Sim 5.1만 먼저 풀어 둔다. 드라이버를 새로 설치했으면 재부팅 뒤 check
+bash setup.sh            # Isaac PC: driver → jazzy → apt → assets → ros → app → judge → ws → check
 bash setup.sh check      # 무엇이 빠졌는지 점검(아무것도 설치하지 않음)
-bash setup.sh assets     # 장착 로봇 USD 받기(인터넷 필요)
-bash setup.sh ros        # ROS 통신 설정 복사(있으면 덮어쓰지 않음)
-bash setup.sh app        # 가벼운 app venv
-bash setup.sh judge      # 판별 venv(torch 수 GB, GPU 있는 PC)
 ```
 
+일부만 필요하면 `driver`·`jazzy`·`apt`·`assets`·`ros`·`app`·`judge`·`ws`를 하나씩 실행한다. `ros`는 `~/.bashrc`에 설정이 없을 때만 추가하고 원본을 `~/.bashrc.cn7.bak`에 남긴다. 한 셀의 모든 PC는 도메인이 같아야 한다(`CN7_ROS_DOMAIN`, 기본 103). 설치 뒤에는 새 터미널을 연다.
+
 - Isaac Sim **5.1**을 `~/isaacsim`에 풀거나 `export ISAAC_SIM=/경로`로 알려 준다. `isaac/run.sh`, 장면 빌드 스크립트, 장착 코드(`common/paths.py`)가 모두 이 값을 읽는다(예전 이름 `ISAAC_SIM_ROOT`도 받는다). Isaac이 없는 PC(관제 PC 등)는 `check`의 Isaac 항목을 무시한다.
-- Isaac PC는 `bash setup.sh`(인자 없음)로 assets·ros·app·judge를 한 번에 한다.
 - 이미 환경이 있으면 다시 실행해도 안전하다(venv·자산·통신 설정을 덮어쓰지 않는다).
-- 새 PC의 유선 IP가 10.10.0.1~4가 아니면 `~/.ros/fastdds_whitelist.xml`에 그 IP를 더하고, 다른 PC들의 같은 파일에도 더한다. 안 하면 서로의 노드가 안 보인다(`check`가 알려 준다).
+- PC를 여러 대 쓰는데 IP가 10.10.0.1~4가 아니면 모든 PC에서 `CN7_PEERS="IP1 IP2" bash setup.sh ros`를 실행한다. 안 하면 서로의 노드가 안 보인다.
 - 판별 모델(`models/yolo11s_all8`)은 git에 있다.
 - 시스템 Python이 `/usr/bin/python3`가 아니면 `CN7_PYTHON=<경로> bash setup.sh`로 지정한다(두 venv에 같이 쓴다). 드라이버 CUDA가 12.8 미만이거나 pypi에 닿지 않으면 setup.sh가 경고한다.
 - collector를 쓰는 PC는 저장소 루트에 `.env`(`CELL_DB_URL=...` 한 줄)가 있어야 한다.

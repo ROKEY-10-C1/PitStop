@@ -4,7 +4,7 @@ NVIDIA Isaac Sim 5.1 안의 자동차 휠 조립 셀을 만든다. AGV가 CN7 �
 
 ## 주요 기능
 
-1. **타이어 공급과 결함 판별**: 1F 배출구 카메라(`/World/TireOutletCam`)가 타이어마다 YOLO11s(`services/vision/tire_judge/models/yolo11s_all8`)로 결함 6종을 판별한다. 불량이면 벨트에서 빼고 교체 타이어를 내보낸다.
+1. **타이어 공급과 결함 판별**: 1F 배출구 카메라(`/World/TireOutletCam`)가 타이어마다 YOLO11s(`yolo11s_all8`, 타이어·휠 결함 8종 학습)로 결함을 판별한다. 불량이면 벨트에서 빼고 교체 타이어를 내보낸다.
 2. **휠 장착**: 좌우 레일의 장착 캐리지(P+ / P0)에 실린 로봇이 타이어를 집어 허브 볼트에 걸어 놓는다. 전륜은 P+, 후륜은 P0에서 가조립한다.
 3. **너트 체결**: 체결 캐리지(F / R)의 로봇이 손목 D455와 비전으로 스터드 위치를 잡고 너트를 체결한다. 허브 초기 위상은 실행마다 무작위(0~72°)다.
 4. **AMR 이송**: Nav2·AMCL과 마커 정밀 도킹으로 차를 B 정차점에 한 번 도킹하고, 출차 뒤 출고 버퍼와 충전 칸으로 주차한다.
@@ -110,20 +110,22 @@ PC 역할별 필요 항목은 [docs/ENV_SETUP.md](docs/ENV_SETUP.md).
 | apt | `python3-venv python3-colcon-common-extensions libxcb-cursor0 python3-opencv ros-jazzy-navigation2 ros-jazzy-nav2-bringup` |
 | 장착 로봇 RS080N USD | 제출 zip에는 `isaac/data/mount/assets/rs080n/`에 **포함**. 저장소(git)에는 NVIDIA 자산 조건 때문에 없으므로, 폴더가 비면 `bash setup.sh assets`로 받는다 |
 
+Ubuntu 24.04에 Isaac Sim 5.1을 풀어 두고 저장소를 받는다. NVIDIA 드라이버(580.65.06 이상), ROS 2 Jazzy, apt 패키지는 `setup.sh`가 있는지 확인해 없으면 설치한다. 드라이버를 새로 설치했으면 재부팅한다. 아래 명령은 모두 저장소 루트에서 실행한다.
+
 ```bash
-bash setup.sh apt      # apt 패키지 (sudo)
-bash setup.sh          # 자산 받기 → ROS 통신 설정 → venvs/app → venvs/judge → 점검
+git clone https://github.com/ROKEY-10-C1/cn7-map && cd cn7-map
+
+bash setup.sh          # 드라이버·ROS 2 Jazzy·apt(sudo) → 자산 → ROS 통신·셸 설정 → venvs/app → venvs/judge → colcon 빌드 → 점검
 bash setup.sh check    # 빠진 것만 점검
 ```
 
-Isaac Sim 5.1은 `~/isaacsim`에 풀거나 `export ISAAC_SIM=<경로>`로 알려 준다. ROS·Isaac 셸 설정은 `docs/env/bashrc_cn7.sh`를 `~/.bashrc`에 추가한다.
+Isaac Sim 5.1은 `~/isaacsim`에 풀거나 `export ISAAC_SIM=<경로>`로 알려 준다. ROS·Isaac 셸 설정(`docs/env/bashrc_cn7.sh`)은 `setup.sh`가 `~/.bashrc`에 추가하므로 설치 뒤 새 터미널을 연다.
+
+ROS 통신 설정(`docs/env/fastdds_whitelist.xml`)은 `127.0.0.1`과 팀 유선 IP `10.10.0.1~4`만 허용한다. PC를 여러 대 쓰는데 IP가 다르면 모든 PC에서 `CN7_PEERS="IP1 IP2" bash setup.sh ros`를 실행한다.
 
 ## 실행 순서
 
-두 터미널을 쓴다. 시스템 ROS 2와 Isaac 내장 ROS는 터미널을 나눈다. 도메인은 모두 103이다.
-
-- `--build`는 장면(`isaac/scene/cell_overlay.usda`, `cell_runtime.json`)에 **지금 저장소 폴더의 절대경로**를 넣는다. 새로 받았거나 폴더를 옮겼으면 첫 실행은 반드시 `--build`로 다시 만든다(안 하면 예전 폴더의 코드로 돈다).
-- PC 한 대에서 돌리면 통신 설정을 고칠 필요가 없다(`127.0.0.1` 허용). 여러 PC로 나눠 돌릴 때 유선 IP가 `10.10.0.1~4`가 아니면 모든 PC의 `~/.ros/fastdds_whitelist.xml`에 각 PC의 IP를 더한다. 안 하면 서로의 노드가 보이지 않는다.
+터미널 세 개를 쓴다(타이어 판별까지 하면 네 개). 시스템 ROS 2와 Isaac 내장 ROS는 터미널을 나눈다. 도메인은 모두 103이다.
 
 ```bash
 # 터미널 1 — Isaac Sim 통합 셀 (첫 실행은 --build로 장면 생성, 셰이더 캐시로 몇 분 걸림)
@@ -132,9 +134,19 @@ CN7_ROS_DOMAIN=103 ./isaac/run.sh --build --gui --play
 # 터미널 2 — 시스템 ROS 2: 지도·mission·셀 시퀀서·AMR 작업 (첫 실행이 ROS 2 워크스페이스를 colcon 빌드)
 source /opt/ros/jazzy/setup.bash
 CN7_ROS_DOMAIN=103 services/amr/run_cycle.sh --nodes-only
+
+# 터미널 3 — 손목 카메라 비전 노드(필수: 없으면 장착·체결의 비전 단계가 실패한다)
+CN7_ROS_DOMAIN=103 bash services/vision/vision_service/run_vision.sh
+
+# 터미널 4 — 타이어 판별 노드(없으면 판정을 시뮬 10초 기다린 뒤 통과시킨다)
+CN7_ROS_DOMAIN=103 bash services/vision/tire_judge/run_judge.sh
 ```
 
-선택 항목(관제·인식 PC): collector·관제 서버를 쓰는 PC는 저장소 루트에 `.env`가 있어야 한다. `cp .env.example .env` 후 `CELL_DB_URL`을 PostgreSQL 주소로 채운다(DB만 미리 만들면 표는 collector가 처음 켤 때 `services/collectors/schema.sql`로 만든다). MinIO 녹화 항목(`MINIO_*`, `CELL_S3_*`)은 `bash services/collectors/minio/setup.sh`가 채운다. 판별·비전 서비스와 collector, 관제 서버는 [docs/ENV_SETUP.md](docs/ENV_SETUP.md)의 PC 역할별 절과 `services/control_tower/run_tower.sh`를 따른다.
+터미널 3·4는 터미널 2의 시퀀스가 시작되기 전에 띄워 둔다. PC를 나눌 때는 인식 PC에서 실행한다.
+
+`--build`는 장면(`isaac/scene/cell_overlay.usda`, `cell_runtime.json`)에 **지금 저장소 폴더의 절대경로**를 넣는다. 새로 받았거나 폴더를 옮겼으면 첫 실행은 반드시 `--build`로 다시 만든다(안 하면 예전 폴더의 코드로 돈다).
+
+선택 항목(관제 PC): collector·관제 서버를 쓰는 PC는 저장소 루트에 `.env`가 있어야 한다. `cp .env.example .env` 후 `CELL_DB_URL`을 PostgreSQL 주소로 채운다(DB만 미리 만들면 표는 collector가 처음 켤 때 `services/collectors/schema.sql`로 만든다). MinIO 녹화 항목(`MINIO_*`, `CELL_S3_*`)은 `bash services/collectors/minio/setup.sh`가 채운다. collector와 관제 서버는 [docs/ENV_SETUP.md](docs/ENV_SETUP.md)의 PC 역할별 절과 `services/control_tower/run_tower.sh`를 따른다.
 
 설치 확인(시험):
 

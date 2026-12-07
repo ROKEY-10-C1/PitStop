@@ -11,4 +11,4 @@ VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}
 "${CN7_PYTHON:-python3}" -m venv --system-site-packages "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip
 "$VENV/bin/pip" install -q -r "$REPO/venvs/requirements-judge.txt"
-"$VENV/bin/python" -c "import torch, ultralytics; print('OK torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'ultralytics', ultralytics.__version__)"
+"$VENV/bin/python" -c "import numpy, cv2, scipy, torch, ultralytics; assert numpy.__version__ < \"2\", numpy.__version__; print('OK torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'ultralytics', ultralytics.__version__)"
