@@ -1,4 +1,4 @@
-/* 와이어프레임(control_tower/tools/gen_wireframes.py)과 같은 값. 최소 글자 14px, 1440×900 한 화면. */
+/* 와이어프레임과 같은 값. 최소 글자 14px, 1440×900 한 화면. */
 :root {
   --bg: #142033; --surf: #1C2B40; --surf2: #25374F; --line: #3A4F6B; --well: #18263A;
   --text: #F1F4F8; --muted: #BAC5D3; --sub: #DAE0E8; --dim: #9AA8BA;
