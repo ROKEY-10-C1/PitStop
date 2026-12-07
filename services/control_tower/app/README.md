@@ -12,7 +12,7 @@
 | `robot.html` 로봇 제어 | 실시간 `<kind>_robot/<side>/joint_states` → `/api/live/joints` (각도·속도·힘, 최근 30 s, 최대값) | 1 s |
 | `vision.html` 비전 분석 | DB `tire_inspections`·`step_results`(fail:vision) → `/api/vision`, 실시간 `/cn7_vision/result` → `/api/live/vision` | 2 s |
 | `precision.html` 정밀도 분석 | 체결: 실시간 체결 feedback `ctrl` → `/api/live/precision`(허용치는 `common/fasten/config.py` Settings), 도킹: DB `events.work_station`, 장착: 데이터 없음 | 2 s |
-| `amr.html` AMR 분석 | DB `events`(amr·safety·work_station) → `/api/amr`, `/api/amr/safety?run=` | 선택 시 |
+| `amr.html` AGV 분석 | DB `events`(amr·safety·work_station) → `/api/amr`, `/api/amr/safety?run=` | 선택 시 |
 | `experiment.html` 실험 및 비교 | DB `step_results` 두 실행 → `/api/experiment/compare?a=&b=` | 선택 시 |
 | `analysis.html` 데이터 분석 | DB 여러 실행 → `/api/analysis/{trend,causes,stall,failures,quality}`, CSV `/api/analysis/export?kind=runs\|steps\|stall` (사이클 추세, 구성 요소와 사이클의 순위 상관·중앙값 기울기, 정체 기준 p95·p99 제안, 멈춘 곳 순위, 기록 빈 곳 점검) | 선택 시 |
 | `diagnostics.html` 시스템 진단 | 구독 토픽 수신 주기 → `/api/live/topics`, DB 상태·ROS 환경 → `/api/diag` | 2 s · 15 s |
@@ -45,13 +45,13 @@
 | `/{mount,fasten}_robot/<side>/cmd`, `/rail/<side>/cmd` | `"FL:pick"`, `"P0:move"` | 시퀀서(`isaac/tools/cell_sequencer.py`), 칸마다 하나씩 보내고 응답을 기다린다 | 단계 시작 |
 | `…/state` | `"FL:pick:done"`, `":fail:<사유>"`, `":busy"` | 셀 그래프(`cell_runtime/robots.py`) | 완료·실패. `not_at_pick`·`not_ready`는 재시도라 알람이 아니다 |
 | `…/feedback` | JSON 10 Hz: `job`, `busy`, 장착 `rail_x`, 레일 `rail{pos,x,target,moving}`, 체결 `ctrl{state,corner,attached_nuts…}`·`rail{pos,x,moving}` | `cell_runtime/feedback.py` | 실제 job, 캐리지 위치, 체결 캐리지 이동, 너트 수 |
-| `/amr_1/feedback` | JSON `{"t", "amrs": [{amr, order, step, x, y, carrying, done, …}]}` | 셀 그래프(`AMR_K = 1`) | 차 위치(차가 AMR과 함께 움직임), AMR 진행 칸 |
+| `/amr_1/feedback` | JSON `{"t", "amrs": [{amr, order, step, x, y, carrying, done, …}]}` | 셀 그래프(`AMR_K = 1`) | 차 위치(차가 AGV와 함께 움직임), AGV 진행 칸 |
 | `/amr_1/safety` (latched) | JSON `{"amr", "state": clear/slow/stop, "field", …}` | `cell_runtime/amr.py` | 안전 정지 알람 |
 | `/cell/order_state` (latched) | JSON `{active{order_id, stage}, queued, history[…]}` | (주문 디스패처 삭제됨 — 토픽 없음) | 현재 주문, 완료 수, 성공률 |
 | `/cell/hold_state` (latched) | JSON `{"state": run/holding/held, …}` | `cell_runtime/runtime.py` | 일시정지 알람 |
 | `/clock` | Clock | 셀 그래프 | 경과·정체 판단(sim 시각) |
 
-서버는 `/amr_2/`·`/amr_3/`도 구독하지만 지금 셀은 AMR 1대만 발행한다. 가짜 셀도 실제와 같은 순서(`rail_stages`·`fasten_chain`)와 같은 JSON을 발행한다. 체결 캐리지는 명령 토픽이 없고, 체결 명령이 기다리는 동안 설비가 옮긴다(`plant.fasten_prepare`).
+서버는 `/amr_2/`·`/amr_3/`도 구독하지만 지금 셀은 AGV 1대만 발행한다. 가짜 셀도 실제와 같은 순서(`rail_stages`·`fasten_chain`)와 같은 JSON을 발행한다. 체결 캐리지는 명령 토픽이 없고, 체결 명령이 기다리는 동안 설비가 옮긴다(`plant.fasten_prepare`).
 
 용어(P+·P0·F·R 등)는 [관제 용어집](../GLOSSARY.md).
 
@@ -90,14 +90,14 @@ python3 -m services.control_tower.app.server
 - 확인함: 장착·체결 카드 단계와 경과, 캐리지 실제 x와 목표(점선), 작업 중 팔, 바퀴 상태 색(가조립 파랑·체결 초록), 공정 진행 칸, 정체 알림이 "장애 관리" 옆에 뜨고 KPI·카드가 정체색으로 바뀌는 것.
 - 장애 관리: `--stall`에서 체결 캐리지 정체 알람 하나(그 뒤 체결 재장전은 같은 원인이라 따로 띄우지 않음), `--fail`에서 RR 체결 작업 중단 알람과 원인·대응·공정 영향, 확인 → 해제 기록. 종합 관제에서 실패 바퀴 카드·진행 칸이 빨강.
 - 생산 실적·품질 관리: 중앙 DB(실행 49건, 2026-12-03 10:05까지)로 오늘·전체 조회, 중단 실행의 멈춘 곳(재시도 응답 제외 마지막 실패) 표시. 조회 0.1 s.
-- 개발자 DB 페이지(공정 분석·AMR 분석·실험 및 비교·비전 분석의 DB 부분·시스템 진단의 DB 부분): `--no-ros`로 중앙 DB에 붙여 화면 확인. 예: 실행 #48은 셀 작업 191 s 중 AMR 입고 107 s와 타이어 대기 99 s가 병목 경로에 나온다.
+- 개발자 DB 페이지(공정 분석·AGV 분석·실험 및 비교·비전 분석의 DB 부분·시스템 진단의 DB 부분): `--no-ros`로 중앙 DB에 붙여 화면 확인. 예: 실행 #48은 셀 작업 191 s 중 AGV 입고 107 s와 타이어 대기 99 s가 병목 경로에 나온다.
 - 시험 16건 통과(모델 12, live 4).
-- 미검증: 개발자 실시간 칸(로봇 제어 관절, 정밀도 체결 측정, 비전 서비스 ms, 토픽 주기)은 셀이 도는 동안 붙지 않아 화면으로 확인하지 못했다. 실제 Isaac 셀 연결, AMR 안전 정지·일시정지 알림 화면, 브라우저 클릭(기간 탭·확인 버튼)은 화면 캡처로만 확인.
+- 미검증: 개발자 실시간 칸(로봇 제어 관절, 정밀도 체결 측정, 비전 서비스 ms, 토픽 주기)은 셀이 도는 동안 붙지 않아 화면으로 확인하지 못했다. 실제 Isaac 셀 연결, AGV 안전 정지·일시정지 알림 화면, 브라우저 클릭(기간 탭·확인 버튼)은 화면 캡처로만 확인.
 
 ## 알려진 한계
 
 - 사이클 중간에 켜면 그 전 단계(바퀴 상태·진행 칸)를 모른다. 셀 state 토픽이 latched가 아니어서다. 다음 주문부터 맞는다.
-- AMR 진행 칸(입고·도킹·출차·출고·충전)은 AMR feedback의 x·carrying으로 추정한다.
+- AGV 진행 칸(입고·도킹·출차·출고·충전)은 AGV feedback의 x·carrying으로 추정한다.
 - 종합 관제의 완료 사이클·성공률은 `/cell/order_state`의 최근 10건 기준이다. 하루 누적은 생산 실적 페이지(DB)에 있다.
 - 알람 이력은 서버를 다시 켜면 사라진다(DB에 알람 표가 없다). `events` 표의 safety·fault 기록은 아직 장애 관리에 붙이지 않았다.
 - DB `step_results.metrics`가 비어 있어 체결 위치 오차·장착 정렬 오차 같은 정밀 품질 지표는 품질 관리에 없다.

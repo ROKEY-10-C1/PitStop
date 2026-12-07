@@ -29,7 +29,7 @@
 ## 3. 목표 / 비목표 / 실패로 볼 것
 
 - 목표: 실행 1회 = `runs` 1줄 + 단계 결과 + 바퀴 결과 + 이벤트, 실패 때 스냅샷. 많이 돌리는 반복 실행기. 대시보드가 읽을 표와 조회
-- 비목표: 연속 신호(관절·힘·라이다) 전체를 DB에 넣기(rosbag2 몫), 대시보드 화면 만들기(다음 문서), AMR 주행 ROS 전환, Isaac 밖 비전 데이터(나중에 같은 collector에 추가)
+- 비목표: 연속 신호(관절·힘·라이다) 전체를 DB에 넣기(rosbag2 몫), 대시보드 화면 만들기(다음 문서), AGV 주행 ROS 전환, Isaac 밖 비전 데이터(나중에 같은 collector에 추가)
 - 실패로 볼 것: 기록이 빠졌는데 모름 / 같은 실행이 두 번 들어감 / 실패한 단계가 통계에서 빠짐(성공만 기록) / 물리 루프가 느려짐
 
 ## 4. 메시지 (Isaac → collector)
@@ -39,12 +39,12 @@
 | 토픽 | 언제 | 내용 | QoS |
 |---|---|---|---|
 | `/cell/run` | Play 시작, 공정 끝(`charging`·설비 오류·중단) | `phase`(start/end), `mode`(fixed/seeded), `seed`, `git_commit`, `config_hash`, `config`(설정 JSON), `sim_hz`, `result`, `total_s`, `counts`(보낸 단계·바퀴·이벤트 줄 수) | reliable + transient local(depth 20) |
-| `/cell/step_result` | 로봇 칸·캐리지·AMR 단계가 끝날 때(**done·fail·retry 모두**) | `vehicle`, `actor`(mount_left, fasten_right, rail_left, amr), `wheel`, `step`, `attempt`, `start_s`, `duration_s`, `result`, `fail_code`, `metrics` | reliable, depth 100 |
+| `/cell/step_result` | 로봇 칸·캐리지·AGV 단계가 끝날 때(**done·fail·retry 모두**) | `vehicle`, `actor`(mount_left, fasten_right, rail_left, amr), `wheel`, `step`, `attempt`, `start_s`, `duration_s`, `result`, `fail_code`, `metrics` | reliable, depth 100 |
 | `/cell/wheel_result` | 바퀴 판정(judge)·체결(tighten) 끝 | `vehicle`, `wheel`, `mounted`, `fastened`, `gap_mm`, `tilt_deg`, `radial_mm`, `seat_error_mm`, `retries`, `total_s` | reliable |
 | `/cell/event` | 상태 변화·알람·인터록 거절(`fail:order` 등) | `seq`, `source`, `code`, `detail` | reliable |
 | `/cell/failure_snapshot` | 단계 fail·jam 재시도 때만 | 스냅샷 메타 + `data_b64`(npz, 직전 2~3 s: 플랜지·휠 자세, F/T, 집게, 압입 s) | reliable, depth 5 |
 
-- 단계 이름은 `cn7_common/contract.py`(장착 `prepare…judge`, 체결 `tighten`·`reload`, 장착 캐리지 `P+/P0:move`, AMR `docked`·`undocked`·`placed`·`charging`)를 그대로 쓴다. 체결 캐리지 F/R은 ROS 토픽 없이 plant가 옮긴다. 토픽 이름도 contract에 둔다
+- 단계 이름은 `cn7_common/contract.py`(장착 `prepare…judge`, 체결 `tighten`·`reload`, 장착 캐리지 `P+/P0:move`, AGV `docked`·`undocked`·`placed`·`charging`)를 그대로 쓴다. 체결 캐리지 F/R은 ROS 토픽 없이 plant가 옮긴다. 토픽 이름도 contract에 둔다
 - `metrics` 예: insert → `travel_mm`, `expected_mm`, `f_axial_N`, `lateral_mm`, `tilt_deg`, `seated`; align → 레이저 횟수, `wheel_in_G_mm`, `jaws_mm`; tighten → `seat_error_mm`, `attached_nuts`, `nut_drift_mm`
 - `fixed`/`seeded`: `seeded`면 `CELL_CONFIG`의 공차를 0으로 두지 않고 seed로 허브 공차·타이어 각도를 뽑는다. 어느 쪽인지와 실제 값(`config`)을 `/cell/run`에 싣는다
 
@@ -56,7 +56,7 @@
 |---|---|
 | `runs` | 새 실행: collector가 처음 받은 메시지, 또는 `/clock`이 1 s 넘게 뒤로 감(Stop→Play). 끝: `/amr/state` `charging`(성공)·`fault`, 또는 다음 실행 시작(중단). `run_id`는 collector가 uuid4로 만듦, `host`는 실행 옵션(기본 `10.10.0.2`). 처음 받은 게 실행 시작(`/clock` 2 s 이내)이 아니면 `complete=false` |
 | `step_results` | `cmd` `"FL:pick"`(레일 `"P+:move"`)을 받으면 대기(시작 = 그때 `/clock`), 같은 칸의 `state` `"<같은 cmd>:done"`·`":fail:<이유>"`가 오면 1줄(`busy`는 무시: 시퀀서가 다시 보냄). `attempt` = 그 실행에서 같은 (칸, cmd)의 순번. `actor` = 칸 이름(mount_left …, rail_left), 레일은 `wheel="-"`, `step="P+:move"` |
-| `step_results` (AMR) | `/amr/state`가 바뀔 때 앞 상태 → 이 상태 구간 1줄, `actor=amr`, `wheel="-"`: `inbound`(picked→docked), `cell_work`(docked→undocked), `outbound`(undocked→placed), `return`(placed→charging), 그 밖은 `<앞>_to_<뒤>`. fault로 끝난 구간은 fail |
+| `step_results` (AGV) | `/amr/state`가 바뀔 때 앞 상태 → 이 상태 구간 1줄, `actor=amr`, `wheel="-"`: `inbound`(picked→docked), `cell_work`(docked→undocked), `outbound`(undocked→placed), `return`(placed→charging), 그 밖은 `<앞>_to_<뒤>`. fault로 끝난 구간은 fail |
 | `wheel_results` | 실행 끝에 바퀴마다 1줄: `mounted` = 그 바퀴 `judge`의 마지막 결과가 done, `fastened` = `tighten` done, `retries` = 그 바퀴 단계들의 attempt>1 수, `total_s` = 그 바퀴 첫 명령 ~ 마지막 답 |
 | `events` | `/amr/state`, `/amr/work_station`(정차), `/wheel_cell/amr_release`, `/wheel_cell/events`, 짝 없는 state(응답만 옴), 거절(`fail:order` 등)을 순번 `seq`로 |
 

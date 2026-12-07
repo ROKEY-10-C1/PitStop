@@ -58,7 +58,7 @@ Isaac Python에는 `./python.sh -m pip install "psycopg[binary]"`로 설치한�
 SELECT * FROM run_list LIMIT 10;                 -- 최근 실행: 번호, 시작(한국시간), 결과, 소요 s, 단계·실패 수, 장착·체결 바퀴 수
 SELECT * FROM step_list  WHERE run_no = 41;      -- 그 실행의 단계(시작 순)
 SELECT * FROM wheel_list WHERE run_no = 41;      -- 바퀴 결과
-SELECT * FROM event_list WHERE run_no = 41;      -- AMR 상태·허가·셀 이벤트
+SELECT * FROM event_list WHERE run_no = 41;      -- AGV 상태·허가·셀 이벤트
 SELECT * FROM recording_list WHERE run_no = 41;  -- MinIO MCAP 녹화 위치
 ```
 

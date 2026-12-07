@@ -82,7 +82,7 @@
 
 주의: 맨 앞 타이어를 들 때 뒤 타이어가 약 110 N으로 트레드를 밀고 있다. 고무끼리 마찰(약 0.8)로 들 때 약 90 N이 더 걸린다. 그리퍼 유지력(2 × 4,630 N × 0.6 ≈ 5.6 kN)에 비하면 작지만, 뒤 타이어가 끌려 올라가지 않는지는 제어를 옮길 때 확인한다. 줄 압력을 없애야 하면 실제 라인처럼 무압 적재(구역마다 센서로 롤러 정지)로 바꿀 수 있다.
 
-## 셀 안 장착 시뮬레이션 (AMR 이송 제외)
+## 셀 안 장착 시뮬레이션 (AGV 이송 제외)
 
 ```bash
 cd ~/cobot3_ws/map
@@ -92,7 +92,7 @@ cd ~/cobot3_ws/map
 ~/isaacsim/python.sh wheel_mount_sim/cell_mount_run.py --basic      # 느린 시운전 프로필 (한 바퀴 65 s)
 ```
 
-차는 위치 A에 고정(운동학 물체), AMR은 그 아래 세워 둠. 결과는 `data/mount/output/cell/<시각>/`
+차는 위치 A에 고정(운동학 물체), AGV는 그 아래 세워 둠. 결과는 `data/mount/output/cell/<시각>/`
 (`summary.json`, `events.jsonl`, `trace_*.json`, 카메라 3개 GIF·PNG). 과정과 결과: 트러블슈팅 TS-18, TS-19 (한 바퀴 25.1 s, 양쪽 안착, 놓은 뒤 처짐 분석).
 
 ## 다음

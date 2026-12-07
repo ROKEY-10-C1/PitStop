@@ -32,7 +32,7 @@
 - 테스트: plan 단계 수 24, A/B/C wait 순서; FakeRobot busy/done/재요청/reset.
 - [ ] Isaac PC에서 `python -m pytest`가 아니라 isaac_run으로 테스트 함수들을 호출해 PASS 확인.
 
-### Task 2: AMR 모듈 (`amr.py`, `graph_io.py`)
+### Task 2: AGV 모듈 (`amr.py`, `graph_io.py`)
 **Files:** Create `omnigraph/cell_runtime/amr.py`, `omnigraph/cell_runtime/graph_io.py`
 - `GraphIO(graph)`: `get(path)`, `set(path, value)` (실패 시 경고 1회), `fire(output)` 표시용 집합.
 - `Amr(stage, route, io)`: sequence.py의 `Sequence`에서 그래프 공유상태를 빼고, 입력을 인자로 받는다.

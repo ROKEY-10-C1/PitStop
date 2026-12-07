@@ -16,10 +16,10 @@
 
 | 내용 | 위치 |
 |---|---|
-| 물리 설비(컨베이어·허브·차체·AMR 클램프·PhysX) | `isaac/cell_runtime/physics/` |
+| 물리 설비(컨베이어·허브·차체·AGV 클램프·PhysX) | `isaac/cell_runtime/physics/` |
 | 장착 로봇 제어(`mount_control`, `cell_mount`, `cell_layout`, `params`, `scene`, `geom`, `sensors`) | `isaac/cell_runtime/mount/` |
 | 체결 로봇 제어(`fastening`, `vision_session`, `vision_fasten`) | `isaac/cell_runtime/fasten/` |
-| AMR 구동·라이다·안전 정지 | `isaac/cell_runtime/amr_sim/` |
+| AGV 구동·라이다·안전 정지 | `isaac/cell_runtime/amr_sim/` |
 | 레일 캐리지 | `isaac/cell_runtime/rail/` |
 
 ```python

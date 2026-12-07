@@ -6,11 +6,11 @@
 
 ```bash
 ./data/mount/tools/fetch_assets.sh     # 처음 한 번: RS080N USD 받기 (커밋하지 않음)
-./cell/run.sh --build --gui --play     # 차 전체(장착·체결·AMR): 레일 셀 통합 (기본 domain 103)
-services/amr/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서 (AMR은 /cmd_vel로만 움직인다)
+./cell/run.sh --build --gui --play     # 차 전체(장착·체결·AGV): 레일 셀 통합 (기본 domain 103)
+services/amr/run_cycle.sh --nodes-only           # 다른 터미널: 지도·mission·시퀀서 (AGV는 /cmd_vel로만 움직인다)
 ```
 
-AMR 도킹 오차는 차 한 대에 한 변환(차 가운데 기준 yaw + x·y·z)이다. 로봇은 기준 위치만 알고, 레이저로 찾으며 다가가기
+AGV 도킹 오차는 차 한 대에 한 변환(차 가운데 기준 yaw + x·y·z)이다. 로봇은 기준 위치만 알고, 레이저로 찾으며 다가가기
 (설계 틈 58 mm에서 시작, 파일럿이 안 보이면 5 mm씩) → 허브 34 mm 앞 레이저 옆·기울기 보정 → 손목 D405 스터드 위상 확인(볼트 구멍
 너머 스터드 끝) → 순응 압입 순서로 흡수한다. 스터드 각도는 브레이크로 고정이라 위상 보정은 작은 값만 한다(`MOUNT_STUD_VISION=0`이면 끔).
 

@@ -4,7 +4,7 @@
 
 - 팀의 확정 공정과 미구현 항목은 [공정 시나리오](PROCESS_SCENARIO.md)에 둔다.
 - `main` `6cfede9`까지의 맵은 A/B 두 정차점과 중앙 분기 공급을 사용했다.
-- `9996680`에서 1F–B1 좌우 공급과 A/B/C 및 전방 출차로 맵을 재생성했다. CPU PhysX에서 좌우 각각 한 타이어가 픽업 준비 상태에 도달했고, 적재 AMR의 세 정차와 출차를 시험용 완료 신호로 확인했다. 4.710 × 1.861 × 2.250 m 스윕 외형 기준 최소 여유는 공급 설비 2.503 m, 공장 구조물 0.185 m였다. 휠·너트의 물리적 동반 이송과 로봇 연동은 후속 검증이다.
+- `9996680`에서 1F–B1 좌우 공급과 A/B/C 및 전방 출차로 맵을 재생성했다. CPU PhysX에서 좌우 각각 한 타이어가 픽업 준비 상태에 도달했고, 적재 AGV의 세 정차와 출차를 시험용 완료 신호로 확인했다. 4.710 × 1.861 × 2.250 m 스윕 외형 기준 최소 여유는 공급 설비 2.503 m, 공장 구조물 0.185 m였다. 휠·너트의 물리적 동반 이송과 로봇 연동은 후속 검증이다.
 
 ## 과거 설계 및 실험 기록
 
@@ -28,7 +28,7 @@
 | 타이어 공급 라인 좌/우 | `factory/conveyor` (분기 S자 컨베이어, 장착 로봇 뒤 정지 위치까지) |
 | 로봇팔 (타이어 장착) | 고정식 Kawasaki RS080N 좌우 각 1대 (`LeftMountRobot`, `RightMountRobot`), SCHUNK 트레드 클램프 |
 | 로봇팔 (너트 체결) | 고정식 Kawasaki RS080N 좌우 각 1대 (`LeftFastenRobot`, `RightFastenRobot`), map_fasten 컴팩트 5축 헤드(235 mm) |
-| AMR (자동 이송) | KUKA KMP1500급 AMR + 리프트 |
+| AGV (자동 이송) | KUKA KMP1500급 AGV + 리프트 |
 | 대기구역 / 출고구역 | `factory/vehicle_buffers` |
 
 이미지 다시 찍기: `~/isaacsim/python.sh map/wheel_cell/capture.py map/scene/wheel_cell.usda map/docs/images Overview@40 ...`
@@ -89,7 +89,7 @@ map/scene/
 ├── factory/
 │   ├── building.usdc  floor.usdc  conveyor.usdc  mount_robots.usdc  fasten_robots.usdc
 │   ├── safety.usdc    vehicle_buffers.usdc  truck.usdc
-└── orders/CN7_001.usdc … CN7_004.usdc   # 차량별 공정(AMR·로봇·휠 키프레임)
+└── orders/CN7_001.usdc … CN7_004.usdc   # 차량별 공정(AGV·로봇·휠 키프레임)
 ```
 
 - 분할 코드: `map/wheel_cell/split_scene.py`. `build.py`가 빌드 마지막에 자동으로 호출합니다.
@@ -113,24 +113,24 @@ map/scene/
 | `capture.py` | 문서용 스크린샷을 렌더링합니다. |
 | 디버그 | `CELL_DEBUG=1`, `CELL_DEBUG_TIP=<FL..>`, `CELL_DEBUG_JAW=<FL..>`를 켤 때만 진단 로그를 출력합니다. |
 
-### 2026-11-26 AMR 차량 버퍼·KMP 1500 URDF (`ea2dfea`, `071e89b`, `e4f0ad2`)
+### 2026-11-26 AGV 차량 버퍼·KMP 1500 URDF (`ea2dfea`, `071e89b`, `e4f0ad2`)
 
 pull 후 다시 빌드할 필요는 없습니다. `scene/factory/vehicle_buffers.usdc`가 이미 새로 생성돼 있습니다.
 
 | 파일 | 내용 |
 |---|---|
-| `wheel_cell/build.py` `parking()` | 입고 칸 차의 받침대를 **바퀴 자리 4곳(Skid) → 차체 앞뒤 끝 4곳(`Stand_*`)** 으로 옮겼습니다. 차 밑에 AMR+행거가 옆으로 들어갈 통로가 생깁니다. 출고 칸도 같은 받침대 위에 차를 둡니다(타이어는 바닥에서 뜸). |
+| `wheel_cell/build.py` `parking()` | 입고 칸 차의 받침대를 **바퀴 자리 4곳(Skid) → 차체 앞뒤 끝 4곳(`Stand_*`)** 으로 옮겼습니다. 차 밑에 AGV+행거가 옆으로 들어갈 통로가 생깁니다. 출고 칸도 같은 받침대 위에 차를 둡니다(타이어는 바닥에서 뜸). |
 | `wheel_cell/process.py` | 새 상수 `BUFFER_SLOT_X`, `BUFFER_STAND_X/Y`, `BUFFER_CAR_Z`(칸의 차 높이 -0.09), `AMR_LIFT_ENTRY`(-0.12), `AMR_LIFT_CARRY`(-0.04). |
 | `scene/factory/vehicle_buffers.usdc` | 위 변경으로 다시 생성한 레이어(이 레이어만 바뀜). Isaac 없이 usd-core로 만들어 crate 0.8 형식입니다. |
 | `wheel_cell/assets/kmp1500.urdf`, `kmp1500_meshes/`, `kmp1500_urdf.py` | KUKA KMP 1500 URDF(데이터시트 크기). SICK S300 2개(대각선 `laser_front_left`/`laser_rear_right`), `imu_link`, 외관 메시. ROS/RViz·Nav2 테스트용이고 Isaac 장면은 그대로입니다. |
 | `.gitignore` | `.envrc`, `.direnv/` 제외. `wood_table_steel_ball.usda` 삭제(쓰지 않던 파일). |
-| `docs/PROCESS_SCENARIO.md` 1단계, `scene/README.md` "변경 기록" | AMR 픽업·반납 흐름, 받침대 위치·높이 표. |
+| `docs/PROCESS_SCENARIO.md` 1단계, `scene/README.md` "변경 기록" | AGV 픽업·반납 흐름, 받침대 위치·높이 표. |
 
-AMR 흐름(정한 내용): 입고 칸은 **1 → 2 → 3**(통로 쪽부터) 꺼내고, 출고 칸은 **3 → 2 → 1**(먼 칸부터) 채웁니다. 차를 실은 채로는 다른 차 밑을 못 지나가서 빈 칸만 지나가게 하는 순서입니다. 회전은 통로 끝 (-7.5, ±`AMR_BAY_Y`)에서 제자리 90°입니다 (RS080N 배치로 버퍼 중심을 6.55 → 9.69로 옮김, 통로를 x -7 → -7.5로 옮겨 셀 모서리 신호등 기둥까지 0.45 m, 2026-11-27).
+AGV 흐름(정한 내용): 입고 칸은 **1 → 2 → 3**(통로 쪽부터) 꺼내고, 출고 칸은 **3 → 2 → 1**(먼 칸부터) 채웁니다. 차를 실은 채로는 다른 차 밑을 못 지나가서 빈 칸만 지나가게 하는 순서입니다. 회전은 통로 끝 (-7.5, ±`AMR_BAY_Y`)에서 제자리 90°입니다 (RS080N 배치로 버퍼 중심을 6.55 → 9.69로 옮김, 통로를 x -7 → -7.5로 옮겨 셀 모서리 신호등 기둥까지 0.45 m, 2026-11-27).
 
 아직 안 된 것: Isaac 물리 검증(`check_physics.sh`), 키프레임 시연(주문 차량은 아직 통로 끝에서 실린 채 나타남), 주문 4대 중 4번째 차를 둘 칸.
 
-### 2026-11-27 출고 쪽 바닥 확장 · AMR 주행 구역 바닥 표시
+### 2026-11-27 출고 쪽 바닥 확장 · AGV 주행 구역 바닥 표시
 
 pull 후 다시 빌드할 필요는 없습니다. 바뀐 레이어 3개를 Isaac Sim 5.1.0(IsaacSim04)의 `build.sh`로 만들어 넣었습니다(crate 0.9).
 같은 PC에서 바꾸기 전 코드로 빌드한 결과가 main의 레이어와 똑같아서, 바뀐 3개만 이번 수정의 결과입니다.
@@ -138,14 +138,14 @@ pull 후 다시 빌드할 필요는 없습니다. 바뀐 레이어 3개를 Isaac
 | 파일 | 내용 |
 |---|---|
 | `wheel_cell/build.py` | 바닥 남쪽(출고 쪽) 끝 `FLOOR_S = FLOOR_Y + 8` → 바닥 y -18 ~ +10. 슬래브·콘크리트·줄눈·오른쪽 끝 벽을 새 끝까지 늘림 |
-| `wheel_cell/build.py` `amr_zones()` | AMR 주행 구역 바닥 표시 `/World/AMRZone`: 연한 황토색 면(z 1.8 mm) + 노란 테두리(z 4 mm). 통로 띠(x `AMR_GATE_X` -7.5 ± 2.455), 입고·출고 칸 줄 띠(칸 3 끝까지), 통로 양 끝 회전 원(반지름 2.68 m = 실은 차 대각선 절반 + 0.1 m). 표시만 있고 충돌체 없음 |
+| `wheel_cell/build.py` `amr_zones()` | AGV 주행 구역 바닥 표시 `/World/AMRZone`: 연한 황토색 면(z 1.8 mm) + 노란 테두리(z 4 mm). 통로 띠(x `AMR_GATE_X` -7.5 ± 2.455), 입고·출고 칸 줄 띠(칸 3 끝까지), 통로 양 끝 회전 원(반지름 2.68 m = 실은 차 대각선 절반 + 0.1 m). 표시만 있고 충돌체 없음 |
 | `wheel_cell/split_scene.py` | `AMRZone`을 `factory/floor` 레이어로 보냄 (없으면 `factory/misc`가 새로 생김) |
 | `scene/factory/floor.usdc`, `building.usdc`, `shared/materials.usdc` | 위 변경으로 다시 생성 |
 
 ### 2026-11-28 A·B·C 정차점 도크 클램프와 잠금
 
-- 차·AMR만 물리인 셀에서 A 정차 중 앞 왼쪽 허브에 −y 145 N(장착 압입 힘)을 0.3초 가함
-- 클램프 없음: 차는 행거 위 0 mm, AMR이 차째 밀려 허브 y −8.4 mm(최대) → −4.5 mm(남음), AMR 방향 최대 −0.22°
+- 차·AGV만 물리인 셀에서 A 정차 중 앞 왼쪽 허브에 −y 145 N(장착 압입 힘)을 0.3초 가함
+- 클램프 없음: 차는 행거 위 0 mm, AGV가 차째 밀려 허브 y −8.4 mm(최대) → −4.5 mm(남음), AGV 방향 최대 −0.22°
 - 클램프 닫고 잠금: 허브 이동 0.1 mm 이하
 - 행거 위치결정 핀도 시험했으나 145 N에서는 차가 행거 위에서 원래 안 밀려 효과가 없어 넣지 않음
 - 라이브 셀: B·C 클램프 추가, 클램프 2 MN/m·20 kN(추정), `--layout-probe` A·B·C·출차 통과(출차 58.3 s, 검사 제한 50 → 70 s)
@@ -183,7 +183,7 @@ CONTACTDBG RightMount/Link_6/GuideGripper  ↔  FR/Wheel/Web_32   (침투 1.0 mm
 INSERTDBG FL ... /World/Live/FL/TipJawA/RubberPad   (삽입 내내 접촉)
 JAWDBG aligned 26.75→28.75s  tool x 1.82 → 1.41
 ```
-- **원인:** 지그가 수평 자세로 x 1.82에서 대기했습니다. AMR이 도킹하자 타이어 장착 로봇 레일 캐리지가 x 1.89로 들어오며 지그를 밀었고, 턱 빔이 허브와 휠 사이에 끼었습니다.
+- **원인:** 지그가 수평 자세로 x 1.82에서 대기했습니다. AGV가 도킹하자 타이어 장착 로봇 레일 캐리지가 x 1.89로 들어오며 지그를 밀었고, 턱 빔이 허브와 휠 사이에 끼었습니다.
 - **조치:** 지그를 세운 채로 축 쪽(x −0.07)으로 물리고, 0.2 m 낮춘 뒤 턱을 닫습니다.
 
 ### E5. 스터드 걸림 (`jammed`, 허브 30 mm 앞) — ✅ 해결

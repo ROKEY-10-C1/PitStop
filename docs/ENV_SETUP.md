@@ -4,7 +4,7 @@
 
 | 환경 | 위치 | 쓰는 곳 | 만드는 법 |
 |---|---|---|---|
-| app | `venvs/app` | 모니터, collector, services/control_tower 캡처, AMR 맵 도구(`usd_to_map.py`), pytest | `bash setup.sh app` |
+| app | `venvs/app` | 모니터, collector, services/control_tower 캡처, AGV 맵 도구(`usd_to_map.py`), pytest | `bash setup.sh app` |
 | judge | `venvs/judge` | 타이어 판별·비전 서비스(torch, CUDA 12.8) | `bash setup.sh judge` |
 | Isaac 내장 | `$ISAAC_SIM`(기본 `~/isaacsim`)의 `python.sh` | 통합 셀(`isaac/run.sh`) | Isaac Sim 설치 |
 
@@ -44,7 +44,7 @@ app·judge는 `--system-site-packages`로 만들어 시스템 ROS 2 Jazzy의 `rc
 | `.env` | DB 비밀번호 | collector·관제 PC에서 직접 만든다 |
 | `services/amr/ws/install` | colcon 빌드 산출물 | `services/amr/run_cycle.sh` 첫 실행이 빌드 |
 
-나머지 장면 USD(차체·휠·AMR·체결 공구·건물·컨베이어)는 모두 git에 있고, 서로 참조하는 파일도 저장소 안에서 다 찾아진다(2026-12-04 의존성 검사). git 밖 옛 폴더(`wheel_mount_sim/`, `wheel_cell/`, `wheel_fasten_sim/`, `amr_nav/`, `omnigraph/`, `cn7_common/` 등)는 지금 코드가 쓰지 않는다. Isaac PC(IsaacSim04)에서는 2026-12-04에 `~/cn7_archive/map_old_20261204/`로 옮겼다(옛 벤치 결과를 찾을 때만 본다).
+나머지 장면 USD(차체·휠·AGV·체결 공구·건물·컨베이어)는 모두 git에 있고, 서로 참조하는 파일도 저장소 안에서 다 찾아진다(2026-12-04 의존성 검사). git 밖 옛 폴더(`wheel_mount_sim/`, `wheel_cell/`, `wheel_fasten_sim/`, `amr_nav/`, `omnigraph/`, `cn7_common/` 등)는 지금 코드가 쓰지 않는다. Isaac PC(IsaacSim04)에서는 2026-12-04에 `~/cn7_archive/map_old_20261204/`로 옮겼다(옛 벤치 결과를 찾을 때만 본다).
 
 ## 1. 새 PC 설정 (순서대로)
 
@@ -149,7 +149,7 @@ venvs/app/bin/python -m pytest services/collectors/tests -q
 # 관제 화면(app venv, 관제 PC는 pm2가 실행). 브라우저로 http://127.0.0.1:8770
 services/control_tower/run_tower.sh   # 다른 PC에서 보려면 CN7_TOWER_BIND=0.0.0.0
 
-# AMR 맵 변환, 시험
+# AGV 맵 변환, 시험
 venvs/app/bin/python services/amr/usd_to_map.py isaac/scene/wheel_cell.usda <출력 폴더> --z-min 0.05 --z-max 2.0
 venvs/app/bin/python -m pytest services/amr/tests -q
 ```

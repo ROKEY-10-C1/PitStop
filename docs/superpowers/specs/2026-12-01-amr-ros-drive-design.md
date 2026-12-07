@@ -1,14 +1,14 @@
-# AMR을 실제 구조로 구동: AMCL 위치 추정 + 레인 추종 cmd_vel (2026-12-01)
+# AGV를 실제 구조로 구동: AMCL 위치 추정 + 레인 추종 cmd_vel (2026-12-01)
 
 ## 의도
 
-지금 Isaac AMR은 `omnigraph/cell_runtime/plan.py`의 목표점으로 `amr.py`가 위치를 직접 옮긴다(최고 속도로 출발·즉시 정지, 지도·센서 없음).
-사용자 요청: **실제 AMR과 같은 구조로 돌아가게** — 지도를 쓰고, 센서(라이다·오도메트리)로 자기 위치를 추정하면서, 속도 명령으로 움직인다.
+지금 Isaac AGV는 `omnigraph/cell_runtime/plan.py`의 목표점으로 `amr.py`가 위치를 직접 옮긴다(최고 속도로 출발·즉시 정지, 지도·센서 없음).
+사용자 요청: **실제 AGV와 같은 구조로 돌아가게** — 지도를 쓰고, 센서(라이다·오도메트리)로 자기 위치를 추정하면서, 속도 명령으로 움직인다.
 
 ## 목표 / 비목표 / 실패 기준
 
 - 목표
-  - Isaac AMR은 차량 제어기 역할만 한다: `/cmd_vel`(차체 기준 vx, vy, wz)과 `/amr/lift_cmd`를 따라 움직이고 `/odom`·`/tf`·`/scan_*`·`/clock`을 낸다.
+  - Isaac AGV는 차량 제어기 역할만 한다: `/cmd_vel`(차체 기준 vx, vy, wz)과 `/amr/lift_cmd`를 따라 움직이고 `/odom`·`/tf`·`/scan_*`·`/clock`을 낸다.
   - 위치 추정은 Nav2의 map_server + AMCL(라이다 + 오도메트리 → `map→odom`).
   - 주행은 `mission.py`의 고정 레인 추종(cmd_vel 직접), B 도킹은 `fine_dock.py` 정밀 도킹.
   - 공정 경로는 지금 레일 셀 공정 그대로: 입고 칸 → 게이트 → B 도킹 → 허가 → 전방 출차 → 동쪽 복귀 → 출고 칸 → 서쪽 통로 → 충전 칸.
@@ -16,7 +16,7 @@
 - 비목표
   - 정차 오차·오도메트리 잡음 모델링(사용자: "오차에 대해서는 신경쓰지마"). `/odom`은 잡음 없는 값.
   - Nav2 자유 경로(NavigateToPose + MPPI): 2026-11-26 시험에서 레인을 벗어나 차를 135° 돌림.
-  - AMR 여러 대(`amr2.py`): 작업 순서상 맨 마지막.
+  - AGV 여러 대(`amr2.py`): 작업 순서상 맨 마지막.
   - 장면·배치 변경.
 - 실패 기준
   - Isaac 쪽과 mission 쪽에 경로가 따로 생겨 서로 달라지는 것(제어 로직 단일화 위반, `docs/RUNTIME_STRATEGY.md`).
@@ -26,7 +26,7 @@
 
 | | 주행 | 판단 |
 |---|---|---|
-| **A. 레인 추종 + AMCL (선택)** | `mission.py`가 레인을 cmd_vel로 따라감, B는 fine_dock | 실제 공장 AMR의 고정 경로 방식. 시험한 코드 재사용 |
+| **A. 레인 추종 + AMCL (선택)** | `mission.py`가 레인을 cmd_vel로 따라감, B는 fine_dock | 실제 공장 AGV의 고정 경로 방식. 시험한 코드 재사용 |
 | B. Nav2 자유 경로 | NavigateToPose + MPPI | 11/26 차를 돌려 겹침 |
 | C. 혼합 | 넓은 곳 Nav2, 통로·도크 레인 | 전환이 복잡, 얻는 것 적음 |
 
@@ -70,11 +70,11 @@
 - 단계마다 `/amr/safety_field`에 그 단계의 `field`를 낸다.
 - 작업(action `amr_task`): `bring`(입고 칸 → B 도킹), `discharge`(허가 → 출고 칸 → 충전 칸). 지금 `amr_task.py` 명령 형식 유지.
 - 위치: AMCL `map→base_link`. `pose_topic:=/ground_truth`는 비교 시험용으로만.
-- B 정밀 도킹 위치 소스: AMCL은 수 cm라 fine_dock(목표 2 mm)이 의미 없다. 실제 AMR은 도크 마커·반사판을 쓴다. 여기서는 **도크 근처(B ±0.3 m)에서만 `/ground_truth`를 도크 마커 측정값으로 쓴다**(제작자 판단, 아래 참고).
+- B 정밀 도킹 위치 소스: AMCL은 수 cm라 fine_dock(목표 2 mm)이 의미 없다. 실제 AGV는 도크 마커·반사판을 쓴다. 여기서는 **도크 근처(B ±0.3 m)에서만 `/ground_truth`를 도크 마커 측정값으로 쓴다**(제작자 판단, 아래 참고).
 
 ### 지도
 
-- `usd_to_map.py`로 지금 장면(`scene/cell_scene.usda`, 레일·캐리지 포함)을 라이다 높이(z 0.05~0.70 m)로 잘라 `amr_nav/maps/cell.pgm`. 버퍼 칸 차·AMR 자신은 뺀다.
+- `usd_to_map.py`로 지금 장면(`scene/cell_scene.usda`, 레일·캐리지 포함)을 라이다 높이(z 0.05~0.70 m)로 잘라 `amr_nav/maps/cell.pgm`. 버퍼 칸 차·AGV 자신은 뺀다.
 
 ## 실행 (예정)
 
@@ -106,7 +106,7 @@
 - cycle4 결과(검증 범위는 사용자 결정대로 B 도킹까지): picked → 입고 통로 → 게이트 → staging → opennav_docking(success,
   그러나 실제 42.2 mm·0.52°) → fine_dock **0.77 mm, −0.008°** → `docked`. 구간 도착 오차 10~19 mm, 레인 이탈 최대 55 mm.
 - 남은 것: opennav_docking만으로 42 mm가 남는 원인(감지 필터·odom 프레임 판정으로 보임, 미확인). 출고(discharge)는
-  이번에 확인하지 않음 — 셀 FL 체결이 `fail:vision`으로 멈춤(AMR 밖, 체결 비전 쪽).
+  이번에 확인하지 않음 — 셀 FL 체결이 `fail:vision`으로 멈춤(AGV 밖, 체결 비전 쪽).
 - 정밀 도킹 목표를 0.5 mm·0.05°로 줄였다(사용자). `FineDock` 멈춤 기준을 목표의 40 %(0.2 mm)로, opennav_docking 뒤에도
   0.5 mm 밖이면 항상 fine_dock. cycle5: opennav_docking 뒤 42.9 mm·0.80° → fine_dock 한 번에 **0.17 mm, −0.004°** → `docked`.
 - 각도 목표 0.001°(사용자 "각도만 정확히 0°"). cycle6·7은 입고 통로 끝 제자리 회전에서 안전 정지가 풀리지 않아 시간 초과:
@@ -116,7 +116,7 @@
   도크 앞 0.15 m까지 레인 추종 → fine_dock. 도킹 지그(`/World/DockJigB`)·물리 도킹 시험(carrier/cell/check_physics)·
   `DOCK_APPROACH_*` 미커밋 변경도 지웠다(오차 보정용이었는데 오차를 모델링하지 않기로 함).
 - 출고·충전까지(가짜 로봇 빌드, 가짜 로봇은 레일 명령을 못 받아 B 허가는 시험 스크립트로 보냄): cycle10은 출고 통로에서
-  AMCL이 35 cm 흘러 시간 초과. 실은 차 하부·행거 점이 AMR과 같이 움직여 AMCL을 끌었다 → 합친 스캔에서 차 외형(4.71 × 1.825 m
+  AMCL이 35 cm 흘러 시간 초과. 실은 차 하부·행거 점이 AGV와 같이 움직여 AMCL을 끌었다 → 합친 스캔에서 차 외형(4.71 × 1.825 m
   + 5 cm) 안 점을 뺀다. cycle11: 입고 → B 도킹 0.15 mm → 출고 칸 `placed` → 충전 칸 `charging`, 시뮬레이션 264.9 s,
   구간 도착 오차 모두 20 mm 안. 단, mission이 본(AMCL) 레인 이탈이 셀 안에서 크다(도크 앞 178 mm, 전방 출차 228 mm) — 실제
   이탈인지 AMCL 흔들림인지 미확인, 레일 로봇과의 여유(0.14 m)를 생각하면 다음에 확인할 것.

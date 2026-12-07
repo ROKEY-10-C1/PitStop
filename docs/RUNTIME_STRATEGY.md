@@ -17,14 +17,14 @@
 
 ## 1.1 시스템 아키텍처 (2026-12-04 개정)
 
-- **주문은 없다.** 외부에서 들어오는 주문·`CellOrder` 액션은 두지 않는다. 사이클은 `services/amr/run_cycle.sh`가 `amr_task.py auto`로 AMR 작업을 시작하고, 셀 시퀀서가 공정 순서와 AMR 출발 허가를 맡는다.
+- **주문은 없다.** 외부에서 들어오는 주문·`CellOrder` 액션은 두지 않는다. 사이클은 `services/amr/run_cycle.sh`가 `amr_task.py auto`로 AGV 작업을 시작하고, 셀 시퀀서가 공정 순서와 AGV 출발 허가를 맡는다.
 - **웹 브라우저는 표시만 한다.** 관제 서버(`services/control_tower/app/server.py`)는 수신 전용 ROS 노드이고, 브라우저는 서버의 `/api/*`를 읽어 그리기만 한다. 셀 명령·주문·설정 변경 경로가 없다. 유일한 POST는 알람 "확인함"(서버 메모리)이다.
 - 노드는 세 묶음이다. 모두 도메인 103·`use_sim_time`이다.
 
 | 묶음 | 노드 | 역할 |
 |---|---|---|
 | Isaac PC (10.10.0.2) | Isaac Sim OmniGraph 런타임(설비·장치 제어기·C++ ROS 2 브리지), `tire_outlet_station` | 물리·로봇 단계 수행·센서 발행, 배출구 이미지 발행과 판정 수신 |
-| Isaac PC, 시스템 ROS 2 | `cell_sequencer`, `mission.py`(AMR마다)+Nav2 AMCL, `amr_task.py auto` | 공정 순서·허가, AMR 주행·도킹, 사이클 시작 |
+| Isaac PC, 시스템 ROS 2 | `cell_sequencer`, `mission.py`(AGV마다)+Nav2 AMCL, `amr_task.py auto` | 공정 순서·허가, AGV 주행·도킹, 사이클 시작 |
 | 관제·인식 PC (10.10.0.4) | `tire_judge`, `vision_service`, collector(`derive`·`recorder`·`inspection`), PostgreSQL, MinIO, 관제 서버 | 판별·손목 비전, 기록, 저장, 화면용 API |
 | 웹 브라우저 | 관제 화면 | 표시 전용 |
 
@@ -37,8 +37,8 @@ collector→DB·MinIO와 관제 서버←DB(읽기 전용, TCP 5432)는 ROS2가 
 | 설비 (Isaac 런타임) | 물리, 접촉, 센서 원값 | 판단 |
 | 장치 제어기 (Isaac 런타임) | 단계 하나(`FL:pick`, `FL:tighten`)를 끝까지 수행하고 done/fail 보고. 장치 단위 안전 인터록 | 다음에 무엇을 할지 정하기 |
 | ROS 2 브리지 (C++ 노드) | 토픽 ↔ 그래프 값 변환 | 로직 |
-| `cell_sequencer` | 공정 순서([공정 시나리오](PROCESS_SCENARIO.md)), AMR 출발 허가, 실패 시 재시도·중단 결정 | 물리·IK 계산 |
-| `amr_task.py` | AMR 작업 시작(액션 목표 전달, 주문 없음) | 공정 순서 정하기 |
+| `cell_sequencer` | 공정 순서([공정 시나리오](PROCESS_SCENARIO.md)), AGV 출발 허가, 실패 시 재시도·중단 결정 | 물리·IK 계산 |
+| `amr_task.py` | AGV 작업 시작(액션 목표 전달, 주문 없음) | 공정 순서 정하기 |
 | `mission.py` + Nav2 | 정차점까지 경로·회피, 마커 정밀 도킹 | 공정 허가 |
 | `tire_judge`·`vision_service` | 검출 결과(타이어 판정, 스터드·휠 위상)를 토픽으로 | 로봇 직접 구동 |
 | collector | 토픽을 구독해 단계·바퀴·판정 결과를 DB와 MinIO에 기록 | 제어에 끼어들기, 물리 루프를 기다리게 하기 |
@@ -86,17 +86,17 @@ collector→DB·MinIO와 관제 서버←DB(읽기 전용, TCP 5432)는 ROS2가 
 - 모든 노드는 `use_sim_time: true`로 띄우고, 시계는 Isaac의 `/clock`을 쓴다.
 - ROS2 브리지는 필요한 실행에서만 켠다.
 
-### AMR 주행
+### AGV 주행
 - 지금은 고정 레인 추종이다. Nav2 MPPI는 시험에서 레인을 벗어나 차를 돌린 적이 있다([공정 시나리오](PROCESS_SCENARIO.md)).
-- **2026-12-01 실제 구조 구동 추가(`services/amr/`):** Isaac AMR은 (2026-12-02부터 이 방식만, 설정 없음) `cmd_vel`·`lift_cmd`만 따르고(2026-12-02부터 AMR 토픽은 모두 `/amr_<k>/…`, mission·Nav2는 네임스페이스 `/amr_<k>`, TF도 `/amr_<k>/tf` — `common/amr_topics.py`)(사양 속도·가속 한계, 0.5 s 타임아웃, 안전 라이다·B 인터록은 Isaac 쪽), `services/amr/mission.py`가 같은 `plan.py` 경로를 레인 추종으로 몬다. 위치는 Nav2 map_server + AMCL(지도 + 앞왼쪽 라이다 + 오도메트리), B 정밀 도킹 마지막 0.3 m만 `ground_truth`를 도크 마커 대신 쓴다. Nav2와 mission은 Isaac PC에서 함께 돈다(사용자 결정). 2026-12-01 사용자 결정으로 기본 실행도 이 지도 방식(`CN7_AMR_DRIVE` 기본 `ros`), 예전 내장 경로는 `plan`. 실행법 [amr](../services/amr/README.md).
+- **2026-12-01 실제 구조 구동 추가(`services/amr/`):** Isaac AGV는 (2026-12-02부터 이 방식만, 설정 없음) `cmd_vel`·`lift_cmd`만 따르고(2026-12-02부터 AGV 토픽은 모두 `/amr_<k>/…`, mission·Nav2는 네임스페이스 `/amr_<k>`, TF도 `/amr_<k>/tf` — `common/amr_topics.py`)(사양 속도·가속 한계, 0.5 s 타임아웃, 안전 라이다·B 인터록은 Isaac 쪽), `services/amr/mission.py`가 같은 `plan.py` 경로를 레인 추종으로 몬다. 위치는 Nav2 map_server + AMCL(지도 + 앞왼쪽 라이다 + 오도메트리), B 정밀 도킹 마지막 0.3 m만 `ground_truth`를 도크 마커 대신 쓴다. Nav2와 mission은 Isaac PC에서 함께 돈다(사용자 결정). 2026-12-01 사용자 결정으로 기본 실행도 이 지도 방식(`CN7_AMR_DRIVE` 기본 `ros`), 예전 내장 경로는 `plan`. 실행법 [amr](../services/amr/README.md).
 - 자유 주행(장애물 회피)을 넣을 때:
-  - 역할을 나눈다. Nav2로 정차점 근처까지 가고, 별도 도킹 제어기(레인 추종이나 opennav_docking 류)로 mm 단위 정렬을 한 뒤 클램프를 닫는다. 허브 정렬은 AMR 책임이다(AGENTS.md).
-  - footprint는 적재 여부에 따라 바꾼다. 차체를 실으면 AMR보다 훨씬 크다.
+  - 역할을 나눈다. Nav2로 정차점 근처까지 가고, 별도 도킹 제어기(레인 추종이나 opennav_docking 류)로 mm 단위 정렬을 한 뒤 클램프를 닫는다. 허브 정렬은 AGV 책임이다(AGENTS.md).
+  - footprint는 적재 여부에 따라 바꾼다. 차체를 실으면 AGV보다 훨씬 크다.
   - 라이다는 수와 해상도를 줄이고 주파수를 10 Hz 정도로 낮춘다. RTX 라이다는 GPU 비용이 크다.
   - Nav2와 시퀀서는 가능하면 Isaac과 다른 PC에서 돌린다.
 
 ### 데이터 수집 (DB) — 중앙 PostgreSQL
-- **2026-11-30 바뀜:** 수집은 관제 PC(10.10.0.4)의 collector 노드가 맡는다. 운영 셀 PC(10.10.0.2)가 도메인 177로 내는 레일 셀 토픽(로봇 cmd·state, AMR 상태, `/clock`)에서 실행·단계·바퀴 결과를 만든다. Isaac 안 저장 스레드는 만들지 않았다. 설계 [2026-11-30-cell-data-collector-design](superpowers/specs/2026-11-30-cell-data-collector-design.md), 코드 [collectors](../services/collectors/README.md). 아래 내용 중 표 열·저장 경로는 그 설계가 우선한다.
+- **2026-11-30 바뀜:** 수집은 관제 PC(10.10.0.4)의 collector 노드가 맡는다. 운영 셀 PC(10.10.0.2)가 도메인 177로 내는 레일 셀 토픽(로봇 cmd·state, AGV 상태, `/clock`)에서 실행·단계·바퀴 결과를 만든다. Isaac 안 저장 스레드는 만들지 않았다. 설계 [2026-11-30-cell-data-collector-design](superpowers/specs/2026-11-30-cell-data-collector-design.md), 코드 [collectors](../services/collectors/README.md). 아래 내용 중 표 열·저장 경로는 그 설계가 우선한다.
 - DB는 **관제 PC의 PostgreSQL 하나**로 중앙 관리한다. 모든 Isaac PC가 같은 DB에 쓴다.
 - **물리 루프에서 DB에 직접 쓰지 않는다.** 물리 루프는 큐에 넣기만 하고, Isaac 안의 백그라운드 writer 스레드가 쓴다. 별도 collector 프로세스는 두지 않는다.
 - collector 노드(토픽을 구독해 저장하는 별도 프로세스)는 Isaac 밖 노드(비전, 시퀀서 판단)의 데이터도 같은 DB에 모아야 할 때 추가한다. 이때도 같은 중앙 DB에 쓴다.
@@ -123,7 +123,7 @@ collector→DB·MinIO와 관제 서버←DB(읽기 전용, TCP 5432)는 ROS2가 
 단계 이름:
 - 장착: `approach`, `grip`, `lift`, `pull_in`, `upright`, `align`, `insert`, `release`, `retract`, `return` (GOALS.md 셀 단계표)
 - 체결: 독립 B→C 시험의 [체결 제어 흐름](../data/fasten/README.md#공정과-모듈) 참고
-- AMR: `pick_buffer`, `travel`, `dock_B`, `undock`, `place_buffer`
+- AGV: `pick_buffer`, `travel`, `dock_B`, `undock`, `place_buffer`
 
 ```sql
 -- 중앙 PostgreSQL
@@ -218,7 +218,7 @@ ROS2 토픽
   | `success` | 성공한 장착·체결 단계 | 전부 |
   | `manual` | 사람이 요청할 때(시험·튜닝, ROS 서비스나 토픽으로 트리거) | 필요할 때 |
 
-  `success`는 정상 기준선이 되어 실패 곡선과 비교하거나 이상 탐지·학습에 쓴다. 앞뒤 여유는 기본 2 s(`CN7_REC_PRE_S`·`CN7_REC_POST_S`). 레일 캐리지 이동·AMR 구간은 녹화하지 않는다.
+  `success`는 정상 기준선이 되어 실패 곡선과 비교하거나 이상 탐지·학습에 쓴다. 앞뒤 여유는 기본 2 s(`CN7_REC_PRE_S`·`CN7_REC_POST_S`). 레일 캐리지 이동·AGV 구간은 녹화하지 않는다.
 - 보관 규칙: 실패/디버그/대표 샘플은 길게 유지, 일반 디버그는 MinIO lifecycle로 만료. 파일을 지울 때도 실패 요약(`step_results`, `events`)은 DB에 남길 수 있다.
 - MinIO 접근 정보(endpoint, access key, secret, bucket)는 `.env`/환경변수로 관리하고 저장소에 커밋하지 않는다.
 

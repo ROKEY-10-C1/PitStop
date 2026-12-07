@@ -1,4 +1,4 @@
-# CN7 AMR 휠 조립 셀
+# CN7 AGV 휠 조립 셀
 
 HMGICS 셀 생산 방식을 참고한 Isaac Sim 5.1 물리 환경입니다. 환경은 한 가지 모델로만 동작합니다(켜고 끄는 대체 모델 없음).
 
@@ -16,11 +16,11 @@ HMGICS 셀 생산 방식을 참고한 Isaac Sim 5.1 물리 환경입니다. 환�
 
 | 구분 | 파일 | 용도 |
 |---|---|---|
-| 물리 셀 라이브러리 → **`common/cell/`로 옮김** | `physics`, `cell`, `carrier`, `conveyor`, `station`, `handling`, `gripper`, `corner`, `wheel`, `vehicle`, `layout`, `process`, `physical_data`, `fitment`, `robot`, `sim_util`, `live_params`, `live_robot`, `cell_config` | 레일 셀이 Play 뒤 장착 셀(타이어 공급·픽업·허브·차체·AMR 리프트)을 만들 때 쓴다. 이 폴더의 같은 이름 파일은 호환용 연결이라 `import process`도 그대로 된다. 데이터(`assets/`, `calibration.json`)는 이 폴더에 남는다 |
+| 물리 셀 라이브러리 → **`common/cell/`로 옮김** | `physics`, `cell`, `carrier`, `conveyor`, `station`, `handling`, `gripper`, `corner`, `wheel`, `vehicle`, `layout`, `process`, `physical_data`, `fitment`, `robot`, `sim_util`, `live_params`, `live_robot`, `cell_config` | 레일 셀이 Play 뒤 장착 셀(타이어 공급·픽업·허브·차체·AGV 리프트)을 만들 때 쓴다. 이 폴더의 같은 이름 파일은 호환용 연결이라 `import process`도 그대로 된다. 데이터(`assets/`, `calibration.json`)는 이 폴더에 남는다 |
 | 장면(맵) 생성기 | `build`, `split_scene`, `visuals`, `wheel_geometry`, `cell_motion`, `kmp1500_urdf` | `scene/*.usdc`를 만든다. 실행 중에는 쓰지 않는다. 리플레이 키프레임도 레일 셀 기준이다(B 한 번 도킹, 로봇 루트를 캐리지 위치로 x 이동) |
 | 예전 단독 실행·도구(2026-12-03 삭제, `git show 7dea955^:...`로 확인) | `play`, `launch`, `run.sh`, `record`, `regress`, `check_physics`, `perf`, `handover`; `calibrate`, `capture` | 이 폴더 단독 시험(키프레임 리플레이, 라이브 셀, 회귀·물리 검사, 녹화). 레일 셀은 쓰지 않는다 |
 
-AMR은 B(`process.CELL_DOCK_X`)에 한 번 도킹하고 B 바닥 클램프(`DockClamp_*`)로 잠근다. 정차점은 B와 출차점 둘이다(`layout.stops`). 리플레이(2026-11-30)에서는 장착 캐리지가 P+에서 두 타이어를 집고 전륜을 단 뒤 후륜 타이어를 든 채 P0로 가서 달고, 체결 캐리지는 F에서 전륜 체결 → R로 이동·재장전 → 후륜 체결 → 다음 차 몫 재장전을 한다. 출차와 함께 두 캐리지가 P+·F로 돌아간다. 로봇마다 관절 계획은 캐리지 기준 하나이고(장착은 P+, 체결은 R에서 풂) 캐리지 x 이동만 다르다. 장착 픽업은 P0 시절과 같은 상대 위치(`process.CARRIAGE_PICK_X`, X 2.99)여서 라이브 평벨트 정지점(X 1.89)과 다르다.
+AGV는 B(`process.CELL_DOCK_X`)에 한 번 도킹하고 B 바닥 클램프(`DockClamp_*`)로 잠근다. 정차점은 B와 출차점 둘이다(`layout.stops`). 리플레이(2026-11-30)에서는 장착 캐리지가 P+에서 두 타이어를 집고 전륜을 단 뒤 후륜 타이어를 든 채 P0로 가서 달고, 체결 캐리지는 F에서 전륜 체결 → R로 이동·재장전 → 후륜 체결 → 다음 차 몫 재장전을 한다. 출차와 함께 두 캐리지가 P+·F로 돌아간다. 로봇마다 관절 계획은 캐리지 기준 하나이고(장착은 P+, 체결은 R에서 풂) 캐리지 x 이동만 다르다. 장착 픽업은 P0 시절과 같은 상대 위치(`process.CARRIAGE_PICK_X`, X 2.99)여서 라이브 평벨트 정지점(X 1.89)과 다르다.
 
 ## 실행
 
@@ -29,10 +29,10 @@ cd "$HOME/project"
 ./scene_build/run.sh --wheel-detail --seed 42
 ```
 
-**CN7 | Live PhysX** 창에서 **Play**를 누릅니다. 기본은 주문 한 대의 전체 흐름입니다: AMR이 입고 버퍼 1번 칸의 차 밑으로 들어가 들어 올리고(위치결정 블록 팝업), 통로 끝에서 0°로 돌아 게이트로 가서 게이트 높이로 내린 뒤 도킹합니다(약 71초에 도킹). 게이트부터만 보려면 `--start gate`(차를 실은 채 게이트에서 출발, 약 19초에 도킹)를 붙입니다. `--assembly`는 셀 전체, `--hub-detail`은 허브, `--top`은 상부 카메라를 엽니다. `--seed`를 생략하면 휠의 초기 회전각과 허브 정지 각도·공차를 새로 뽑습니다.
+**CN7 | Live PhysX** 창에서 **Play**를 누릅니다. 기본은 주문 한 대의 전체 흐름입니다: AGV가 입고 버퍼 1번 칸의 차 밑으로 들어가 들어 올리고(위치결정 블록 팝업), 통로 끝에서 0°로 돌아 게이트로 가서 게이트 높이로 내린 뒤 도킹합니다(약 71초에 도킹). 게이트부터만 보려면 `--start gate`(차를 실은 채 게이트에서 출발, 약 19초에 도킹)를 붙입니다. `--assembly`는 셀 전체, `--hub-detail`은 허브, `--top`은 상부 카메라를 엽니다. `--seed`를 생략하면 휠의 초기 회전각과 허브 정지 각도·공차를 새로 뽑습니다.
 
 - 장면은 `map/scene/wheel_cell.usda`(루트)와 영역별 레이어로 나뉩니다. 라이브 실행에서 참조하는 모델과 별도의 키프레임 시연을 담습니다. 나눠서 작업하는 방법은 [`../scene/README.md`](../scene/README.md)를 보세요. `run.sh --replay` 또는 Isaac Sim의 기본 타임라인에서 시연을 재생할 수 있습니다.
-- `output/wheel_cell_physics.usdc`는 강체, 재료, 관절과 초기 자세를 포함합니다. Isaac Sim에서 직접 열면 초기 상태의 물리 실험과 자체 롤러 구동을 볼 수 있습니다. AMR 주행·파지·삽입 명령은 위 라이브 실행에서 작동합니다.
+- `output/wheel_cell_physics.usdc`는 강체, 재료, 관절과 초기 자세를 포함합니다. Isaac Sim에서 직접 열면 초기 상태의 물리 실험과 자체 롤러 구동을 볼 수 있습니다. AGV 주행·파지·삽입 명령은 위 라이브 실행에서 작동합니다.
 - 기본 렌더링은 1080p RTX이며 `--quality cinematic`은 1440p 패스 트레이싱입니다. 실행기의 기본 VRAM 감시 기준은 8 GiB입니다. USD를 옮길 때는 `concrete.png`를 같은 폴더에 둡니다.
 
 ## 적용한 데이터
@@ -44,7 +44,7 @@ cd "$HOME/project"
 | 허브 | PCD 5×114.3 mm, 센터 보어 Ø67.10 mm, M12×1.5는 설계 기준입니다. 파일럿 Ø66.94 mm, 돌출 12 mm, 휠 오프셋 +46 mm, 스터드 돌출 30 mm, 홀 Ø13.4 mm는 실측 전 가정입니다. 이 치수의 보어–파일럿 반경 여유 0.08 mm를 충돌 형상에 그대로 적용했습니다. |
 | 컨베이어 | Interroll EC5000 35 W, 49:1 형식의 Ø50 mm, 튜브 두께 1.5 mm, 정격 2.42 N·m 및 최고 반송 속도 0.37 m/s를 적용했습니다. 롤러는 튜브 질량·관성을 가진 강체로 회전합니다. 속도 제어 이득과 롤러 외피 마찰은 추정값입니다. 가이드 라이너의 동마찰은 UHMW-PE 자료 범위 안에서 0.22를 적용했습니다. [Interroll 데이터시트](https://www.interroll.com/fileadmin/user_upload/Downloads__PDF_/Drives___Controls/DC_Platform/EC5000_Catalog_PDF/EN/EC5000_50mm_IP66_EN.pdf) · [TIVAR 1000 EC 데이터시트](https://www.mcam.com/mam/38052/Nylaplas-PE-TIVAR%C2%AE%201000%20EC%20UHMW-PE_en_US.pdf) |
 | 집는 구역 | V 스토퍼 판은 UHMW, 120°, 완충 스프링 40 N/mm(추정). 구역 롤러 0.32 m/s, S1 이후 0.08 m/s. 센터링 암은 공압 150 N(추정), 리프트 바 0.1 m/s. 상부 카메라는 D455(1.93 mm 렌즈) 기준입니다. |
-| AMR·승강 | KUKA KMP 1500 omniMove의 차대 711 kg, 리프트 144 kg, 정격 적재 1,500 kg, 직진 1 m/s, 횡주행 0.56 m/s, 승강 0.05 m/s를 기준으로 설정했습니다. 차체는 고무 지지 패드와 위치결정 블록 위에 놓여 하중을 전달합니다. 이동은 제한된 등가 추진력으로 계산합니다. 메카넘 롤러별 미끄러짐과 배터리·모터 전달계는 생략했습니다. [KUKA 사양서](https://www.kuka.com/-/media/kuka-downloads/files/87f2706ce77c4318877932fb36f6002d/kuka_kmp1500_en.pdf?hash=90820FB7DA3F2999B45EFC28EF98A626&rev=c434eb6522c4445e8b65c5e1fdde221c) |
+| AGV·승강 | KUKA KMP 1500 omniMove의 차대 711 kg, 리프트 144 kg, 정격 적재 1,500 kg, 직진 1 m/s, 횡주행 0.56 m/s, 승강 0.05 m/s를 기준으로 설정했습니다. 차체는 고무 지지 패드와 위치결정 블록 위에 놓여 하중을 전달합니다. 이동은 제한된 등가 추진력으로 계산합니다. 메카넘 롤러별 미끄러짐과 배터리·모터 전달계는 생략했습니다. [KUKA 사양서](https://www.kuka.com/-/media/kuka-downloads/files/87f2706ce77c4318877932fb36f6002d/kuka_kmp1500_en.pdf?hash=90820FB7DA3F2999B45EFC28EF98A626&rev=c434eb6522c4445e8b65c5e1fdde221c) |
 | 로봇·툴 | 장착·체결 모두 고정식 Kawasaki RS080N(좌우 각 1대, 가반하중 80 kg)입니다. URDF·링크 메시는 [`data/fasten/assets/`](../data/fasten/assets/)(Kawasaki `khi_robot` `678dd3f`, 링크 질량 합 약 555 kg)를 씁니다. 장착 공구는 SCHUNK PHL-W 63-080-S(18.7 kg, [`isaac/cell_runtime/mount/params.py`](../isaac/cell_runtime/mount/params.py)), 체결 공구는 초기 실험에서 설계한 컴팩트 5축 헤드(플랜지~소켓 끝 235 mm, `b5e5e373`의 `map_fasten/README.md`)이고, 설계 기준 사양은 QST50-150CT 5축([`HANDOVER.md`](HANDOVER.md))입니다. 라이브 물리의 로봇 모델은 아직 RS080N으로 옮기지 않았습니다. |
 
 ### 차체 PhysX 설정 (라이브 셀)
@@ -96,7 +96,7 @@ cd "$HOME/project"
 | 리프트 테이블 판, 지상고, 바퀴 질량 | 1.50 × 0.60 × 0.03 m (상부 셸 안), 40 mm, 20 kg | 사양서에 없음 → 추정 |
 | 속도 (주석) | 직진 1 m/s, 대각·횡 0.56 m/s | 사양서 "Velocity straight ahead", "Velocity diagonally and sideways" |
 
-출처: KUKA, *KMP 1500* 제품 사양서(영문, © 2022), 2026-11-26 확인. [PDF](https://www.kuka.com/-/media/kuka-downloads/files/87f2706ce77c4318877932fb36f6002d/kuka_kmp1500_en.pdf?hash=90820FB7DA3F2999B45EFC28EF98A626&rev=c434eb6522c4445e8b65c5e1fdde221c) — 같은 사양서가 위 "AMR·승강" 행의 출처입니다. 사양서에는 치수 도면과 CAD 데이터가 없습니다.
+출처: KUKA, *KMP 1500* 제품 사양서(영문, © 2022), 2026-11-26 확인. [PDF](https://www.kuka.com/-/media/kuka-downloads/files/87f2706ce77c4318877932fb36f6002d/kuka_kmp1500_en.pdf?hash=90820FB7DA3F2999B45EFC28EF98A626&rev=c434eb6522c4445e8b65c5e1fdde221c) — 같은 사양서가 위 "AGV·승강" 행의 출처입니다. 사양서에는 치수 도면과 CAD 데이터가 없습니다.
 
 센서 출처 (2026-11-26 확인):
 - SICK, *S30B-2011BA* (S300 Standard) 데이터시트, 시트 날짜 2026-10-10. [PDF](https://www.sick.com/media/pdf/5/45/845/dataSheet_S30B-2011BA_1026820_en.pdf) — "Scanning angle 270°", "Angular resolution 0.5°", "Response time 80 ms", "Distance measuring range 30 m", "Dimensions 102 mm x 152 mm x 106 mm", "Weight 1.2 kg"

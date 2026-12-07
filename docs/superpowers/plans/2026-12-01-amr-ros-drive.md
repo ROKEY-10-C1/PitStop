@@ -1,8 +1,8 @@
-# AMR ROS 구동 Implementation Plan
+# AGV ROS 구동 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Isaac AMR을 `/cmd_vel`·`/amr/lift_cmd`로 움직이고, Isaac PC의 Nav2 AMCL(지도+라이다+오도메트리)로 위치를 추정하는 `mission.py`가 레일 셀 공정 경로를 레인 추종으로 몰게 한다.
+**Goal:** Isaac AGV를 `/cmd_vel`·`/amr/lift_cmd`로 움직이고, Isaac PC의 Nav2 AMCL(지도+라이다+오도메트리)로 위치를 추정하는 `mission.py`가 레일 셀 공정 경로를 레인 추종으로 몰게 한다.
 
 **Architecture:** `cell_runtime`에 `drive="ros"` 모드를 더해 Amr가 차량 제어기(cmd_vel 적분·리프트·안전 배율·인터록)만 맡는다. 지금 git 제외인 `amr_part/`의 mission 관련 파일을 새 추적 폴더 `amr_nav/`로 옮기고, 경로는 `omnigraph/cell_runtime/plan.make_plan()` 하나에서 만든다. Nav2는 `localization_launch.py`(map_server + AMCL)만 쓴다.
 
@@ -18,13 +18,13 @@
 - 속도 한계: 앞뒤 1.0 m/s, 옆 0.56 m/s, yaw 0.20 rad/s, 가속 0.25 m/s²(route["speed"] 값 그대로). cmd_vel 0.5 s 타임아웃 뒤 정지.
 - 리프트 값의 단위는 route["lift"]와 같은 lift_joint m(entry 0 기준).
 - 도메인 177. Isaac 내장 ROS와 시스템 ROS(`ros_set`)는 다른 터미널.
-- 장면·배치는 바꾸지 않는다. AMR 여러 대(`amr2.py`)는 ros 모드에서 끈다.
+- 장면·배치는 바꾸지 않는다. AGV 여러 대(`amr2.py`)는 ros 모드에서 끈다.
 - 커밋 메시지: `feat:`/`fix:`/`docs:` + 한국어 문장, 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. 다른 세션의 미커밋 변경(`carrier.py`, `cell.py`, `check_physics.py`, `vision_fasten.py` 등)은 커밋에 섞지 않는다(파일 지정 `git add`).
 
 ## Review Focus
 
-1. mission이 죽거나 cmd_vel이 끊김 → Isaac AMR은 0.5 s 안에 선다. (Task 1 `test_drive_timeout_stops`)
-2. B 도킹 중 셀 인터록이 안 됨(로봇 팔이 차 옆) → mission이 출발 명령을 보내도 Isaac AMR은 B에서 움직이지 않는다. (Task 2 Isaac 확인 단계)
+1. mission이 죽거나 cmd_vel이 끊김 → Isaac AGV는 0.5 s 안에 선다. (Task 1 `test_drive_timeout_stops`)
+2. B 도킹 중 셀 인터록이 안 됨(로봇 팔이 차 옆) → mission이 출발 명령을 보내도 Isaac AGV는 B에서 움직이지 않는다. (Task 2 Isaac 확인 단계)
 3. 리프트 명령과 이동이 겹침(차를 덜 올린 채 출발) → mission은 리프트 목표에 Isaac이 닿을 때까지(`/amr/lift`) 다음 이동을 보내지 않는다. (Task 3 `test_steps_lift_before_move`, Task 4 확인)
 4. AMCL 초기 위치가 없음 → mission이 시작할 때 `initialpose`를 Isaac의 시작 자세로 낸다(기존 `startup()` 동작 유지). (Task 5 확인)
 5. 사람이 통로에 섬 → mission이 계속 cmd_vel을 보내도 Isaac 안전 배율이 감속·정지한다. (Task 2 Isaac 확인 단계)
@@ -167,7 +167,7 @@ def test_steps_lift_before_move():
 - Produces: 노드 파라미터 `config`(기본 `<repo>/scene/cell_runtime.json`), `dock_marker_topic`(기본 `/ground_truth`), `dock_marker_radius`(기본 0.3 m), `amr_id`. 발행 `/cmd_vel`, `/amr/lift_cmd`(목표 lift 값 한 번), `/amr/safety_field`(latched), `/amr/state`, `/amr/dock_pose`, `/amr/work_station`, `amr/status`. 구독 `/amr/lift`(Isaac 리프트 위치, String), `/wheel_cell/amr_release`, `/cell/estop`.
 
 - [ ] **Step 1: 복사** — 위 파일을 `amr_nav/`로 복사(원본은 그대로 둔다). Gazebo·`route.py`·`gz_*`·`fake_amr.py`는 옮기지 않는다.
-- [ ] **Step 2: 경로 교체** — `from route import ...`와 `make_plan`·`legs`·`STOPS`·`LIFTS`·`route_markers`를 지운다. `prepare()`는 `mission_steps(load_route(config), task)`; 칸 번호는 1만 받는다(`in_slot`·`out_slot`가 1이 아니면 `Reject`, AMR 여러 대는 맨 마지막). `wait_for_release`의 정차점은 `route["stops"]["B"]`. 경로 표시는 단계 목표를 잇는 LINE_STRIP 하나.
+- [ ] **Step 2: 경로 교체** — `from route import ...`와 `make_plan`·`legs`·`STOPS`·`LIFTS`·`route_markers`를 지운다. `prepare()`는 `mission_steps(load_route(config), task)`; 칸 번호는 1만 받는다(`in_slot`·`out_slot`가 1이 아니면 `Reject`, AGV 여러 대는 맨 마지막). `wait_for_release`의 정차점은 `route["stops"]["B"]`. 경로 표시는 단계 목표를 잇는 LINE_STRIP 하나.
 - [ ] **Step 3: 단계 실행** — `kind "lift"`면 이동 없이 `move_lift`; 단계 시작마다 `/amr/safety_field`에 `field`. `move_lift(target)`는 `/amr/lift_cmd`로 목표를 한 번 내고 `/amr/lift` 값이 목표에서 1 mm 안에 들 때까지 기다린다(내부 적분 제거). `station:B` → `/amr/dock_pose`(그때 자세) → `/amr/state docked` → `/amr/work_station`.
 - [ ] **Step 4: 위치 소스** — `pose()`는 AMCL(`map→base_link`). `dock()` 안에서만, AMCL 자세가 도크에서 `dock_marker_radius` 안이면 `dock_marker_topic`(Odometry) 값을 쓴다(도크 마커 대신). `pose_topic` 파라미터는 비교 시험용으로 남긴다.
 - [ ] **Step 5: 정적 확인** — Isaac PC: `source /opt/ros/jazzy/setup.bash && cd ~/cn7_build_claude/amr_nav/ws && colcon build` 성공, `python3 -m py_compile amr_nav/*.py`.
@@ -193,13 +193,13 @@ def test_steps_lift_before_move():
 
 **Files:**
 - Create: `amr_nav/README.md`, `amr_nav/run_cycle.sh`
-- Modify: `omnigraph/README.md`(ros 구동 절), `docs/RUNTIME_STRATEGY.md` "AMR 주행"(레인 추종 + AMCL 채택, 2026-12-01), `docs/PROCESS_SCENARIO.md`(AMR 구동 한 줄), `AGENTS.md`(공통 시나리오 요약이 바뀌면)
+- Modify: `omnigraph/README.md`(ros 구동 절), `docs/RUNTIME_STRATEGY.md` "AGV 주행"(레인 추종 + AMCL 채택, 2026-12-01), `docs/PROCESS_SCENARIO.md`(AGV 구동 한 줄), `AGENTS.md`(공통 시나리오 요약이 바뀌면)
 
 **Interfaces:**
 - Consumes: Task 2~5 전부, `omnigraph/tools/cell_sequencer.sh`.
 
 - [ ] **Step 1: `run_cycle.sh`** — Isaac PC에서: (1) `CN7_AMR_DRIVE=ros` 빌드·헤드리스 Play, (2) `ros_set` 터미널에서 localization launch(rviz:=false), (3) `mission.py`, (4) `cell_sequencer.sh`, (5) `amr_task.py bring` → 성공 뒤 `discharge`. 로그는 `~/cn7_build_claude/logs/amr_ros_<시각>/`에.
 - [ ] **Step 2: 실행·판정** — `/amr/state`가 `picked → docked → undocked → placed → charging` 순, `cell_sequencer` 성공 종료, 리플레이와 같게 차가 출고 칸 1에 남음. B 도킹 오차(`dock` 결과)가 2 mm·0.1° 안. 사이클 시간을 기록하고 내장 구동 기준(`rail-cycle-baseline`, B 허가 109.3 s)과 비교.
-- [ ] **Step 3: 화면 확인** — GUI(`isaac`)로 한 번 띄워 AMR이 가감속하며 통로를 따르는 것을 캡처해 사용자에게 보인다.
+- [ ] **Step 3: 화면 확인** — GUI(`isaac`)로 한 번 띄워 AGV가 가감속하며 통로를 따르는 것을 캡처해 사용자에게 보인다.
 - [ ] **Step 4: 문서** — 실행법은 `amr_nav/README.md`, 결과·미검증 항목은 `docs/PROGRESS.md`에 한 줄.
 - [ ] **Step 5: 커밋** — `feat: AMR이 Nav2 위치 추정과 레인 추종으로 레일 셀 한 사이클을 돈다`

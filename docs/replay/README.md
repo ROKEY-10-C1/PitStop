@@ -8,7 +8,7 @@
 ```bash
 # 터미널 1: 녹화하며 시뮬레이션 → 공정 끝(충전 칸 주차)에 이 폴더에 <날짜-시각>.npz로 저장하고 바로 실시간 재생(반복)
 CN7_RECORD=1 CN7_ROS_DOMAIN=103 ./isaac/run.sh --build --gui --play
-# 터미널 2: AMR 노드, 시퀀서, 주문 실행
+# 터미널 2: AGV 노드, 시퀀서, 주문 실행
 CN7_ROS_DOMAIN=103 ./services/amr/run_cycle.sh --nodes-only
 ```
 
@@ -34,7 +34,7 @@ CN7_ROS_DOMAIN=103 ./isaac/run.sh --build --gui --play --replay-file docs/replay
 | 키 | 내용 |
 |---|---|
 | `t` | 시뮬 시각(N, 30 Hz) |
-| `paths`, `mats` | 강체·관절 링크(PhysX 자세)와 AMR·차(USD)의 경로, World 행렬(N, P, 4, 4, 없으면 NaN) |
+| `paths`, `mats` | 강체·관절 링크(PhysX 자세)와 AGV·차(USD)의 경로, World 행렬(N, P, 4, 4, 없으면 NaN) |
 | `vpaths`, `vis` | 공정 중 숨기고 보이는 prim(바퀴·차·바퀴 사본), 1 보임 / 0 숨김 / 255 없음 |
 | `meta` | 녹화 설정(JSON) |
 | `ui` | 센서 창 상태, 텍스트 및 체결 판정 프레임(JPEG, 중복 저장 생략) |

@@ -18,13 +18,13 @@
 | RGB-D 원본, 카메라 파라미터, 허브 참값 | `03_vision/recordings/standard/{wheel,bare}/hub-*/` | `frame-*.npz`의 `rgb`, `depth_m`. `recording.json`의 `intrinsics`, `hub_trajectory`. 캡처는 `03_vision/recordings/frame-check/20261202-102820/{wheel,bare}.png` |
 | 비전 합의·재관측, 깊이 재검출 전후, 실패 프레임 | `02_fasten_bench/*vision-ab/{baseline,recovery}/`, `02_fasten_bench/*hub-lock-vision/`, `03_vision/live_fail/` | `runs.jsonl`의 `corners.*.{frames,vision_trace,result,message}`, `vision_fail/*.npz`, `vision_recovered/*.npz`, `meta.json`, `isaac.log` |
 | 고정 캐리지 자세 후보의 시간·관절 이동량·간격 | `04_fixed_carriage/` | `experiment_results.csv`의 `id`, `repeat`, `success`, `sim_s`, `joint_travel_deg`, `seat_error_mm`, `min_lane_clearance_mm`, `phase_s`. 후보 설정은 `checkpoint.jsonl`, `search_plan.json`, `optimized_config.json` |
-| 통합 셀 4륜 체결·재장전, 공정 결과 및 AMR 경로 | `05_integrated/amr_logs/dockfix_2.out`와 `05_integrated/amr_logs/dockfix_2/` | stdout의 `RESULT`에서 `end`, `sim_s`, `wall_s`, `wheels`, `fasten`. `isaac.log`에서 설비 시드, `seat_error_mm`, `attached_nuts`, `nut_drift_mm`, `loaded_nuts`. `lane_trace.jsonl`, `sequencer.log`, `task.log`, `mission.log`, `nav2.log` |
+| 통합 셀 4륜 체결·재장전, 공정 결과 및 AGV 경로 | `05_integrated/amr_logs/dockfix_2.out`와 `05_integrated/amr_logs/dockfix_2/` | stdout의 `RESULT`에서 `end`, `sim_s`, `wall_s`, `wheels`, `fasten`. `isaac.log`에서 설비 시드, `seat_error_mm`, `attached_nuts`, `nut_drift_mm`, `loaded_nuts`. `lane_trace.jsonl`, `sequencer.log`, `task.log`, `mission.log`, `nav2.log` |
 | 이전 통합 시험 로그·화면과 리플레이 | `05_integrated/{archives,home_logs,rail,plant,tmp}/`, `06_media/`, `07_recovered_tmp/` | 이전 stdout·ROS 로그·plant 이벤트, 셀 캡처 PNG/GIF, 녹화 WEBM과 리플레이 NPZ·SQLite |
 
 ### 수집 전 원본과 이후 실행 로그
 
 - 체결 반복 시험의 신규 결과는 `wheel_fasten_sim/bench/results/`에 남긴다. 이전 체결 시험 저장소와 결과는 `/home/rokey/cn7_fasten_archive/cn7_fasten_bench/`에 보관했다(마지막 커밋 `e191370`, 로컬 미추적 결과 포함). RGB-D `/home/rokey/cn7-vision-recordings/`, 비전 실패 `isaac/output/vision_fail/`(예전 `~/cn7_vision_fail/`), 고정 캐리지 `/home/rokey/cn7_opt/wheel_fasten_sim/optimization/results/`.
-- AMR 및 통합 로그 `isaac/output/cycle_logs/`(12/04에 `~/cn7_amr_logs/`에서 옮김). 새 사이클은 `services/amr/run_cycle.sh`가 `CN7_AMR_LOG` 또는 기본 `isaac/output/cycle_logs/cycle_<시각>/`에 남긴다. OmniGraph 설비 이벤트는 `CN7_OUT_DIR/plant/events.jsonl`을 우선 확인한다. 임시 진단은 `/tmp/cn7-*`, ROS2 노드 로그는 `/home/rokey/.ros/log/`에 남을 수 있다.
+- AGV 및 통합 로그 `isaac/output/cycle_logs/`(12/04에 `~/cn7_amr_logs/`에서 옮김). 새 사이클은 `services/amr/run_cycle.sh`가 `CN7_AMR_LOG` 또는 기본 `isaac/output/cycle_logs/cycle_<시각>/`에 남긴다. OmniGraph 설비 이벤트는 `CN7_OUT_DIR/plant/events.jsonl`을 우선 확인한다. 임시 진단은 `/tmp/cn7-*`, ROS2 노드 로그는 `/home/rokey/.ros/log/`에 남을 수 있다.
 - 과거 묶음 `/home/rokey/cn7_logs.tar.gz`, `/home/rokey/cn7_amr_logs_1202.tar.gz`, `/home/rokey/rail_runs.tgz`. 각 묶음은 `raw/05_integrated/archives/`에도 있다.
 - 중앙 수집기 기록은 [실행·수집 문서](RUNTIME_STRATEGY.md)의 PostgreSQL `runs`, `step_results`, `wheel_results`, `events`를 확인한다. 원본 MCAP 위치는 `recordings.bucket`과 `recordings.object_key`로 찾는다. 중앙 저장소의 실제 보유 파일은 이번 로컬 회수에서 확인하지 않았다.
 
@@ -50,7 +50,7 @@
 
 ## 2026-12-02 공유 ZIP 정리
 
-- 빈 로그와 내용이 같은 AMR 로그의 여분을 공유본에서 제외했다. 실행별 시드와 촬영 메타데이터는 해당 조건에 남겼다. ZIP 안의 `ZIP_EXCLUDED.jsonl`에 제외 사유와 동일 로그가 있는 경로를 기록했다. `FILE_INDEX.jsonl`과 `RUN_INDEX.jsonl`은 전체 원본의 인덱스다.
+- 빈 로그와 내용이 같은 AGV 로그의 여분을 공유본에서 제외했다. 실행별 시드와 촬영 메타데이터는 해당 조건에 남겼다. ZIP 안의 `ZIP_EXCLUDED.jsonl`에 제외 사유와 동일 로그가 있는 경로를 기록했다. `FILE_INDEX.jsonl`과 `RUN_INDEX.jsonl`은 전체 원본의 인덱스다.
 - 영상과 자세 기록의 시점 차이가 확인된 초기 640×480 촬영과 그 비교 CSV는 전체 원본에 보관했다. 발표의 비전 정량 비교에는 `raw/03_vision/recordings/standard/`의 휠 장착·미장착 CSV를 사용한다. 검출·체결 실패와 재관측 로그는 공유본에 포함했다.
 
 ## 2026-12-02 현재 통합 셀 계측
@@ -58,7 +58,7 @@
 - 이후 통합 실행의 원본은 `raw/08_current_integrated/<실행>/`에 둔다. `meta.json`에 기준 커밋과 설정, `instrumentation.patch`에 실행 전 계측 변경, `mount-config.json`과 `cell-runtime.json`에 설정 사본을 남긴다.
 - `fasten.jsonl`의 `plant`, `job_requested`, `controller_state`, `vision`, `job_result`에서 시드·로봇·코너별 시도·성공/실패를 확인한다. `sim_s`는 설비가 시작한 뒤의 물리 시간이다. `isaac.log`와 `result.json`은 전체 실행의 종료 판정과 함께 확인한다.
 - 5축 동시 구동은 `fasten.jsonl`의 `spindle_sample`에서 코너별 `phase_s`, `command_deg_s`, `turns`, `axial_feed_error_mm`를 확인한다. 배열은 스핀들 0–4 순서다. `turns`는 관측 회전량이며 속도 명령은 `command_deg_s`다. `cell_phase`에 B 도킹 시점을 기록하고, `timeline_s`는 전체 실행의 `RESULT.sim_s`와 같은 Isaac 타임라인을 사용한다.
-- `20261202-193020-5iVp0x` (`730ada2`, 시드 `1350363886`): AMR은 B 도킹까지 완료했다. `sequencer.log`의 FL 집기 `fail:vision` 이후 출고 대기가 시간 초과됐다. `fasten.jsonl`에는 설비 시드와 체결 로봇의 초기 상태 두 건이 있다. 체결 요청과 Isaac 최종 `RESULT`는 기록되지 않았다.
+- `20261202-193020-5iVp0x` (`730ada2`, 시드 `1350363886`): AGV는 B 도킹까지 완료했다. `sequencer.log`의 FL 집기 `fail:vision` 이후 출고 대기가 시간 초과됐다. `fasten.jsonl`에는 설비 시드와 체결 로봇의 초기 상태 두 건이 있다. 체결 요청과 Isaac 최종 `RESULT`는 기록되지 않았다.
 - `20261202-195834-GHT3eT` (`e67008f`, 같은 시드): 별도 작업 트리에 로컬 RS080N 장착 자산이 없어 설비 생성 중 종료됐다. 실패 원인과 초기 기록은 해당 실행 폴더의 `result.json`, `isaac.log`, `fasten.jsonl`에 있다.
 - `20261202-204451-rcdOXt` (`f14ee3c`, 같은 시드): 새 `bring` 요청이 기존 `discharge` 시간 초과 상태 때문에 거절됐다. `task.log`에 거절 사유, `fasten.jsonl`에 초기 상태와 체결 요청 두 건만 기록됐다.
 - `20261202-210349-uR90Qd` (`f14ee3c` + 계측 패치, 시드 `1350363886`, ROS 도메인 197): 4륜 체결과 좌우 재장전 모두 `done`. `fasten.jsonl`에 비전 시도 4건, 스핀들 샘플 540건, 작업 판정 6건을 확보했다. 21:24에 요청에 따라 중단했다(종료 코드 143). 전체 사이클 최종 `RESULT`는 기록되지 않았으므로 전체 복귀 시간의 근거로 사용하지 않는다. `result.json`과 상위 인덱스에 종료 기록을 보관했다.

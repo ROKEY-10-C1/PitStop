@@ -31,12 +31,12 @@ q "select source, code, count(*) from events where run_id::text like '$RUN%' gro
 - `runs`: `result = ok`, `ended_at` 있음, `order_id = CN7-001`, `counts`와 실제 줄 수가 같다.
 - `step_results` 156줄 안팎: `amr`(inbound·cell_work·outbound·return 각 1), 체결 `tighten`·`reload`, 장착 `pick·stage·transfer·align·insert·release·home·judge`, 레일 `P+:move`·체결 `F:move`/`R:move`.
 - `wheel_results` 4줄: FL·FR·RL·RR 모두 `mounted = t`, `fastened = t`.
-- `events`: AMR 상태(`picked`·`docked`·`undocked`·`placed`·`charging`)와 `work_station`, `safety_*`.
+- `events`: AGV 상태(`picked`·`docked`·`undocked`·`placed`·`charging`)와 `work_station`, `safety_*`.
 - 알려진 것: 장착 `prepare`가 약 50번 기록되고 전륜 `retries`가 46~50이다(3a 이전에도 같음, 원인은 미조사).
 
 ## 판정
 
 - 실행이 `aborted`이거나 `ended_at` 없음 → 시험이 중간에 끝났거나 collector가 `charging`을 못 받았다(토픽 이름·도메인을 의심).
-- AMR 이벤트가 없다 → collector가 옛 토픽(`/amr/…`)으로 떠 있다.
+- AGV 이벤트가 없다 → collector가 옛 토픽(`/amr/…`)으로 떠 있다.
 - 표 줄 수가 `runs.counts`와 다르다 → 업로드·쓰기 지연 가능, 몇 초 뒤 다시 조회한다.
 - 결과는 표 몇 줄과 판정 한두 문장으로 보고한다(조회 출력 전체를 붙이지 않는다).

@@ -15,14 +15,14 @@ OmniGraph 셀(`omnigraph/`)의 로봇 칸 4개가 모두 가짜 로봇이다. �
 ## 비목표
 - 실제 장착 로봇(`MountSide`) 이식. 장착 칸은 가짜 로봇으로 두고, 후륜 가조립은 기존 체결 시험과 같은
   모사(`FastenCell.mount_rear`)로 만든다.
-- 차 여러 대 연속 처리. AMR 경로는 지금처럼 1대 1사이클이다.
+- 차 여러 대 연속 처리. AGV 경로는 지금처럼 1대 1사이클이다.
 - 중앙 관제 인터페이스 정의.
 
 ## 방법 비교 (선택: 1)
-1. **B~C 구간만 물리 설비로 교대 (선택)** — `wheel_fasten.usda`의 물리 AMR·리프트·차·허브·휠·로봇·매거진을
-   장면에 겹치고, AMR이 B에 도착하면 보이는 차를 물리 차로 바꾼다. B→C는 검증된 힘 구동(`drive_deck`)으로
-   움직이고, C에서 언도크할 때 다시 운동학 AMR로 바꾼다. 체결 시험에서 검증한 조건이 그대로 유지된다.
-2. 물리 AMR이 전체 경로를 따라감 — 입고·출고까지 물리 차가 실려야 해서 적재 검증 범위가 커진다.
+1. **B~C 구간만 물리 설비로 교대 (선택)** — `wheel_fasten.usda`의 물리 AGV·리프트·차·허브·휠·로봇·매거진을
+   장면에 겹치고, AGV가 B에 도착하면 보이는 차를 물리 차로 바꾼다. B→C는 검증된 힘 구동(`drive_deck`)으로
+   움직이고, C에서 언도크할 때 다시 운동학 AGV로 바꾼다. 체결 시험에서 검증한 조건이 그대로 유지된다.
+2. 물리 AGV가 전체 경로를 따라감 — 입고·출고까지 물리 차가 실려야 해서 적재 검증 범위가 커진다.
 3. 장면에 체결 설비를 새로 생성 — 검증된 USD를 다시 만들어야 해서 정밀도 재검증이 필요하다.
 
 ## 구성
@@ -34,8 +34,8 @@ OmniGraph 셀(`omnigraph/`)의 로봇 칸 4개가 모두 가짜 로봇이다. �
     적재 상대 위치 검사, C 도착 확인. 로직은 `FastenCell` 메서드를 그대로 쓴다.
   - `FastenRobot(RobotSlot)`: `<corner>:tighten` → `request_fasten`, `<corner>:reload` → `request_reload`.
     컨트롤러 `DONE`이면 `done`, `FAILED`면 `fail:<사유>`.
-- `amr.py`: B 정차 시 설비 활성화(`docked_b`), B→C는 설비가 구동하고 AMR 자세는 물리 AMR을 따른다.
-  C에서 언도크할 때 운동학 AMR로 되돌리고 차의 Fitted 휠·너트를 보인다.
+- `amr.py`: B 정차 시 설비 활성화(`docked_b`), B→C는 설비가 구동하고 AGV 자세는 물리 AGV를 따른다.
+  C에서 언도크할 때 운동학 AGV로 되돌리고 차의 Fitted 휠·너트를 보인다.
 - 인터록(시뮬레이터 내부, 외부 허가와 별개): B 출발은 전륜 체결 완료(또는 재장전 중)와 후륜 가조립 유지 확인 후,
   C 출발은 후륜 체결 완료와 로봇 후퇴 후. 조건이 안 되면 허가가 와도 기다린다.
 - 런타임 USD 변경은 session 레이어에만 쓴다. Stop하면 session을 비우고 설비·컨트롤러를 새로 만든다.
@@ -84,7 +84,7 @@ standalone `wheel_mount_sim/mount_control.py --fasten`(고정 셀, seed 1·2 성
 - 설비(`cell_runtime/plant.py` `CellPlant`): 첫 물리 스텝에 예약해 다음 앱 업데이트(물리 스텝 밖)에서 `physics.Cell`을 session 아래
   live 레이어에 만든다(`wheel_cell/play.py` 라이브 모드와 같은 방식). 몇 스텝 뒤 텐서 뷰·`MountSide` 2대·`FastenController` 2대를 만든다.
   `mount_control.CellEnv`에 장면을 열지 않고 타임라인 스텝을 쓰는 붙이기 모드(`stage=`, `bind()`, `graph_step()`)를 더했다.
-- AMR 교대: A 도킹 때 보이는 AMR·차 → 물리 차(A에 주차해 둔 것). A→B·B→C는 `car_move` + `car_align`. C 언도크 때 되돌린다.
+- AGV 교대: A 도킹 때 보이는 AGV·차 → 물리 차(A에 주차해 둔 것). A→B·B→C는 `car_move` + `car_align`. C 언도크 때 되돌린다.
 - 로봇 칸 4개 모두 실제: 장착 `<wheel>:<step>`(prepare … judge, 허브 쪽 단계는 그 바퀴 정차점에서만), 체결 `tighten`(전륜 B, 후륜 C),
   `reload`(C에서만).
 - 인터록: A 출발 = FL·FR mounted, B 출발 = RL·RR mounted + 전륜 체결 완료, C 출발 = 후륜 체결 완료. A·B 출발 전 휠-허브 간격 10 mm 이하.

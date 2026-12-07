@@ -1,6 +1,6 @@
 # 통합 셀 시험 명령 (복붙용)
 
-Isaac은 Isaac PC(10.10.0.2), AMR 쪽은 이 PC(10.10.0.4)에서 따로 띄운다.
+Isaac은 Isaac PC(10.10.0.2), AGV 쪽은 이 PC(10.10.0.4)에서 따로 띄운다.
 ROS 도메인은 103이다(바꾸려면 `services/set_domain.sh <번호>`).
 
 ## 1. Isaac PC (10.10.0.2) — Isaac 띄우기
@@ -11,7 +11,7 @@ isaac/run.sh --build --gui --play
 ```
 Play까지 올라온 것(FPS 로그)을 확인한 뒤 2번을 실행한다.
 
-## 2. 이 PC (10.10.0.4) — AMR 쪽 노드만 띄우기
+## 2. 이 PC (10.10.0.4) — AGV 쪽 노드만 띄우기
 ```bash
 cd ~/project/cn7-map
 services/amr/run_cycle.sh --nodes-only --wait
@@ -36,8 +36,8 @@ python3 services/amr/amr_task.py auto --in-slot 1
 | 순서 | 노드 | 명령 |
 |---|---|---|
 | 1 | 셀 (Isaac) | `isaac/run.sh --build --gui --play` |
-| 2 | AMR 위치 추정 (지도·AMCL) | `source services/amr/ws/install/setup.bash && ros2 launch services/amr/launch/localization.launch.py namespace:=amr_1` |
-| 3 | AMR 미션 | `python3 services/amr/mission.py --ros-args -r __ns:=/amr_1 -r /tf:=tf -r /tf_static:=tf_static -p use_sim_time:=true` |
+| 2 | AGV 위치 추정 (지도·AMCL) | `source services/amr/ws/install/setup.bash && ros2 launch services/amr/launch/localization.launch.py namespace:=amr_1` |
+| 3 | AGV 미션 | `python3 services/amr/mission.py --ros-args -r __ns:=/amr_1 -r /tf:=tf -r /tf_static:=tf_static -p use_sim_time:=true` |
 | 3 | 셀 시퀀서 | `isaac/tools/cell_sequencer.sh` |
 | 4 | 작업 보내기 (차 한 대) | `python3 services/amr/amr_task.py auto --in-slot 1` |
 | 언제든 | 장착·체결 비전 | `services/vision/vision_service/run_vision.sh` |
@@ -57,6 +57,6 @@ ros2 topic list | grep tire_inspection
 
 ## 시험 후 정리
 ```bash
-# 2번 터미널에서 Ctrl+C (AMR 노드 종료)
+# 2번 터미널에서 Ctrl+C (AGV 노드 종료)
 # Isaac은 창을 닫고, 다음 시험은 1번부터 다시
 ```

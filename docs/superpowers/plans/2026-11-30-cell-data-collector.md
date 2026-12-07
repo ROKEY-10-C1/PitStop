@@ -4,7 +4,7 @@
 
 > **2026-11-30 단순화(사용자):** 실제 구현은 `collectors/`(derive·db·collector·fake_run). collector가 DB와 같은 PC라 Task 2~4(outbox·sink·flusher)는 만들지 않고 바로 쓴다. 아래는 원래 계획 기록.
 
-**Goal:** ROS2 도메인 102(운영 PC 10.10.0.2)의 레일 셀 토픽(로봇 명령·상태, AMR 상태, `/clock`)을 구독해 실행·단계·바퀴 결과를 만들고, 로컬 임시 저장(SQLite)을 거쳐 중앙 PostgreSQL(`cell`)에 빠짐·중복 없이 쌓는 collector를 만든다.
+**Goal:** ROS2 도메인 102(운영 PC 10.10.0.2)의 레일 셀 토픽(로봇 명령·상태, AGV 상태, `/clock`)을 구독해 실행·단계·바퀴 결과를 만들고, 로컬 임시 저장(SQLite)을 거쳐 중앙 PostgreSQL(`cell`)에 빠짐·중복 없이 쌓는 collector를 만든다.
 
 **Architecture:** 순수 부분(메시지 검사 `messages.py`, 임시 저장 `outbox.py`, 전송 반복 `flusher.py`)과 바깥 연결(PostgreSQL `sink.py`, rclpy 노드 `collector.py`)을 나눈다. 순수 부분은 ROS·DB 없이 시험하고, sink는 실제 DB의 시험용 스키마에서 시험한다. 노드는 콜백에서 outbox에 넣기만 하고 1 s 타이머가 flusher를 돌린다.
 
@@ -20,7 +20,7 @@
 - 토픽 이름·메시지 키는 `cn7_common/contract.py`에 둔다(순수 파이썬, Isaac 없이 import)
 - 모든 표 기본 키 + `INSERT … ON CONFLICT DO NOTHING`. 예외: `runs`는 start 뒤 end가 오므로 end 값만 갱신(`ON CONFLICT (run_id) DO UPDATE`)
 - 스키마 버전 `SCHEMA_VERSION = 1`. DB의 `schema_version`이 다르면 전송을 멈추고 outbox에만 쌓는다
-- 단계 결과는 done·fail·retry 모두 저장. 바퀴가 없는 행위자(AMR, 캐리지)의 `wheel`은 `"-"`
+- 단계 결과는 done·fail·retry 모두 저장. 바퀴가 없는 행위자(AGV, 캐리지)의 `wheel`은 `"-"`
 - 커밋 메시지 `feat:`/`fix:`/`docs:` + 한국어 문장, main에 직접
 
 ## Review Focus
