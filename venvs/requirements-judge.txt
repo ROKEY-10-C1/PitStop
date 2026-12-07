@@ -4,6 +4,8 @@
 
 torch==2.11.0+cu128
 torchvision==0.26.0+cu128
+numpy>=1.26,<2          # 시스템 rclpy 호환
+opencv-python<4.12      # 4.12부터 numpy 2를 요구한다
 pillow
 scipy
 ultralytics==8.4.224    # YOLO 백엔드(기본)

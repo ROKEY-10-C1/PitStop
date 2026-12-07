@@ -2,15 +2,17 @@
 # CN7 셀 PC 준비: git에 없는 자산·ROS 통신 설정·Python 환경을 만든다(처음 한 번, 다시 실행해도 안전 — 있는 것은 덮어쓰지 않는다).
 # 순서와 PC 역할별 설명: docs/ENV_SETUP.md
 #
-#   bash setup.sh          # Isaac PC 처음 한 번 = assets → ros → app → judge → check
+#   bash setup.sh          # Isaac PC 처음 한 번 = apt(sudo) → assets → ros → app → judge → ws → check
 #   bash setup.sh check    # 설치 없이 빠진 것만 점검(Isaac·ROS·자산·통신 설정·venv)
 #   bash setup.sh apt      # 빠진 apt 패키지(venv·colcon·Qt·OpenCV·Nav2)를 sudo로 설치(ROS 2 Jazzy 본체는 docs.ros.org 절차로 먼저)
 #   bash setup.sh assets   # git에 없는 장착 로봇 RS080N USD 받기(NVIDIA 자산 조건이라 공개 저장소에 넣지 않는다)
-#   bash setup.sh ros      # ROS 통신 설정 ~/.ros/fastdds_whitelist.xml 복사 + ~/.bashrc 설정 점검
+#   bash setup.sh ros      # ROS 통신 설정 ~/.ros/fastdds_whitelist.xml 복사 + ~/.bashrc에 설정 추가(없을 때만, 백업 남김)
+#   bash setup.sh ws       # ROS 2 워크스페이스(action 메시지) colcon 빌드
 #   bash setup.sh app      # venvs/app: 모니터·collector·시험·맵 도구(가볍다)
 #   bash setup.sh judge    # venvs/judge: 타이어 판별·비전 서비스(torch, CUDA 12.8 기준, 수 GB)
 #
 # 바꿀 수 있는 값(환경변수)
+#   CN7_PEERS="192.168.0.5 192.168.0.6"   PC를 여러 대 쓸 때 통신을 허용할 IP(이 PC 포함). ros 단계가 통신 설정에 더한다
 #   ISAAC_SIM=/opt/isaacsim          Isaac Sim 5.1 위치(기본 ~/isaacsim, isaac/run.sh·common/paths.py와 같다)
 #   CN7_PYTHON=/usr/bin/python3.12   venv를 만들 시스템 Python(기본 /usr/bin/python3)
 #   CN7_APP_VENV=/경로 CN7_JUDGE_VENV=/경로   venv 위치(기본 저장소 루트 venvs/app, venvs/judge)
@@ -29,7 +31,10 @@ ROBOT_USD=$REPO/isaac/data/mount/assets/rs080n/rs080n_onrobot_rg2.usd    # isaac
 RS080N_CONFIG=$ISAAC/exts/isaacsim.robot_motion.motion_generation/motion_policy_configs/Kawasaki/rs080n
 DDS_SRC=$REPO/docs/env/fastdds_whitelist.xml                              # 팀 PC 유선 IP만 쓰는 Fast DDS 설정(예시)
 DDS_DST=$HOME/.ros/fastdds_whitelist.xml
-APT_WANT=(python3-venv python3-colcon-common-extensions libxcb-cursor0 python3-opencv ros-jazzy-navigation2 ros-jazzy-nav2-bringup)   # python3-opencv: 녹화 → mp4(isaac/tools/replay_movie.sh)
+BASHRC=$HOME/.bashrc
+DOMAIN=103                            # 셀·시퀀서·판별·비전이 함께 쓰는 ROS 도메인
+APT_WANT=(python3-venv python3-colcon-common-extensions libxcb-cursor0 python3-opencv python3-numpy python3-scipy python3-yaml python3-pil curl
+          ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-tf2-ros ros-jazzy-rosbag2-py)   # python3-opencv: 녹화 → mp4(isaac/tools/replay_movie.sh)
 
 warn() { echo "경고: $*" >&2; }
 die() { echo "$*" >&2; exit 1; }
@@ -53,14 +58,44 @@ do_assets() {  # 있으면 다시 받지 않는다(인터넷 필요)
 }
 
 # ---------------------------------------------------------------- ROS 통신
-do_ros() {  # 이미 있으면 덮어쓰지 않는다(PC마다 IP를 고쳤을 수 있다)
+add_peers() {  # CN7_PEERS의 IP 중 통신 설정에 없는 것을 더한다(바꾸기 전 백업)
+  local ip saved=
+  for ip in ${CN7_PEERS:-}; do
+    [[ $ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "CN7_PEERS의 IP 형식이 아니다: $ip"
+    grep -qF ">$ip<" "$DDS_DST" && continue
+    [ -n "$saved" ] || { cp "$DDS_DST" "$DDS_DST.bak"; saved=1; }
+    sed -i "s|^\( *\)</interfaceWhiteList>|\1  <address>$ip</address>\n&|" "$DDS_DST"
+    grep -qF ">$ip<" "$DDS_DST" && echo "통신 허용 IP 추가: $ip" || warn "$ip를 넣지 못했다. $DDS_DST를 직접 고친다"
+  done
+}
+
+peer_note() {  # 이 PC의 IP가 허용 목록에 하나도 없으면 PC 간 통신이 안 된다
+  local ip
+  for ip in $(hostname -I 2>/dev/null); do grep -qF ">$ip<" "$DDS_DST" && return 0; done
+  return 1
+}
+
+setup_bashrc() {  # 이미 있는 줄은 고치지 않는다
+  touch "$BASHRC"
+  if ! grep -q "^[^#]*FASTRTPS_DEFAULT_PROFILES_FILE" "$BASHRC"; then
+    cp "$BASHRC" "$BASHRC.cn7.bak"
+    { echo; echo "# >>> cn7 >>>"; cat "$REPO/docs/env/bashrc_cn7.sh"; echo "# <<< cn7 <<<"; } >> "$BASHRC"
+    echo "$BASHRC에 설정 추가(원본: $BASHRC.cn7.bak). ROS_DOMAIN_ID=$DOMAIN"
+  elif ! grep -q "^[^#]*CN7_ROS_DOMAIN=" "$BASHRC"; then
+    cp "$BASHRC" "$BASHRC.cn7.bak"
+    printf '\nexport CN7_ROS_DOMAIN=%s   # cn7 셀 도메인(setup.sh가 추가)\n' "$DOMAIN" >> "$BASHRC"
+    echo "$BASHRC에 CN7_ROS_DOMAIN=$DOMAIN 추가(기존 ROS 설정은 그대로, 원본: $BASHRC.cn7.bak)"
+  else echo "$BASHRC 설정 있음"; fi
+}
+
+do_ros() {  # 통신 설정 파일은 이미 있으면 덮어쓰지 않는다(PC마다 IP를 고쳤을 수 있다)
   step "ROS 통신 설정"
   mkdir -p "$HOME/.ros"
   if [ ! -f "$DDS_DST" ]; then cp "$DDS_SRC" "$DDS_DST"; echo "복사: $DDS_DST"
-  elif diff -q <(sed '/<!--/,/-->/d' "$DDS_SRC") <(sed '/<!--/,/-->/d' "$DDS_DST") >/dev/null 2>&1; then echo "$DDS_DST 있음(저장소 예시와 같다)"
-  else warn "$DDS_DST가 저장소 예시(docs/env/fastdds_whitelist.xml)와 다르다(그대로 둔다)"; fi
-  grep -q "FASTRTPS_DEFAULT_PROFILES_FILE" "$HOME/.bashrc" 2>/dev/null \
-    || warn "~/.bashrc에 ROS 설정이 없다: cat docs/env/bashrc_cn7.sh >> ~/.bashrc 후 ROS_DOMAIN_ID를 PC 번호로 바꾸고 새 터미널을 연다"
+  else echo "$DDS_DST 있음(그대로 둔다)"; fi
+  add_peers
+  peer_note || warn "이 PC의 IP가 통신 설정에 없다: 한 대로 실행하면 그대로 두고, 여러 대면 모든 PC에서 CN7_PEERS=\"IP들\" bash setup.sh ros"
+  setup_bashrc
 }
 
 # ---------------------------------------------------------------- Python 환경
@@ -96,9 +131,18 @@ do_judge() {  # torch cu128 + YOLO (venvs/requirements-judge.txt)
   bash "$REPO/services/vision/tire_judge/setup_judge.sh"
 }
 
+# ---------------------------------------------------------------- ROS 워크스페이스
+do_ws() {  # run_cycle.sh 첫 실행과 같은 빌드. 빌드 오류를 설치 때 알 수 있게 미리 한다
+  step "ROS 2 워크스페이스 빌드 (services/amr/ws)"
+  [ -f /opt/ros/jazzy/setup.bash ] || die "ROS 2 Jazzy가 없다"
+  ( unset LD_LIBRARY_PATH PYTHONPATH AMENT_PREFIX_PATH VIRTUAL_ENV; export PATH=/usr/bin:/bin
+    set +u; source /opt/ros/jazzy/setup.bash
+    cd "$REPO/services/amr/ws" && colcon build --base-paths src )
+}
+
 # ---------------------------------------------------------------- 점검
 check() {  # 설치하지 않고 상태만 본다. [없음]이 있으면 1을 돌려준다
-  local bad=0 v ip
+  local bad=0 v
   ok() { echo "  [ok]   $1"; }; no() { echo "  [없음] $1  ->  $2"; bad=1; }; note() { echo "  [참고] $1"; }
   echo; echo "== 점검 ($(hostname)) =="
   echo " Isaac Sim (Isaac PC만)"
@@ -113,17 +157,22 @@ check() {  # 설치하지 않고 상태만 본다. [없음]이 있으면 1을 �
   [ -f "$JUDGE_MODEL" ] && ok "판별 YOLO 모델 yolo11s_all8" || no "판별 YOLO 모델 yolo11s_all8" "git pull (모델은 저장소에 있다)"
   echo " ROS 2"
   [ -f /opt/ros/jazzy/setup.bash ] && ok "시스템 ROS 2 Jazzy" || no "ROS 2 Jazzy" "docs.ros.org Jazzy 설치"
-  for v in navigation2 nav2-bringup; do dpkg -s "ros-jazzy-$v" >/dev/null 2>&1 && ok "ros-jazzy-$v" || no "ros-jazzy-$v" "bash setup.sh apt"; done
+  for v in navigation2 nav2-bringup tf2-ros rosbag2-py; do dpkg -s "ros-jazzy-$v" >/dev/null 2>&1 && ok "ros-jazzy-$v" || no "ros-jazzy-$v" "bash setup.sh apt"; done
   command -v colcon >/dev/null && ok colcon || no colcon "bash setup.sh apt"
   [ -f "$DDS_DST" ] && ok "통신 설정 $DDS_DST" || no "통신 설정(Fast DDS)" "bash setup.sh ros"
-  [ "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" = "$DDS_DST" ] && [ -n "${ROS_DOMAIN_ID:-}" ] && ok "~/.bashrc 변수(도메인 $ROS_DOMAIN_ID)" \
-    || no "~/.bashrc 변수(ROS_DOMAIN_ID·FASTRTPS_DEFAULT_PROFILES_FILE)" "cat docs/env/bashrc_cn7.sh >> ~/.bashrc"
-  if [ -f "$DDS_DST" ]; then for ip in $(hostname -I 2>/dev/null); do
-    case "$ip" in 10.10.0.*) grep -q ">$ip<" "$DDS_DST" || no "이 PC IP $ip가 통신 설정에 없음" "$DDS_DST와 다른 PC들에 추가" ;; esac; done; fi
+  v=${CN7_ROS_DOMAIN:-${ROS_DOMAIN_ID:-}}
+  if [ "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" = "$DDS_DST" ] && [ -n "$v" ]; then
+    if [ -n "${CN7_ROS_DOMAIN:-}" ] || [ "$v" = "$DOMAIN" ]; then ok "셸 설정(셀 도메인 $v)"
+    else no "셀 도메인이 $v (기본 $DOMAIN)" "bash setup.sh ros 후 새 터미널"; fi
+  elif grep -q "^[^#]*FASTRTPS_DEFAULT_PROFILES_FILE" "$BASHRC" 2>/dev/null; then note "셸 설정이 이 터미널에 아직 없다: 새 터미널을 연다"
+  else no "셸 설정(~/.bashrc)" "bash setup.sh ros"; fi
+  [ ! -f "$DDS_DST" ] || peer_note || note "이 PC IP가 통신 설정에 없다(한 대 실행만 가능). 여러 대면 CN7_PEERS=\"IP들\" bash setup.sh ros"
   [ -f "$REPO/services/amr/ws/install/setup.bash" ] && ok "services/amr/ws 빌드됨" || note "services/amr/ws 미빌드: services/amr/run_cycle.sh 첫 실행이 colcon build한다"
   echo " Python 환경"
-  [ -x "$APP_VENV/bin/python" ] && ok "app $APP_VENV" || no "app venv" "bash setup.sh app"
-  [ -x "$CN7_JUDGE_VENV/bin/python" ] && ok "judge $CN7_JUDGE_VENV" || no "judge venv" "bash setup.sh judge"
+  "$APP_VENV/bin/python" -c 'import numpy, yaml, PIL, psycopg, pxr; assert numpy.__version__ < "2"' >/dev/null 2>&1 \
+    && ok "app $APP_VENV" || no "app venv(없거나 패키지 누락·numpy 2)" "bash setup.sh app"
+  "$CN7_JUDGE_VENV/bin/python" -c 'import numpy, cv2, scipy, torch, ultralytics; assert numpy.__version__ < "2"' >/dev/null 2>&1 \
+    && ok "judge $CN7_JUDGE_VENV" || no "judge venv(없거나 패키지 누락·numpy 2)" "bash setup.sh judge"
   echo " 관제 PC만"
   { command -v pm2 >/dev/null || [ -x "$HOME/.cn7/node/bin/pm2" ]; } && ok "pm2" || note "pm2 없음: collector·관제·MinIO 상시 실행 PC만 필요(services/collectors/minio/setup.sh가 ~/.cn7/node에 설치)"
   [ -f "$REPO/.env" ] && ok ".env(CELL_DB_URL)" || note ".env 없음: collector·관제 PC만 필요(CELL_DB_URL 한 줄)"
@@ -135,14 +184,15 @@ check() {  # 설치하지 않고 상태만 본다. [없음]이 있으면 1을 �
 # ---------------------------------------------------------------- 실행
 what=${1:-all}
 case "$what" in
-  all)    do_assets; do_ros; do_app; do_judge; check || true
-          echo "끝. 위치: $APP_VENV, $CN7_JUDGE_VENV. 설명은 docs/ENV_SETUP.md" ;;
+  all)    do_apt; do_assets; do_ros; do_app; do_judge; do_ws; check || true
+          echo "끝. 새 터미널을 열고 README의 실행 순서를 따른다. 설명은 docs/ENV_SETUP.md" ;;
   check)  check ;;
   apt)    do_apt ;;
   assets) do_assets ;;
   ros)    do_ros ;;
+  ws)     do_ws ;;
   app)    do_app; check || true ;;
   judge)  do_judge; check || true ;;
-  -h|--help|help) sed -n 2,18p "$0" ;;
-  *)      echo "사용법: $0 [all|check|apt|assets|ros|app|judge]" >&2; exit 2 ;;
+  -h|--help|help) sed -n 2,21p "$0" ;;
+  *)      echo "사용법: $0 [all|check|apt|assets|ros|app|judge|ws]" >&2; exit 2 ;;
 esac
