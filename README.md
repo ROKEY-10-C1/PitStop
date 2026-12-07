@@ -144,9 +144,9 @@ CN7_ROS_DOMAIN=103 bash services/vision/tire_judge/run_judge.sh
 
 터미널 3·4는 터미널 2의 시퀀스가 시작되기 전에 띄워 둔다. PC를 나눌 때는 인식 PC에서 실행한다.
 
-`--build`는 장면(`isaac/scene/cell_overlay.usda`, `cell_runtime.json`)에 **지금 저장소 폴더의 절대경로**를 넣는다. 새로 받았거나 폴더를 옮겼으면 첫 실행은 반드시 `--build`로 다시 만든다(안 하면 예전 폴더의 코드로 돈다).
+`--build`는 장면(`isaac/scene/cell_overlay.usda`, `cell_runtime.json`)에 **지금 저장소 폴더의 절대경로**를 넣는다. 새로 받은 PC는 장면 파일이 없어 `run.sh`가 알아서 만든다. 폴더를 옮겼으면 `--build`로 다시 만든다(안 하면 예전 폴더의 코드를 찾는다). `--isaac`으로 GUI를 열 때는 자동으로 만들지 않으므로 먼저 빌드해 둔다.
 
-선택 항목(관제 PC): collector·관제 서버를 쓰는 PC는 저장소 루트에 `.env`가 있어야 한다. `cp .env.example .env` 후 `CELL_DB_URL`을 PostgreSQL 주소로 채운다(DB만 미리 만들면 표는 collector가 처음 켤 때 `services/collectors/schema.sql`로 만든다). MinIO 녹화 항목(`MINIO_*`, `CELL_S3_*`)은 `bash services/collectors/minio/setup.sh`가 채운다. collector와 관제 서버는 [docs/ENV_SETUP.md](docs/ENV_SETUP.md)의 PC 역할별 절과 `services/control_tower/run_tower.sh`를 따른다.
+선택 항목(관제 PC): collector·관제 서버를 쓰는 PC는 저장소 루트에 `.env`가 있어야 한다. `cp .env.example .env` 후 `CELL_DB_URL`을 PostgreSQL 주소로 채운다(DB만 미리 만들면 표는 collector가 처음 켤 때 `services/collectors/schema.sql`로 만든다). MinIO 녹화 항목(`MINIO_*`, `CELL_S3_*`)은 `bash services/collectors/minio/setup.sh`가 채운다. 이때 `CELL_S3_ENDPOINT`가 비어 있으면 `http://10.10.0.4:9000`을 넣으므로, MinIO를 다른 PC에 설치하면 그 PC 주소로 고친다. collector와 관제 서버는 [docs/ENV_SETUP.md](docs/ENV_SETUP.md)의 PC 역할별 절과 `services/control_tower/run_tower.sh`를 따른다.
 
 설치 확인(시험):
 
