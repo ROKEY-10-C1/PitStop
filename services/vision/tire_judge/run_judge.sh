@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 판별 노드 실행. venv·모델·ROS 설정·도메인을 환경변수로 바꿀 수 있다.
-#   bash services/vision/tire_judge/run_judge.sh                 # YOLO 결함 검출(기본, models/yolo11n_all8)
+#   bash services/vision/tire_judge/run_judge.sh                 # YOLO 결함 검출(기본, models/yolo11s_all8)
 #   CN7_JUDGE_DOMAIN=103 bash services/vision/tire_judge/run_judge.sh --conf 0.3
 #   STUB=1 bash services/vision/tire_judge/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
 set -eo pipefail
@@ -8,7 +8,7 @@ REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}
 ROS_SETUP=${CN7_ROS_SETUP:-/opt/ros/jazzy/setup.bash}
 BACKEND=${CN7_JUDGE_BACKEND:-yolo}
-MODEL=${CN7_JUDGE_MODEL:-$REPO/services/vision/tire_judge/models/yolo11n_all8/weights/best.pt}
+MODEL=${CN7_JUDGE_MODEL:-$REPO/services/vision/tire_judge/models/yolo11s_all8/weights/best.pt}
 [ -n "${STUB:-}" ] && BACKEND=stub
 
 # shellcheck disable=SC1090

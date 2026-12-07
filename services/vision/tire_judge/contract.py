@@ -6,7 +6,7 @@
     판별 노드            --/tire_inspection/verdict (String JSON)-->                                   Isaac, collector
     Isaac                --/tire_inspection/event (inspect/inspect_end/pass/reject/replace/timeout)--> 관제·수집
 
-판정 JSON: {"tire_id": "car1/FL#0", "ok": false, "score": 0.83, "model": "yolo:yolo11n_all8", "stamp": 12.3,
+판정 JSON: {"tire_id": "car1/FL#0", "ok": false, "score": 0.83, "model": "yolo:yolo11s_all8", "stamp": 12.3,
            "frames": 13, "ng_frames": 4, "frame": 6,   # frame: 점수가 가장 높은 장
            "box": [0.41, 0.12, 0.55, 0.20]}             # 불량일 때만: 그 장의 문제 부분 [x0, y0, x1, y1] (0~1)
 """

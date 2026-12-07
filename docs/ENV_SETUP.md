@@ -68,7 +68,7 @@ bash setup.sh judge      # 판별 venv(torch 수 GB, GPU 있는 PC)
 - Isaac PC는 `bash setup.sh`(인자 없음)로 assets·ros·app·judge를 한 번에 한다.
 - 이미 환경이 있으면 다시 실행해도 안전하다(venv·자산·통신 설정을 덮어쓰지 않는다).
 - 새 PC의 유선 IP가 10.10.0.1~4가 아니면 `~/.ros/fastdds_whitelist.xml`에 그 IP를 더하고, 다른 PC들의 같은 파일에도 더한다. 안 하면 서로의 노드가 안 보인다(`check`가 알려 준다).
-- 판별 모델(`models/yolo11n_all8`)은 git에 있다.
+- 판별 모델(`models/yolo11s_all8`)은 git에 있다.
 - 시스템 Python이 `/usr/bin/python3`가 아니면 `CN7_PYTHON=<경로> bash setup.sh`로 지정한다(두 venv에 같이 쓴다). 드라이버 CUDA가 12.8 미만이거나 pypi에 닿지 않으면 setup.sh가 경고한다.
 - collector를 쓰는 PC는 저장소 루트에 `.env`(`CELL_DB_URL=...` 한 줄)가 있어야 한다.
 

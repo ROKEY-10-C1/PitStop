@@ -3,7 +3,7 @@
 #   bash services/vision/tire_judge/setup_judge.sh
 #   CN7_JUDGE_VENV=/path/to/venv bash services/vision/tire_judge/setup_judge.sh
 # - --system-site-packages로 만들어 rclpy(시스템 ROS)를 venv에서 볼 수 있게 한다.
-# - 판별 모델(models/yolo11n_all8)은 git에 있어 따로 복사하지 않는다.
+# - 판별 모델(models/yolo11s_all8)은 git에 있어 따로 복사하지 않는다.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 VENV=${CN7_JUDGE_VENV:-$REPO/venvs/judge}

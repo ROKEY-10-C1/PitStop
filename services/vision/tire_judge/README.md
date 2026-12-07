@@ -78,7 +78,7 @@ python3 -m pytest services/vision/tire_judge/tests isaac/tire_station/tests -q
 
 ## 판별 모델: YOLO, 맵 카메라 데이터 (2026-12-01)
 
-배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11n 결함 검출(`yolo11n_all8`, 2026-12-05 최종 선택: 결함 8종 통합 데이터로 11n·11s·11m·RT-DETR를 같은 조건에서 비교한 뒤 11n 채택)**을 쓴다. 아래 이력의 `yolo11s_mapcap3`는 직전 모델이다. 2026-12-01 라이브 셀(omnigraph) 배출구 프록시에서는 정상 타이어를 11장 모두 NG(0.76~0.80)로 봐 잠시 `yolo11n_mapcap2`로 되돌렸지만, 공정 타이어를 wheel_cell 타이어로 통일하고 라이브 셀 프록시 타이어는 쓰지 않기로 해 wheel_cell 리플레이에서 검증한 `yolo11s_mapcap3`로 다시 바꿨다(라이브 프록시 오검출 원인은 확인하지 않음). 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
+배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11s 결함 검출(`yolo11s_all8`, 2026-12-07 팀 결정으로 기본 모델을 바꿈. 2026-12-05에는 결함 8종 통합 데이터로 11n·11s·11m·RT-DETR를 같은 조건에서 비교한 뒤 11n(`yolo11n_all8`)을 골랐다. 두 모델은 같은 데이터·같은 9개 클래스)**을 쓴다. 아래 이력의 `yolo11s_mapcap3`는 직전 모델이다. 2026-12-01 라이브 셀(omnigraph) 배출구 프록시에서는 정상 타이어를 11장 모두 NG(0.76~0.80)로 봐 잠시 `yolo11n_mapcap2`로 되돌렸지만, 공정 타이어를 wheel_cell 타이어로 통일하고 라이브 셀 프록시 타이어는 쓰지 않기로 해 wheel_cell 리플레이에서 검증한 `yolo11s_mapcap3`로 다시 바꿨다(라이브 프록시 오검출 원인은 확인하지 않음). 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
 
 ### 모델 선정 과정 (요약)
 
@@ -419,7 +419,7 @@ Isaac PC (OutletStation)                                   관제 PC 10.10.0.4 (
 
 ```bash
 bash services/vision/tire_judge/setup_judge.sh          # 한 번: <저장소>/venvs/judge (torch cu128 + ultralytics)
-bash services/vision/tire_judge/run_judge.sh             # YOLO (models/yolo11n_all8), 판정에 kind·box를 싣는다
+bash services/vision/tire_judge/run_judge.sh             # YOLO (models/yolo11s_all8), 판정에 kind·box를 싣는다
 STUB=1 bash services/vision/tire_judge/run_judge.sh --reject-ids car1/FL#0   # 모델 없이 통신만 시험
 ```
 
@@ -430,7 +430,7 @@ STUB=1 bash services/vision/tire_judge/run_judge.sh --reject-ids car1/FL#0   # �
 | 환경변수 | 기본값 | 의미 |
 | --- | --- | --- |
 | `CN7_JUDGE_VENV` | `<저장소>/venvs/judge` | 판별 venv 경로. `setup_judge.sh`가 이 폴더를 만들고 `venvs/requirements-judge.txt`의 패키지를 설치한다 |
-| `CN7_JUDGE_MODEL` | `services/vision/tire_judge/models/yolo11n_all8/weights/best.pt` | 모델 경로 |
+| `CN7_JUDGE_MODEL` | `services/vision/tire_judge/models/yolo11s_all8/weights/best.pt` | 모델 경로 |
 | `CN7_JUDGE_BACKEND` | `yolo` | `yolo` 또는 `stub` (`STUB=1`이면 stub 우선). yolo는 `--conf`(기본 0.25) |
 | `CN7_ROS_SETUP` | `/opt/ros/jazzy/setup.bash` | source할 ROS 설정 파일 |
 | `CN7_ROS_DOMAIN` / `CN7_JUDGE_DOMAIN` | 셸 값(없으면 103) | 그래프와 같은 도메인. 그래프가 `CN7_ROS_DOMAIN`으로 빌드됐다면 그 값을 쓴다 |
@@ -444,7 +444,7 @@ export CN7_ROS_DOMAIN=103
 bash services/vision/tire_judge/run_judge.sh
 ```
 
-모델(`models/yolo11n_all8`)은 git에 있다. 다른 모델을 쓰려면 `CN7_JUDGE_MODEL`로 가리킨다.
+모델(`models/yolo11s_all8`, 이전 `yolo11n_all8`도)은 git에 있다. 다른 모델을 쓰려면 `CN7_JUDGE_MODEL`로 가리킨다.
 
 ### Isaac 쪽 (리플레이 맵)
 

@@ -43,6 +43,7 @@ services/vision/tire_judge/models/*
 # 이전 yolo11n_mapcap2(5.5 MB). 나머지 실험 모델은 각 PC에
 !services/vision/tire_judge/models/yolo11n_mapcap2/
 !services/vision/tire_judge/models/yolo11s_mapcap3/
+!services/vision/tire_judge/models/yolo11s_all8/
 services/vision/tire_judge/output/
 # 반복 벤치 결과 (크기 큼)
 
