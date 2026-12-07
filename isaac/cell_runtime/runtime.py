@@ -14,7 +14,11 @@
 run | holding(아직 끝내는 동작이 있음) | held(모두 섬, 안전하게 손댈 수 있음).
 이 스텝의 USD 변경(관절·너트·drive 목표·보이기)은 모두 session 레이어에 쓴다.
 """
+import cProfile
+import io
 import json
+import os
+import pstats
 import time
 from collections import deque
 
@@ -62,6 +66,13 @@ class Runtime:
         self.outq = {}
         self.cost = self.cost_sim = 0.
         self.parts = {}                        # 구성요소별 시간(step 로그용)
+        # 진단 전용(CN7_PY_PROFILE=<결과 txt 경로>, 기본 꺼짐): 설비 step의 파이썬 함수별 시간. 시뮬 CN7_PY_PROFILE_FROM~
+        # CN7_PY_PROFILE_S초 구간만 cProfile로 재고 끝나면 상위 함수를 파일에 쓴다(제어·공정 값에는 영향 없음, 시간만 부풀림)
+        self.pyprof_path = os.environ.get("CN7_PY_PROFILE")
+        self.pyprof = cProfile.Profile() if self.pyprof_path else None
+        self.pyprof_from = float(os.environ.get("CN7_PY_PROFILE_FROM", "60"))
+        self.pyprof_to = float(os.environ.get("CN7_PY_PROFILE_S", "90"))
+        self.pyprof_t = 0.
         self.cmd = {k: None for k in self.amrs}           # AMR별 마지막 /amr_<k>/cmd_vel
         self.lift_cmd = {k: None for k in self.amrs}      # 마지막 lift_cmd
         self.safety_field = {k: None for k in self.amrs}  # mission이 고른 안전 구역 세트(/amr_<k>/safety_field)
@@ -195,6 +206,17 @@ class Runtime:
             self.parts = {}
         return fire
 
+    def dump_pyprof(self):
+        """CN7_PY_PROFILE 구간이 끝나면 한 번 결과를 쓴다(누적·자체 시간 상위 40개)."""
+        prof, self.pyprof = self.pyprof, None
+        out = io.StringIO()
+        for key in ("cumulative", "tottime"):
+            out.write("== %s 상위 ==\n" % key)
+            pstats.Stats(prof, stream=out).sort_stats(key).print_stats(40)
+        with open(self.pyprof_path, "w", encoding="utf-8") as f:
+            f.write(out.getvalue())
+        carb.log_warn("[CellGraph] 파이썬 프로파일 기록: %s" % self.pyprof_path)
+
     def _step(self, dt):
         if 0. < dt <= .1:
             self.ensure_plant()
@@ -238,7 +260,16 @@ class Runtime:
         t1 = time.perf_counter()
         if 0. < dt <= .1:
             if self.plant is not None:
+                prof = self.pyprof is not None and self.pyprof_from <= self.pyprof_t < self.pyprof_to
+                if prof:
+                    self.pyprof.enable()
                 self.plant.step(dt)
+                if prof:
+                    self.pyprof.disable()
+                if self.pyprof is not None:
+                    self.pyprof_t += dt
+                    if self.pyprof_t >= self.pyprof_to:
+                        self.dump_pyprof()
             t2 = time.perf_counter()
             for robot, state_node in self.robots.values():
                 self.queue(state_node, robot.update(dt))
