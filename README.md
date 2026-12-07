@@ -110,12 +110,12 @@ PC 역할별 필요 항목은 [docs/ENV_SETUP.md](docs/ENV_SETUP.md).
 | apt | `python3-venv python3-colcon-common-extensions libxcb-cursor0 python3-opencv ros-jazzy-navigation2 ros-jazzy-nav2-bringup` |
 | 장착 로봇 RS080N USD | 제출 zip에는 `isaac/data/mount/assets/rs080n/`에 **포함**. 저장소(git)에는 NVIDIA 자산 조건 때문에 없으므로, 폴더가 비면 `bash setup.sh assets`로 받는다 |
 
-Ubuntu 24.04, ROS 2 Jazzy([설치 안내](https://docs.ros.org/en/jazzy/Installation.html)), Isaac Sim 5.1, NVIDIA 드라이버를 먼저 설치하고 저장소를 받는다. 아래 명령은 모두 저장소 루트에서 실행한다.
+Ubuntu 24.04에 Isaac Sim 5.1을 풀어 두고 저장소를 받는다. NVIDIA 드라이버(580.65.06 이상), ROS 2 Jazzy, apt 패키지는 `setup.sh`가 있는지 확인해 없으면 설치한다. 드라이버를 새로 설치했으면 재부팅한다. 아래 명령은 모두 저장소 루트에서 실행한다.
 
 ```bash
 git clone https://github.com/ROKEY-10-C1/cn7-map && cd cn7-map
 
-bash setup.sh          # apt(sudo) → 자산 → ROS 통신·셸 설정 → venvs/app → venvs/judge → colcon 빌드 → 점검
+bash setup.sh          # 드라이버·ROS 2 Jazzy·apt(sudo) → 자산 → ROS 통신·셸 설정 → venvs/app → venvs/judge → colcon 빌드 → 점검
 bash setup.sh check    # 빠진 것만 점검
 ```
 

@@ -51,12 +51,12 @@ app·judge는 `--system-site-packages`로 만들어 시스템 ROS 2 Jazzy의 `rc
 ```bash
 git clone https://github.com/ROKEY-10-C1/cn7-map && cd cn7-map
 
-# ROS 2 Jazzy 자체는 docs.ros.org 절차로 먼저 설치한다
-bash setup.sh            # Isaac PC: apt(sudo) → assets → ros → app → judge → ws → check
+# Isaac Sim 5.1만 먼저 풀어 둔다. 드라이버를 새로 설치했으면 재부팅 뒤 check
+bash setup.sh            # Isaac PC: driver → jazzy → apt → assets → ros → app → judge → ws → check
 bash setup.sh check      # 무엇이 빠졌는지 점검(아무것도 설치하지 않음)
 ```
 
-일부만 필요하면 `apt`·`assets`·`ros`·`app`·`judge`·`ws`를 하나씩 실행한다. `ros`는 `~/.bashrc`에 설정이 없을 때만 추가하고 원본을 `~/.bashrc.cn7.bak`에 남긴다. 한 셀의 모든 PC는 도메인이 같아야 한다(`CN7_ROS_DOMAIN`, 기본 103). 설치 뒤에는 새 터미널을 연다.
+일부만 필요하면 `driver`·`jazzy`·`apt`·`assets`·`ros`·`app`·`judge`·`ws`를 하나씩 실행한다. `ros`는 `~/.bashrc`에 설정이 없을 때만 추가하고 원본을 `~/.bashrc.cn7.bak`에 남긴다. 한 셀의 모든 PC는 도메인이 같아야 한다(`CN7_ROS_DOMAIN`, 기본 103). 설치 뒤에는 새 터미널을 연다.
 
 - Isaac Sim **5.1**을 `~/isaacsim`에 풀거나 `export ISAAC_SIM=/경로`로 알려 준다. `isaac/run.sh`, 장면 빌드 스크립트, 장착 코드(`common/paths.py`)가 모두 이 값을 읽는다(예전 이름 `ISAAC_SIM_ROOT`도 받는다). Isaac이 없는 PC(관제 PC 등)는 `check`의 Isaac 항목을 무시한다.
 - 이미 환경이 있으면 다시 실행해도 안전하다(venv·자산·통신 설정을 덮어쓰지 않는다).

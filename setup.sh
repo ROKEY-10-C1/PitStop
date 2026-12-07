@@ -2,9 +2,11 @@
 # CN7 셀 PC 준비: git에 없는 자산·ROS 통신 설정·Python 환경을 만든다(처음 한 번, 다시 실행해도 안전 — 있는 것은 덮어쓰지 않는다).
 # 순서와 PC 역할별 설명: docs/ENV_SETUP.md
 #
-#   bash setup.sh          # Isaac PC 처음 한 번 = apt(sudo) → assets → ros → app → judge → ws → check
+#   bash setup.sh          # Isaac PC 처음 한 번 = driver → jazzy → apt → assets → ros → app → judge → ws → check
 #   bash setup.sh check    # 설치 없이 빠진 것만 점검(Isaac·ROS·자산·통신 설정·venv)
-#   bash setup.sh apt      # 빠진 apt 패키지(venv·colcon·Qt·OpenCV·Nav2)를 sudo로 설치(ROS 2 Jazzy 본체는 docs.ros.org 절차로 먼저)
+#   bash setup.sh driver   # NVIDIA 드라이버가 없거나 오래됐으면 설치(sudo, 설치 뒤 재부팅)
+#   bash setup.sh jazzy    # ROS 2 Jazzy가 없으면 설치(sudo, Ubuntu 24.04)
+#   bash setup.sh apt      # 빠진 apt 패키지(venv·colcon·Qt·OpenCV·Nav2)만 sudo로 설치
 #   bash setup.sh assets   # git에 없는 장착 로봇 RS080N USD 받기(NVIDIA 자산 조건이라 공개 저장소에 넣지 않는다)
 #   bash setup.sh ros      # ROS 통신 설정 ~/.ros/fastdds_whitelist.xml 복사 + ~/.bashrc에 설정 추가(없을 때만, 백업 남김)
 #   bash setup.sh ws       # ROS 2 워크스페이스(action 메시지) colcon 빌드
@@ -33,6 +35,9 @@ DDS_SRC=$REPO/docs/env/fastdds_whitelist.xml                              # 팀 
 DDS_DST=$HOME/.ros/fastdds_whitelist.xml
 BASHRC=$HOME/.bashrc
 DOMAIN=103                            # 셀·시퀀서·판별·비전이 함께 쓰는 ROS 도메인
+DRIVER_MIN=580.65.06                  # Isaac Sim 5.1 요구 사양 문서의 Linux 드라이버
+DRIVER_PKG=580-open                   # 새로 설치할 드라이버(Ubuntu 저장소, 검증 PC는 580.178.04)
+REBOOT=                               # 드라이버를 설치했으면 끝에 재부팅을 안내한다
 APT_WANT=(python3-venv python3-colcon-common-extensions libxcb-cursor0 python3-opencv python3-numpy python3-scipy python3-yaml python3-pil curl
           ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-tf2-ros ros-jazzy-rosbag2-py)   # python3-opencv: 녹화 → mp4(isaac/tools/replay_movie.sh)
 
@@ -40,14 +45,60 @@ warn() { echo "경고: $*" >&2; }
 die() { echo "$*" >&2; exit 1; }
 step() { echo; echo "== $* =="; }
 
+# ---------------------------------------------------------------- NVIDIA 드라이버
+driver_version() {  # 동작하는 드라이버 버전, 없으면 빈 값(nvidia-smi는 실패 문구를 stdout에 낸다)
+  local o; o=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null) || return 0
+  echo "${o%%$'\n'*}"
+}
+version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }   # $1 >= $2
+
+do_driver() {  # 쓸 수 있는 드라이버가 있으면 건드리지 않는다
+  step "NVIDIA 드라이버"
+  local v
+  v=$(driver_version)
+  if [ -n "$v" ] && version_ge "$v" "$DRIVER_MIN"; then echo "설치됨: $v"; return; fi
+  if ! lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -qi nvidia; then
+    warn "NVIDIA GPU가 없다. 드라이버를 건너뛴다(Isaac Sim은 이 PC에서 못 돈다)"; return; fi
+  if [ -z "$v" ] && dpkg -l 'nvidia-driver-*' 2>/dev/null | grep -q '^ii'; then
+    warn "드라이버 패키지는 있는데 nvidia-smi가 안 된다. 재부팅한다. 재부팅 뒤에도 같으면 Secure Boot 키 등록과 dmesg를 확인한다"
+    REBOOT=1; return; fi
+  command -v ubuntu-drivers >/dev/null || { sudo apt update; sudo apt install -y ubuntu-drivers-common; }
+  echo "설치: nvidia $DRIVER_PKG (현재: ${v:-없음}, 필요: $DRIVER_MIN 이상)"
+  sudo apt update
+  sudo ubuntu-drivers install "nvidia:$DRIVER_PKG"
+  REBOOT=1
+}
+
+# ---------------------------------------------------------------- ROS 2 Jazzy
+do_jazzy() {  # 있으면 건너뛴다. ROS 저장소 등록은 ros2-apt-source 패키지로 한다
+  step "ROS 2 Jazzy"
+  [ -f /opt/ros/jazzy/setup.bash ] && { echo "설치됨"; return; }
+  ( . /etc/os-release; [ "${VERSION_CODENAME:-}" = noble ] ) || die "ROS 2 Jazzy 자동 설치는 Ubuntu 24.04만 한다"
+  sudo apt update
+  sudo apt install -y software-properties-common curl
+  sudo add-apt-repository -y universe
+  if ! dpkg -s ros2-apt-source >/dev/null 2>&1; then
+    local ver tmp
+    ver=$(curl -fsSL https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest | grep -F '"tag_name"' | awk -F'"' '{print $4}')
+    [ -n "$ver" ] || die "ros-apt-source 버전을 읽지 못했다(인터넷 확인)"
+    tmp=$(mktemp -d)
+    curl -fsSL -o "$tmp/ros2-apt-source.deb" \
+      "https://github.com/ros-infrastructure/ros-apt-source/releases/download/$ver/ros2-apt-source_$ver.noble_all.deb"
+    sudo dpkg -i "$tmp/ros2-apt-source.deb"
+    rm -rf "$tmp"
+  fi
+  sudo apt update
+  sudo apt install -y ros-jazzy-desktop
+}
+
 # ---------------------------------------------------------------- apt
-do_apt() {  # 빠진 패키지만 설치한다. ROS 2 Jazzy 본체는 저장소 등록이 필요해 docs.ros.org 안내대로 먼저 설치한다.
+do_apt() {  # 빠진 패키지만 설치한다(ROS 2 Jazzy 본체는 do_jazzy)
   step "apt 패키지"
-  [ -f /opt/ros/jazzy/setup.bash ] || die "ROS 2 Jazzy가 없다. docs.ros.org Jazzy 설치 후 다시 실행"
+  [ -f /opt/ros/jazzy/setup.bash ] || die "ROS 2 Jazzy가 없다: bash setup.sh jazzy"
   local miss=() p
   for p in "${APT_WANT[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || miss+=("$p"); done
   [ ${#miss[@]} = 0 ] && { echo "apt 패키지는 모두 있다"; return; }
-  echo "설치: ${miss[*]}"; sudo apt install -y "${miss[@]}"
+  echo "설치: ${miss[*]}"; sudo apt update; sudo apt install -y "${miss[@]}"
 }
 
 # ---------------------------------------------------------------- 자산
@@ -151,12 +202,14 @@ check() {  # 설치하지 않고 상태만 본다. [없음]이 있으면 1을 �
     case "$v" in "$ISAAC_VERSION".*) ok "버전 $v" ;; *) no "버전 $v" "검증한 버전은 $ISAAC_VERSION.x" ;; esac; fi
   [ -d "$ISAAC/exts/isaacsim.ros2.bridge/jazzy/lib" ] && ok "내장 ROS2 브리지(jazzy)" || no "내장 ROS2 브리지 lib" "Isaac Sim $ISAAC_VERSION 설치 확인"
   [ -d "$RS080N_CONFIG" ] && ok "RS080N URDF·Lula 설정(Isaac 안)" || no "RS080N URDF·Lula 설정" "Isaac Sim $ISAAC_VERSION 설치 확인"
-  nvidia-smi >/dev/null 2>&1 && ok "NVIDIA GPU" || no "NVIDIA GPU" "Isaac Sim·판별에 필요(드라이버 설치)"
+  v=$(driver_version)
+  if [ -n "$v" ] && version_ge "$v" "$DRIVER_MIN"; then ok "NVIDIA 드라이버 $v"
+  else no "NVIDIA 드라이버 ${v:-없음} (필요 $DRIVER_MIN 이상)" "bash setup.sh driver 후 재부팅"; fi
   echo " 자산 (git에 없음)"
   [ -f "$ROBOT_USD" ] && ok "장착 로봇 RS080N USD" || no "장착 로봇 RS080N USD" "bash setup.sh assets"
   [ -f "$JUDGE_MODEL" ] && ok "판별 YOLO 모델 yolo11s_all8" || no "판별 YOLO 모델 yolo11s_all8" "git pull (모델은 저장소에 있다)"
   echo " ROS 2"
-  [ -f /opt/ros/jazzy/setup.bash ] && ok "시스템 ROS 2 Jazzy" || no "ROS 2 Jazzy" "docs.ros.org Jazzy 설치"
+  [ -f /opt/ros/jazzy/setup.bash ] && ok "시스템 ROS 2 Jazzy" || no "ROS 2 Jazzy" "bash setup.sh jazzy"
   for v in navigation2 nav2-bringup tf2-ros rosbag2-py; do dpkg -s "ros-jazzy-$v" >/dev/null 2>&1 && ok "ros-jazzy-$v" || no "ros-jazzy-$v" "bash setup.sh apt"; done
   command -v colcon >/dev/null && ok colcon || no colcon "bash setup.sh apt"
   [ -f "$DDS_DST" ] && ok "통신 설정 $DDS_DST" || no "통신 설정(Fast DDS)" "bash setup.sh ros"
@@ -184,9 +237,12 @@ check() {  # 설치하지 않고 상태만 본다. [없음]이 있으면 1을 �
 # ---------------------------------------------------------------- 실행
 what=${1:-all}
 case "$what" in
-  all)    do_apt; do_assets; do_ros; do_app; do_judge; do_ws; check || true
-          echo "끝. 새 터미널을 열고 README의 실행 순서를 따른다. 설명은 docs/ENV_SETUP.md" ;;
+  all)    do_driver; do_jazzy; do_apt; do_assets; do_ros; do_app; do_judge; do_ws; check || true
+          if [ -n "$REBOOT" ]; then echo "끝. 드라이버 적용을 위해 재부팅한 뒤 bash setup.sh check를 실행한다"
+          else echo "끝. 새 터미널을 열고 README의 실행 순서를 따른다. 설명은 docs/ENV_SETUP.md"; fi ;;
   check)  check ;;
+  driver) do_driver; [ -z "$REBOOT" ] || echo "재부팅한 뒤 bash setup.sh check" ;;
+  jazzy)  do_jazzy ;;
   apt)    do_apt ;;
   assets) do_assets ;;
   ros)    do_ros ;;
@@ -194,5 +250,5 @@ case "$what" in
   app)    do_app; check || true ;;
   judge)  do_judge; check || true ;;
   -h|--help|help) sed -n 2,21p "$0" ;;
-  *)      echo "사용법: $0 [all|check|apt|assets|ros|app|judge|ws]" >&2; exit 2 ;;
+  *)      echo "사용법: $0 [all|check|driver|jazzy|apt|assets|ros|app|judge|ws]" >&2; exit 2 ;;
 esac
