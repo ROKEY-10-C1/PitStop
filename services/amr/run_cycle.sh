@@ -5,14 +5,15 @@
 #   services/amr/run_cycle.sh [--no-build] [--t-max 600]
 #   services/amr/run_cycle.sh --cars 2       # AGV 1대로 차 1→2 연속(차마다 B 물리 몸체 되돌림, 2번째부터 출발점 순간이동, 2026-12-05)
 #   services/amr/run_cycle.sh --agvs 3 --cars 3   # 주문 공정 장면: 충전 칸 1~3에 AGV 1~3, 주문 관제(/cell/order)에 주문 3건(칸 k = AGV k)
+#   services/amr/run_cycle.sh --agvs 3 --cars 3 --gui   # 같은 공정을 Isaac 창으로(바로 Play, 끝나도 창은 닫을 때까지)
 #   services/amr/run_cycle.sh --wait         # 노드만 띄우고 action은 직접 보냄(다른 터미널에서 amr_task.py auto --in-slot 1, Ctrl+C로 끝)
 #   services/amr/run_cycle.sh --nodes-only   # Isaac 앱으로 셀을 이미 열어 Play함: 지도 쪽 노드·시퀀서만 띄워 한 사이클
 # 도메인: CN7_ROS_DOMAIN(기본 103). 셀·시퀀서·판별·비전·collector·모니터 모두 103으로 통일(2026-12-03).
 # Isaac은 내장 Jazzy(isaac/run.sh), 나머지는 시스템 ROS 2 Jazzy — 프로세스마다 환경을 따로 연다.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BUILD=--build; TMAX=600; ISAAC=1; WAIT=; CARS=1; AGVS=1
-while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; --wait) WAIT=1;; --cars) CARS="$2"; shift;; --agvs) AGVS="$2"; shift;; esac; shift; done
+BUILD=--build; TMAX=600; ISAAC=1; WAIT=; CARS=1; AGVS=1; GUI=
+while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=;; --t-max) TMAX="$2"; shift;; --nodes-only) ISAAC=;; --wait) WAIT=1;; --cars) CARS="$2"; shift;; --agvs) AGVS="$2"; shift;; --gui) GUI="--gui --play";; esac; shift; done
 export CN7_ROS_DOMAIN="${CN7_ROS_DOMAIN:-103}"
 LOG="${CN7_AMR_LOG:-$REPO/isaac/output/cycle_logs/cycle_$(date +%m%d_%H%M%S)}"; mkdir -p "$LOG"; echo "로그: $LOG"
 pids=()
@@ -40,7 +41,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [ -n "$ISAAC" ]; then
-    "$REPO/isaac/run.sh" $BUILD --t-max "$TMAX" --cars "$CARS" --agvs "$AGVS" > "$LOG/isaac.log" 2>&1 & pids+=($!)
+    "$REPO/isaac/run.sh" $BUILD $GUI --t-max "$TMAX" --cars "$CARS" --agvs "$AGVS" > "$LOG/isaac.log" 2>&1 & pids+=($!)
+    ISAAC_PID=$!
     echo "Isaac 시작 대기 (첫 [CellGraph] 로그)..."
     for _ in $(seq 1 180); do grep -q "\[CellGraph\]" "$LOG/isaac.log" 2>/dev/null && break; sleep 2; done
 fi
@@ -153,7 +155,10 @@ else
     done
 fi
 fi
-if [ -n "$ISAAC" ]; then
+if [ -n "$ISAAC" ] && [ -n "$GUI" ]; then
+    echo "작업 끝 — Isaac 창을 닫으면(또는 Ctrl+C) 노드를 정리하고 끝냅니다"
+    wait "$ISAAC_PID" || true
+elif [ -n "$ISAAC" ]; then
     echo "Isaac 끝 대기 (charging → RESULT)..."
     for _ in $(seq 1 120); do grep -q "^RESULT" "$LOG/isaac.log" && break; sleep 2; done
     grep "^RESULT" "$LOG/isaac.log" || echo "RESULT 없음"
