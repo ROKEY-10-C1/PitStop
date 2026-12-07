@@ -78,7 +78,7 @@ python3 -m pytest services/vision/tire_judge/tests isaac/tire_station/tests -q
 
 ## 판별 모델: YOLO, 맵 카메라 데이터 (2026-12-01)
 
-배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11s 결함 검출(`yolo11s_all8`, 2026-12-07 팀 결정으로 기본 모델을 바꿈. 2026-12-05에는 결함 8종 통합 데이터로 11n·11s·11m·RT-DETR를 같은 조건에서 비교한 뒤 11n(`yolo11n_all8`)을 골랐다. 두 모델은 같은 데이터·같은 9개 클래스)**을 쓴다. 아래 이력의 `yolo11s_mapcap3`는 직전 모델이다. 2026-12-01 라이브 셀(omnigraph) 배출구 프록시에서는 정상 타이어를 11장 모두 NG(0.76~0.80)로 봐 잠시 `yolo11n_mapcap2`로 되돌렸지만, 공정 타이어를 wheel_cell 타이어로 통일하고 라이브 셀 프록시 타이어는 쓰지 않기로 해 wheel_cell 리플레이에서 검증한 `yolo11s_mapcap3`로 다시 바꿨다(라이브 프록시 오검출 원인은 확인하지 않음). 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
+배출구 판별은 이상 탐지(PatchCore) 대신 **YOLO11s 결함 검출(`yolo11s_all8`, 2026-12-07 팀 결정으로 기본 모델을 바꿈. 2026-12-05에는 결함 8종 통합 데이터로 11n·11s·11m·RT-DETR를 같은 조건에서 비교한 뒤 11n(`yolo11n_all8`)을 골랐다. 두 모델은 같은 데이터·같은 9개 클래스, `yolo11n_all8` 가중치는 저장소에서 뺐다)**을 쓴다. 아래 이력의 `yolo11s_mapcap3`는 직전 모델이다. 2026-12-01 라이브 셀(omnigraph) 배출구 프록시에서는 정상 타이어를 11장 모두 NG(0.76~0.80)로 봐 잠시 `yolo11n_mapcap2`로 되돌렸지만, 공정 타이어를 wheel_cell 타이어로 통일하고 라이브 셀 프록시 타이어는 쓰지 않기로 해 wheel_cell 리플레이에서 검증한 `yolo11s_mapcap3`로 다시 바꿨다(라이브 프록시 오검출 원인은 확인하지 않음). 종류와 박스를 바로 내고, 맵의 타이어 위치와 배경 변화에 강하다. PatchCore 코드는 남겨 둔다(`--backend anomalib`).
 
 ### 모델 선정 과정 (요약)
 
@@ -216,7 +216,7 @@ CN7_MODELS="yolo11n.pt yolo11s.pt" CN7_REAL_BG=~/real_bg/images SKIP_BUILD=1 bas
 - 위에서만 보므로 아랫면 옆면과 트레드 결함은 볼 수 없다.
 - 변형(deformation)은 맵 데이터에 없다(SDG 학습분만).
 
-### 3차: 실사 대응 무늬 + 11n·11s 비교 (`yolo11s_mapcap3`, 현재 판별)
+### 3차: 실사 대응 무늬 + 11n·11s 비교 (`yolo11s_mapcap3`, 당시 판별)
 
 실사 바퀴 정면 사진(Wikimedia Commons, 맵 구도로 자르거나 벨트 위에 합성)으로 `yolo11n_mapcap2`를 시험했더니 정상 12장 중 11장(합성)·8장(원래 배경)을 불량으로 판정했다. 먼지 낀 고무, 사이드월 글자, 반사를 이질 재질로 보고, 휠 반사광을 휠 긁힘으로, 철제 휠의 원래 구멍을 구멍으로 봤다. 맵 렌더에만 맞춰져 있었다.
 
@@ -243,7 +243,7 @@ CN7_MODELS="yolo11n.pt yolo11s.pt" CN7_REAL_BG=~/real_bg/images SKIP_BUILD=1 bas
 
 | 모델 | 구조 | 출처·가중치 | 학습 데이터 | 클래스 | 라이선스 |
 |---|---|---|---|---|---|
-| `yolo11s_mapcap3` (우리, 현재 판별) | YOLO11s 검출 | `services/vision/tire_judge/models/yolo11s_mapcap3/weights/best.pt`(19 MB, git에 있음, 학습 기록 10.10.0.2 `~/yolo_runs/yolo11s_mapcap3`) | 3차 데이터(위), `yolo11s.pt`에서 40 epoch | 긁힘, 구멍, 이질 재질, 휠 긁힘, 휠 찍힘, 변형 | 우리 |
+| `yolo11s_mapcap3` (우리, 당시 판별) | YOLO11s 검출 | `services/vision/tire_judge/models/yolo11s_mapcap3/weights/best.pt`(19 MB, git에 있음, 학습 기록 10.10.0.2 `~/yolo_runs/yolo11s_mapcap3`) | 3차 데이터(위), `yolo11s.pt`에서 40 epoch | 긁힘, 구멍, 이질 재질, 휠 긁힘, 휠 찍힘, 변형 | 우리 |
 | `yolo11n_mapcap3` (우리) | YOLO11n 검출 | `~/yolo_runs/yolo11n_mapcap3/weights/best.pt` | 같음, `yolo11n.pt`에서 40 epoch | 같음 | 우리 |
 | `yolo11n_mapcap2` (우리) | YOLO11n 검출 | `services/vision/tire_judge/models/yolo11n_mapcap2/weights/best.pt` | 2차·1차 촬영 + 맵 배경(SDG→mapbg→mapcap→mapcap2 이어 학습) | 같음 | 우리 |
 | colcar 타이어 | YOLOv8m 검출(ONNX) | [beaunix/colcar-vision](https://huggingface.co/beaunix/colcar-vision) `tyres_defect_model.onnx` | Roboflow [Tyre defect detection](https://universe.roboflow.com/landebeau7/tyre-defect-detection-ewz6t) | 정상, 부풀음, 균열, 편마모, 패임, 펑크 | AGPL-3.0 |
@@ -309,9 +309,9 @@ CN7_MODELS="yolo11n.pt yolo11s.pt" CN7_REAL_BG=~/real_bg/images SKIP_BUILD=1 bas
 - 실사 타이어 손상은 쓰던 타이어 손상(우리 결함 종류 아님)이라 0/300이 맞다.
 - **실사 휠 긁힘·도장 손상은 못 잡는다.** mapcap3는 실사 오검출은 없앴지만 실사 휠 결함도 보지 못한다. 휠 결함의 sim-to-real 차이는 남은 과제다(다음: alloy 데이터 일부 라벨 추가 학습).
 
-### 4차: 결함 9종 + 타이어 단위 검증 나누기, 4개 모델 비교 (2026-12-05, 아직 판별에 적용 안 함)
+### 4차: 결함 9종 + 타이어 단위 검증 나누기, 4개 모델 비교 (2026-12-05, 판별에는 `*_all8` 계열을 적용)
 
-결함 3종(crack, foreign_object, wheel_corrosion, 클래스 6~8)을 더한 9종으로 YOLO11n·11s·11m·RT-DETR-L을 같은 데이터·조건에서 학습해 비교했다. 9종 코드(`kind.py` KINDS, `train_yolo.py` CLASSES)는 아직 이 저장소에 없다(10.10.0.4 `~/cn7_cmp_code`).
+결함 3종(crack, foreign_object, wheel_corrosion, 클래스 6~8)을 더한 9종으로 YOLO11n·11s·11m·RT-DETR-L을 같은 데이터·조건에서 학습해 비교했다. 당시 9종 코드(`kind.py` KINDS, `train_yolo.py` CLASSES)는 아직 이 저장소에 없다(10.10.0.4 `~/cn7_cmp_code`).
 **클래스는 9개지만 변형(deformation, 3번)은 학습·시험 데이터에 한 장도 없어 실제로 배운 결함은 8종이다.**
 
 ![결함 8종 예시](docs/defect_kinds_v5.jpg)
@@ -371,11 +371,9 @@ v5 시험 종류별 불량 타이어 검출 (conf 0.5)
 - v2·v3 시험(80개)은 모든 모델이 57~58/58로 차이를 가리지 못한다.
 - 결과 파일: 10.10.0.4 `~/yolo_cmp_tire/eval_{v5,t400,v2,v3}.md`(·`.json`, 장별 검출), 학습 기록 `~/yolo_cmp_tire/<모델>_tire/`.
 
-#### 적용하려면 (미적용)
+#### 적용 상태 (2026-12-07)
 
-1. 고른 모델을 `models/`에 넣고 `run_judge.sh` 기본 모델을 바꾼다.
-2. `kind.py` KINDS·`train_yolo.py` CLASSES를 9종으로 맞춘다(관제·DB 종류 표시).
-3. 판별 노드 단독 확인 후 통합 셀 한 사이클로 검증한다. 실사 휠 결함(sim-to-real)은 4차에서도 시험하지 않았다.
+판별 노드 기본 모델은 `models/yolo11s_all8`이다. 위 표의 `*_tire` 실행 점수는 `yolo11s_all8` 가중치를 잰 값이 아니며, `yolo11s_all8`의 타이어 단위 시험 점수는 이 저장소에 없다. 실사 휠 결함(sim-to-real)은 시험하지 않았다.
 
 ## 배출구 판별 맵 연결
 
@@ -444,7 +442,7 @@ export CN7_ROS_DOMAIN=103
 bash services/vision/tire_judge/run_judge.sh
 ```
 
-모델(`models/yolo11s_all8`, 이전 `yolo11n_all8`도)은 git에 있다. 다른 모델을 쓰려면 `CN7_JUDGE_MODEL`로 가리킨다.
+모델(`models/yolo11s_all8`)은 git에 있다. 다른 모델을 쓰려면 `CN7_JUDGE_MODEL`로 가리킨다.
 
 ### Isaac 쪽 (리플레이 맵)
 

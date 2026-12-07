@@ -69,7 +69,7 @@
 
 - **바퀴 정지 위치 x 0.27 (`PICK_X`, 허브 −0.64 m):** 허브 축 위치에서는 누운 바퀴가 팔 도달 거리 밖입니다(IK 해가 팔을 뒤로 젖힌 가지로만 나오고 J2 한계까지 1~3°). 허브에서 베이스 쪽으로 0.64 m 떨어진 곳에서 관절 여유가 20° 이상입니다(허브 기준 0.50~0.80 m 스캔). 공급 컨베이어 직선 끝을 x −0.05로 늘렸고, 차축 사이에 있던 짧은 이송 컨베이어(`AxleTransfer`)는 삭제했습니다.
 - 8가지 동작(좌우 × 앞뒤 × 장착/체결)에서 관절 한계 여유는 최소 15°, URDF 최고 속도 대비 시간 여유는 1.8배 이상입니다.
-- 레일 시절의 받침 지그(`LoadSupport`)는 삭제했습니다. 장착 뒤 바퀴는 스터드에 걸린 상태로 체결을 기다립니다([`HANDOVER.md`](../wheel_cell/HANDOVER.md)).
+- 레일 시절의 받침 지그(`LoadSupport`)는 삭제했습니다. 장착 뒤 바퀴는 스터드에 걸린 상태로 체결을 기다립니다(`HANDOVER.md`(저장소에 없음)).
 - **체결 헤드 = map_fasten 컴팩트 5축 헤드 (2026-11-27, `e32662d`):** 셀의 체결 헤드를 QST50-150CT 기준 464 mm에서 map_fasten `build_head`의 235 mm(플랜지 어댑터 r 55 mm, 본판 r 81 mm, 하우징 r 20 mm, 소켓 끝 = TCP)로 바꿨습니다. 준비 위치는 map_fasten과 같이 너트 끝에서 80 mm입니다. 기록(`production.sqlite3`)에 map_fasten 단계에 맞춘 `tool_aligned`(중심·축·5너트 패턴 정렬), `engaged`(스터드 끝 진입), `released`(소켓 분리) 이벤트를 넣었습니다. 회전 속도와 시간표는 셀 값(런다운 0.75 s)을 유지합니다. map_fasten 시험은 720°/s로 돌립니다.
 - 아직 없는 것: 그리퍼 조 열고 닫기 동작, 팔 충돌 형상과 동작 중 간섭 검사, 라이브 물리(`live_robot.py`) 이전.
 
@@ -95,7 +95,7 @@ map/scene/
 - 분할 코드: `map/wheel_cell/split_scene.py`. `build.py`가 빌드 마지막에 자동으로 호출합니다.
 - 검증: 분할 전 단일 파일과 비교해 프림 5,100개, 속성 81,009개, 관계와 타임샘플이 모두 일치했습니다. 차이는 텍스처 경로 1개뿐인데, 복사한 같은 파일을 가리킵니다.
 - 이제 `launch.py`, `check_physics.py`가 기본으로 `map/scene/wheel_cell.usda`를 엽니다.
-- 나눠서 작업하는 방법은 [`map/scene/README.md`](../scene/README.md)를 보세요.
+- 나눠서 작업하는 방법은 [`map/scene/README.md`](../isaac/scene/README.md)를 보세요.
 - 용어는 [`GLOSSARY.md`](GLOSSARY.md)로 통일합니다.
 - 공정 시나리오와 현재 구현의 차이는 [`PROCESS_SCENARIO.md`](PROCESS_SCENARIO.md)를 보세요.
 

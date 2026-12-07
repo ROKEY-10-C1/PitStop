@@ -1,7 +1,7 @@
 # 문제 해결 기록 (troubleshooting)
 
 레일 셀(cell) GUI 시험에서 나온 문제, 원인, 수정과 측정값을 기능별로 남긴다. 각 항목은 **증상 → 원인(측정) → 수정 → 확인**
-순서다. 공정 기준은 [공정 시나리오](../PROCESS_SCENARIO.md), 실행법은 [cell README](../../cell/README.md).
+순서다. 공정 기준은 [공정 시나리오](../PROCESS_SCENARIO.md), 실행법은 cell README(`cell/README.md`, 저장소에 없음).
 
 | 문서 | 내용 |
 |---|---|

@@ -1,6 +1,6 @@
 # amr — AGV를 실제 구조로 구동 (Nav2 위치 추정 + 레인 추종)
 
-2026-12-01. 설계 [2026-12-01-amr-ros-drive-design](../docs/superpowers/specs/2026-12-01-amr-ros-drive-design.md), 계획 [plans/2026-12-01-amr-ros-drive](../docs/superpowers/plans/2026-12-01-amr-ros-drive.md).
+2026-12-01. 설계 [2026-12-01-amr-ros-drive-design](../../docs/superpowers/specs/2026-12-01-amr-ros-drive-design.md), 계획 [plans/2026-12-01-amr-ros-drive](../../docs/superpowers/plans/2026-12-01-amr-ros-drive.md).
 
 ```text
 AGV k의 이름은 모두 /amr_<k>/ 아래(2026-12-02, common/amr_topics.py). mission·scan_merge·Nav2는 네임스페이스 /amr_<k>에서 돈다.

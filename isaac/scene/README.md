@@ -51,7 +51,7 @@ override 레이어에 쓴 값이 생성된 값을 이깁니다. 빌드를 다시
 - Isaac Sim 5.1.0 `build.sh`로 생성(crate 0.9). 자세한 내용: `docs/PROGRESS.md` 3절
 
 ### 2026-11-26 차량 버퍼 받침대 (`factory/vehicle_buffers.usdc`)
-AGV+행거가 칸에 세워 둔 차 밑으로 옆 이동해 들어갈 수 있게 고쳤습니다. 흐름과 칸 순서는 [`../docs/PROCESS_SCENARIO.md`](../docs/PROCESS_SCENARIO.md) 1단계를 보세요.
+AGV+행거가 칸에 세워 둔 차 밑으로 옆 이동해 들어갈 수 있게 고쳤습니다. 흐름과 칸 순서는 [`../docs/PROCESS_SCENARIO.md`](../../docs/PROCESS_SCENARIO.md) 1단계를 보세요.
 
 | 항목 | 이전 | 이후 |
 |---|---|---|

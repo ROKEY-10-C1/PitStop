@@ -67,7 +67,7 @@ collector→DB·MinIO와 관제 서버←DB(읽기 전용, TCP 5432)는 ROS2가 
 | AI 비전 (감지 결과가 동작에 반영) | 10 | 비전 노드(2026-12-02): 인식 PC(10.10.0.4)에서 타이어 판별(`services/vision/tire_judge/run_judge.sh`)과 손목 카메라 비전(`services/vision/vision_service/run_vision.sh`, 체결 D455 스터드·장착 D405 휠/스터드 위상)을 띄운다. Isaac은 찍을 때만 RGB-D를 보내고 결과로 로봇을 움직인다. 검증 모드는 `CN7_VISION_REMOTE=0`(같은 계산을 Isaac 안에서) |
 | 최종 영상 | 발표 | Standalone `--record` (`isaac/scene_build/launch.py`) |
 
-정량 기준은 [장착 목표](../data/mount/docs/GOALS.md)의 지표(바퀴 1개 ≤ 25 s, 첫 시도 성공률 등)를 그대로 쓴다.
+정량 기준은 [장착 목표](../isaac/data/mount/docs/GOALS.md)의 지표(바퀴 1개 ≤ 25 s, 첫 시도 성공률 등)를 그대로 쓴다.
 
 ## 3. 구현 규칙
 
@@ -122,7 +122,7 @@ collector→DB·MinIO와 관제 서버←DB(읽기 전용, TCP 5432)는 ROS2가 
 
 단계 이름:
 - 장착: `approach`, `grip`, `lift`, `pull_in`, `upright`, `align`, `insert`, `release`, `retract`, `return` (GOALS.md 셀 단계표)
-- 체결: 독립 B→C 시험의 [체결 제어 흐름](../data/fasten/README.md#공정과-모듈) 참고
+- 체결: 독립 B→C 시험의 [체결 제어 흐름](../isaac/data/fasten/README.md#공정과-모듈) 참고
 - AGV: `pick_buffer`, `travel`, `dock_B`, `undock`, `place_buffer`
 
 ```sql

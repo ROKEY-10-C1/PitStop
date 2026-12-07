@@ -19,11 +19,11 @@
 
 | 파일 | 담당 | 쓰는 곳 |
 |---|---|---|
-| [`common/cell/physical_data.py`](../common/cell/physical_data.py) | 질량(차체·바퀴·AGV·리프트), AGV 속도·크기, 컨베이어, 패드·가이드 마찰 | 라이브 셀, 에셋 생성, AGV URDF |
-| [`common/cell/fitment.py`](../common/cell/fitment.py) | 차체 치수(전장·전폭·축거·윤거), 휠·허브 맞춤 치수(PCD, 보어, 파일럿, 스터드, 오프셋) | 라이브 셀, 장면 생성 |
-| [`common/cell/process.py`](../common/cell/process.py) | 공정 위치(허브 높이, 도크 위치, 로봇 위치), 타이어 규격 `CN7_R16` | 라이브 셀, 장면, 장착 시뮬 |
-| [`common/cell/cell_config.py`](../common/cell/cell_config.py) · [`calibration.json`](../scene_build/calibration.json) | 실측 전 추정값(현가, 베어링, 타이어 강성, 센서 잡음)과 실측 방법 | 라이브 셀 |
-| [`isaac/cell_runtime/mount/params.py`](../isaac/cell_runtime/mount/params.py) · [`PARAMS_table.md`](../data/mount/PARAMS_table.md) | 장착 시뮬 값(값마다 근거 종류: 카탈로그·순정·문헌·계산·모델·추정) | 장착 단독 시뮬, 셀 통합 시 라이브 셀 값 일부를 덮어씀(`wheel_mount_sim/cell_mount.py`) |
+| [`common/cell/physical_data.py`](../../common/cell/physical_data.py) | 질량(차체·바퀴·AGV·리프트), AGV 속도·크기, 컨베이어, 패드·가이드 마찰 | 라이브 셀, 에셋 생성, AGV URDF |
+| [`common/cell/fitment.py`](../../common/cell/fitment.py) | 차체 치수(전장·전폭·축거·윤거), 휠·허브 맞춤 치수(PCD, 보어, 파일럿, 스터드, 오프셋) | 라이브 셀, 장면 생성 |
+| [`common/cell/process.py`](../../common/cell/process.py) | 공정 위치(허브 높이, 도크 위치, 로봇 위치), 타이어 규격 `CN7_R16` | 라이브 셀, 장면, 장착 시뮬 |
+| [`common/cell/cell_config.py`](../../common/cell/cell_config.py) · [`calibration.json`](../scene_build/calibration.json) | 실측 전 추정값(현가, 베어링, 타이어 강성, 센서 잡음)과 실측 방법 | 라이브 셀 |
+| [`isaac/cell_runtime/mount/params.py`](../cell_runtime/mount/params.py) · [`PARAMS_table.md`](../data/mount/PARAMS_table.md) | 장착 시뮬 값(값마다 근거 종류: 카탈로그·순정·문헌·계산·모델·추정) | 장착 단독 시뮬, 셀 통합 시 라이브 셀 값 일부를 덮어씀(`wheel_mount_sim/cell_mount.py`) |
 
 ## 1. AGV — KUKA KMP 1500 omniMove
 

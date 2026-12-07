@@ -5,8 +5,8 @@
 ## 나중에 다시 찾는 경로
 
 - 이 PC의 전체 원본 경로는 `/home/rokey/cobot3_ws/map/wheel_fasten_sim/benchmark_results/presentation_evidence/raw/`다. 표의 경로는 `raw/` 기준이다.
-- 같은 상위 폴더의 [발표용 ZIP](wheel_fasten_sim/benchmark_results/presentation_evidence/CN7_체결_발표_근거자료.zip)은 공유본이다. 전체 RGB-D 프레임과 일부 대형 NPZ는 `raw/`에 있다. 전체 원본과 ZIP은 Git에 포함되지 않는 이 PC의 산출물이다.
-- 원본 위치와 해시를 찾을 때는 [FILE_INDEX.jsonl](wheel_fasten_sim/benchmark_results/presentation_evidence/FILE_INDEX.jsonl)의 `path`, `source`, `sha256`을 확인한다. 실행 조건은 [RUN_INDEX.jsonl](wheel_fasten_sim/benchmark_results/presentation_evidence/RUN_INDEX.jsonl)의 `commit`, `config`, `seed`, `conditions`, `result`에서 찾는다. `null`이면 해당 실행의 `meta.json`, `manifest.json`, `*.out`, `isaac.log` 순으로 확인한다.
+- 같은 상위 폴더의 발표용 ZIP(`wheel_fasten_sim/benchmark_results/presentation_evidence/CN7_체결_발표_근거자료.zip`, 저장소에 없음)은 공유본이다. 전체 RGB-D 프레임과 일부 대형 NPZ는 `raw/`에 있다. 전체 원본과 ZIP은 Git에 포함되지 않는 이 PC의 산출물이다.
+- 원본 위치와 해시를 찾을 때는 FILE_INDEX.jsonl(`wheel_fasten_sim/benchmark_results/presentation_evidence/FILE_INDEX.jsonl`, 저장소에 없음)의 `path`, `source`, `sha256`을 확인한다. 실행 조건은 RUN_INDEX.jsonl(`wheel_fasten_sim/benchmark_results/presentation_evidence/RUN_INDEX.jsonl`, 저장소에 없음)의 `commit`, `config`, `seed`, `conditions`, `result`에서 찾는다. `null`이면 해당 실행의 `meta.json`, `manifest.json`, `*.out`, `isaac.log` 순으로 확인한다.
 
 | 찾을 지표 또는 자료 | 회수본 위치 | 확인할 열·항목 |
 | --- | --- | --- |
@@ -31,8 +31,8 @@
 ## 2026-12-02 기존 자료 회수
 
 - 기준 자료는 `/home/rokey/Downloads/CN7_체결파트_리포트_7부.zip`의 `00_PPT_대응표_및_검증_보완.md`와 같은 폴더의 `타이어 교환 및 체결 자동화 시스템.pptx`다. 회수 시 저장소 HEAD는 `730ada2be2fa161428ef5a2b6b8684ad1abe6c83`이다.
-- 원본은 [presentation_evidence/raw](wheel_fasten_sim/benchmark_results/presentation_evidence/raw)에 1,149개를 복사했다. 여기에는 CSV 25개와 NPZ 699개가 포함된다. USD 및 대형 모델 자산은 제외했다. [FILE_INDEX.jsonl](wheel_fasten_sim/benchmark_results/presentation_evidence/FILE_INDEX.jsonl)에 원본 절대 경로·크기·SHA-256을 남겼다.
-- [RUN_INDEX.jsonl](wheel_fasten_sim/benchmark_results/presentation_evidence/RUN_INDEX.jsonl)에 원본의 커밋·설정·시드·시험 조건·판정을 연결했다. 벤치의 `meta.json`·`runs.jsonl`, 과거 스핀들 벤치의 `manifest.json`·`trials.csv`, 비전의 `recording.json`·`frames.csv`, 통합 셀의 stdout·Isaac 로그가 원본이다. 확인되지 않은 값은 `null`로 표시했다. 기록된 dirty 상태는 보존했다.
+- 원본은 presentation_evidence/raw(`wheel_fasten_sim/benchmark_results/presentation_evidence/raw`, 저장소에 없음)에 1,149개를 복사했다. 여기에는 CSV 25개와 NPZ 699개가 포함된다. USD 및 대형 모델 자산은 제외했다. FILE_INDEX.jsonl(`wheel_fasten_sim/benchmark_results/presentation_evidence/FILE_INDEX.jsonl`, 저장소에 없음)에 원본 절대 경로·크기·SHA-256을 남겼다.
+- RUN_INDEX.jsonl(`wheel_fasten_sim/benchmark_results/presentation_evidence/RUN_INDEX.jsonl`, 저장소에 없음)에 원본의 커밋·설정·시드·시험 조건·판정을 연결했다. 벤치의 `meta.json`·`runs.jsonl`, 과거 스핀들 벤치의 `manifest.json`·`trials.csv`, 비전의 `recording.json`·`frames.csv`, 통합 셀의 stdout·Isaac 로그가 원본이다. 확인되지 않은 값은 `null`로 표시했다. 기록된 dirty 상태는 보존했다.
 
 | 항목 | 확보한 원본 | 부족한 원본 |
 | --- | --- | --- |

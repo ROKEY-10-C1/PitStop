@@ -1,6 +1,6 @@
 # MCAP 원본 저장소 (MinIO, 관제 PC 10.10.0.4)
 
-고주파 원본(관절·F-T·pose)을 담은 MCAP 파일을 두는 S3 저장소다. 어떤 파일이 있는지는 PostgreSQL `recordings` 표에 적는다(`services/collectors/db.py`의 `insert_recording`). 녹화 기준은 [RUNTIME_STRATEGY](../../docs/RUNTIME_STRATEGY.md)의 "MCAP 원본 관리" 절을 따른다.
+고주파 원본(관절·F-T·pose)을 담은 MCAP 파일을 두는 S3 저장소다. 어떤 파일이 있는지는 PostgreSQL `recordings` 표에 적는다(`services/collectors/db.py`의 `insert_recording`). 녹화 기준은 [RUNTIME_STRATEGY](../../../docs/RUNTIME_STRATEGY.md)의 "MCAP 원본 관리" 절을 따른다.
 
 - MinIO 커뮤니티판은 2025-10부터 공식 바이너리·이미지를 내지 않는다. 저장소도 2026-02에 보관됐다.
 - 그래서 MinIO를 그대로 잇는 커뮤니티 포크 [pgsty/silo](https://github.com/pgsty/silo)(서버)와 [pgsty/mc](https://github.com/pgsty/mc)(`mcli`) 바이너리를 버전·sha256 고정해서 쓴다(`RELEASE.2026-11-12T00-00-00Z`, 2026-11-30 확인).
