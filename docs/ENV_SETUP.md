@@ -56,7 +56,7 @@ sudo apt install -y python3-venv python3-colcon-common-extensions libxcb-cursor0
   ros-jazzy-navigation2 ros-jazzy-nav2-bringup
 # 위 apt 설치는 `bash setup.sh apt`로 빠진 것만 설치해도 된다
 
-cat docs/env/bashrc_cn7.sh >> ~/.bashrc   # 한 번만. ROS_DOMAIN_ID를 PC 번호로 고치고 새 터미널을 연다
+cat docs/env/bashrc_cn7.sh >> ~/.bashrc   # 한 번만. ROS_DOMAIN_ID는 103(프로젝트 공통), 추가 후 새 터미널을 연다
 bash setup.sh check      # 무엇이 빠졌는지 점검(아무것도 설치하지 않음)
 bash setup.sh assets     # 장착 로봇 USD 받기(인터넷 필요)
 bash setup.sh ros        # ROS 통신 설정 복사(있으면 덮어쓰지 않음)

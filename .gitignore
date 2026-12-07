@@ -39,8 +39,8 @@ docs/replay/*.npz
 
 # 배출구 판별: 학습된 모델과 생성 데이터는 저장소에 넣지 않는다
 services/vision/tire_judge/models/*
-# 배출구 판별에 쓰는 YOLO 모델만 저장소에 둔다: 현재 판별 yolo11s_mapcap3(19 MB, run_judge.sh 기본, 2026-12-04 추가)와
-# 이전 yolo11n_mapcap2(5.5 MB). 나머지 실험 모델은 각 PC에
+# 배출구 판별에 쓰는 YOLO 모델만 저장소에 둔다: 현재 판별 yolo11s_all8(run_judge.sh 기본).
+# 아래 예외 중 저장소에 실제로 있는 모델은 yolo11s_all8뿐이다. 나머지 실험 모델은 각 PC에
 !services/vision/tire_judge/models/yolo11n_mapcap2/
 !services/vision/tire_judge/models/yolo11s_mapcap3/
 !services/vision/tire_judge/models/yolo11s_all8/

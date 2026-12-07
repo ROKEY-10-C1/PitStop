@@ -60,7 +60,7 @@ do_ros() {  # 이미 있으면 덮어쓰지 않는다(PC마다 IP를 고쳤을 �
   elif diff -q <(sed '/<!--/,/-->/d' "$DDS_SRC") <(sed '/<!--/,/-->/d' "$DDS_DST") >/dev/null 2>&1; then echo "$DDS_DST 있음(저장소 예시와 같다)"
   else warn "$DDS_DST가 저장소 예시(docs/env/fastdds_whitelist.xml)와 다르다(그대로 둔다)"; fi
   grep -q "FASTRTPS_DEFAULT_PROFILES_FILE" "$HOME/.bashrc" 2>/dev/null \
-    || warn "~/.bashrc에 ROS 설정이 없다: cat docs/env/bashrc_cn7.sh >> ~/.bashrc 후 ROS_DOMAIN_ID를 PC 번호로 바꾸고 새 터미널을 연다"
+    || warn "~/.bashrc에 ROS 설정이 없다: cat docs/env/bashrc_cn7.sh >> ~/.bashrc 후 새 터미널을 연다(ROS_DOMAIN_ID 103)"
 }
 
 # ---------------------------------------------------------------- Python 환경

@@ -4,7 +4,7 @@ NVIDIA Isaac Sim 5.1 안의 자동차 휠 조립 셀을 만든다. AGV가 CN7 �
 
 ## 주요 기능
 
-1. **타이어 공급과 결함 판별**: 1F 배출구 카메라(`/World/TireOutletCam`)가 타이어마다 YOLO11n으로 결함 6종을 판별한다. 불량이면 벨트에서 빼고 교체 타이어를 내보낸다.
+1. **타이어 공급과 결함 판별**: 1F 배출구 카메라(`/World/TireOutletCam`)가 타이어마다 YOLO11s(`services/vision/tire_judge/models/yolo11s_all8`)로 결함 6종을 판별한다. 불량이면 벨트에서 빼고 교체 타이어를 내보낸다.
 2. **휠 장착**: 좌우 레일의 장착 캐리지(P+ / P0)에 실린 로봇이 타이어를 집어 허브 볼트에 걸어 놓는다. 전륜은 P+, 후륜은 P0에서 가조립한다.
 3. **너트 체결**: 체결 캐리지(F / R)의 로봇이 손목 D455와 비전으로 스터드 위치를 잡고 너트를 체결한다. 허브 초기 위상은 실행마다 무작위(0~72°)다.
 4. **AMR 이송**: Nav2·AMCL과 마커 정밀 도킹으로 차를 B 정차점에 한 번 도킹하고, 출차 뒤 출고 버퍼와 충전 칸으로 주차한다.
@@ -23,7 +23,7 @@ flowchart LR
     OUT["tire_outlet_station<br/>배출구 이미지"]
   end
   subgraph VisionPC["관제·인식 PC"]
-    JUDGE["tire_judge (YOLO11n)"]
+    JUDGE["tire_judge (YOLO11s)"]
     VIS["vision_service<br/>손목 비전"]
     COL["collector"]
     DB[("PostgreSQL / MinIO")]
@@ -122,6 +122,9 @@ Isaac Sim 5.1은 `~/isaacsim`에 풀거나 `export ISAAC_SIM=<경로>`로 알려
 
 두 터미널을 쓴다. 시스템 ROS 2와 Isaac 내장 ROS는 터미널을 나눈다. 도메인은 모두 103이다.
 
+- `--build`는 장면(`isaac/scene/cell_overlay.usda`, `cell_runtime.json`)에 **지금 저장소 폴더의 절대경로**를 넣는다. 새로 받았거나 폴더를 옮겼으면 첫 실행은 반드시 `--build`로 다시 만든다(안 하면 예전 폴더의 코드로 돈다).
+- PC 한 대에서 돌리면 통신 설정을 고칠 필요가 없다(`127.0.0.1` 허용). 여러 PC로 나눠 돌릴 때 유선 IP가 `10.10.0.1~4`가 아니면 모든 PC의 `~/.ros/fastdds_whitelist.xml`에 각 PC의 IP를 더한다. 안 하면 서로의 노드가 보이지 않는다.
+
 ```bash
 # 터미널 1 — Isaac Sim 통합 셀 (첫 실행은 --build로 장면 생성, 셰이더 캐시로 몇 분 걸림)
 CN7_ROS_DOMAIN=103 ./isaac/run.sh --build --gui --play
@@ -131,7 +134,7 @@ source /opt/ros/jazzy/setup.bash
 CN7_ROS_DOMAIN=103 services/amr/run_cycle.sh --nodes-only
 ```
 
-선택 항목(관제·인식 PC): 판별·비전 서비스와 collector, 관제 서버는 [docs/ENV_SETUP.md](docs/ENV_SETUP.md)의 PC 역할별 절과 `services/control_tower/run_tower.sh`를 따른다.
+선택 항목(관제·인식 PC): collector·관제 서버를 쓰는 PC는 저장소 루트에 `.env`가 있어야 한다. `cp .env.example .env` 후 `CELL_DB_URL`을 PostgreSQL 주소로 채운다(DB만 미리 만들면 표는 collector가 처음 켤 때 `services/collectors/schema.sql`로 만든다). MinIO 녹화 항목(`MINIO_*`, `CELL_S3_*`)은 `bash services/collectors/minio/setup.sh`가 채운다. 판별·비전 서비스와 collector, 관제 서버는 [docs/ENV_SETUP.md](docs/ENV_SETUP.md)의 PC 역할별 절과 `services/control_tower/run_tower.sh`를 따른다.
 
 설치 확인(시험):
 
